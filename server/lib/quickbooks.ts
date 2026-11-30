@@ -13,7 +13,7 @@ import { billingSettings, saveBillingSettings, ledger, qbApi, qbToken, quickbook
  */
 export class QuickBooksError extends Error {
   constructor(
-    public code: "not_connected" | "not_mapped" | "no_item" | "customer_exists" | "voided" | "no_tax_code" | "api" | "no_employee" | "no_account",
+    public code: "not_connected" | "not_mapped" | "no_item" | "customer_exists" | "customer_ambiguous" | "name_taken" | "voided" | "no_tax_code" | "api" | "no_employee" | "no_account",
     public detail?: string,
   ) {
     super(detail ? `${code}: ${detail}` : code);
@@ -148,6 +148,48 @@ export async function createCustomer(clientId: string): Promise<QbCustomer> {
   });
   await db().update(schema.clients).set({ quickbooksId: r.Customer.Id, updatedAt: new Date() }).where(eq(schema.clients.id, clientId));
   return customerOf(r.Customer);
+}
+
+/**
+ * The QuickBooks customer of a client, whatever it takes: already tied; else the customer with the same name is tied (only
+ * one); else the customer is made. Several same-name customers, or one already tied to another client → `customer_ambiguous`
+ * (nothing is guessed); a name used by a vendor or an employee in QuickBooks → `name_taken`. One at a time per client.
+ */
+export async function ensureCustomer(clientId: string): Promise<string> {
+  const held = async () => (await db().select({ q: schema.clients.quickbooksId }).from(schema.clients).where(eq(schema.clients.id, clientId)))[0]?.q ?? null;
+  const known = await held();
+  if (known) return known;
+  const r = await once(`ensure-customer:${clientId}`, async () => {
+    const again = await held();
+    if (again) return again;
+    const [c] = await db().select().from(schema.clients).where(eq(schema.clients.id, clientId));
+    if (!c) throw new QuickBooksError("api", "client");
+    const same = (await quickbooksCustomers()).filter((q) => norm(q.name) === norm(c.name));
+    let id: string;
+    let how: "tied" | "created";
+    if (same.length > 1) throw new QuickBooksError("customer_ambiguous", c.name);
+    if (same.length === 1) {
+      const [other] = await db().select({ id: schema.clients.id }).from(schema.clients).where(eq(schema.clients.quickbooksId, same[0].id));
+      if (other && other.id !== clientId) throw new QuickBooksError("customer_ambiguous", c.name);
+      await db().update(schema.clients).set({ quickbooksId: same[0].id, qbSyncedAt: null, updatedAt: new Date() }).where(eq(schema.clients.id, clientId));
+      id = same[0].id;
+      how = "tied";
+    } else {
+      try {
+        id = (await createCustomer(clientId)).id;
+      } catch (e) {
+        if (e instanceof QuickBooksError && e.code === "api" && /duplicate|already exists|6240/i.test(e.detail ?? "")) throw new QuickBooksError("name_taken", c.name);
+        throw e;
+      }
+      how = "created";
+    }
+    const { audit } = await import("./audit.ts");
+    await audit(null, how === "created" ? "quickbooks.customer_created_auto" : "quickbooks.customer_tied_auto", clientId, { quickbooksId: id });
+    return id;
+  });
+  const id = r ?? (await held());
+  if (!id) throw new QuickBooksError("api", "busy");
+  return id;
 }
 
 // ── chart of accounts: proposed, reviewed, then applied ──
@@ -562,7 +604,9 @@ async function pushInvoiceNow(invoiceId: string): Promise<{ quickbooksId: string
     // a voided invoice is not sent (void it in QuickBooks too if it was sent before)
     if (inv.voided) throw new QuickBooksError("voided");
     const [client] = await d.select().from(schema.clients).where(eq(schema.clients.id, inv.clientId));
-    if (!client?.quickbooksId) throw new QuickBooksError("not_mapped", client?.name);
+    if (!client) throw new QuickBooksError("api", "client");
+    // no customer yet: tied to the one with the same name, or made
+    client.quickbooksId = await ensureCustomer(client.id);
     const s = await quickbooksSettings();
     // the item and tax code chosen on this invoice, else the defaults
     const itemId = inv.qbItemId || s.invoice.itemId;
@@ -672,8 +716,8 @@ export async function pushPayment(paymentId: string): Promise<{ quickbooksId: st
     try {
       const [inv] = await d.select().from(schema.clientInvoices).where(eq(schema.clientInvoices.id, p.invoiceId));
       if (!inv) throw new QuickBooksError("api", "invoice_missing");
-      const [client] = await d.select({ quickbooksId: schema.clients.quickbooksId }).from(schema.clients).where(eq(schema.clients.id, inv.clientId));
-      if (!client?.quickbooksId) throw new QuickBooksError("not_mapped");
+      const customerId = await ensureCustomer(inv.clientId);
+      const client = { quickbooksId: customerId };
       // the invoice as the portal has it now (a portal invoice: sent, or sent again with a card fee line added since)
       const qbInvoice = inv.source === "portal" ? (await pushInvoice(inv.id)).quickbooksId : inv.quickbooksId;
       if (!qbInvoice) throw new QuickBooksError("api", "invoice_not_in_quickbooks");

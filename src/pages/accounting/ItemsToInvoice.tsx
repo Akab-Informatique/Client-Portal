@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -284,6 +284,18 @@ function InvoiceEditor({ ready, lang, period }: { ready: Ready; lang: string; pe
     queryFn: () => api.get<Item[]>(`/billables?status=approved&clientId=${ready.client.id}&from=${period.from}&to=${period.to}`),
   });
   const [kinds, setKinds] = useState<Set<Kind>>(new Set(ready.kinds.map((k) => k.kind)));
+  // work that comes back to approve (a voided invoice) brings its kind: ticked like the others, never left out of the next invoice
+  const seenKinds = useRef(new Set<Kind>(ready.kinds.map((k) => k.kind)));
+  const readyKinds = ready.kinds.map((k) => k.kind).join(",");
+  useEffect(() => {
+    const now = ready.kinds.map((k) => k.kind);
+    for (const k of [...seenKinds.current]) if (!now.includes(k)) seenKinds.current.delete(k);
+    const fresh = now.filter((k) => !seenKinds.current.has(k));
+    if (!fresh.length) return;
+    fresh.forEach((k) => seenKinds.current.add(k));
+    setKinds((s) => new Set([...s, ...fresh]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [readyKinds]);
   const [left, setLeft] = useState<Set<string>>(new Set());
   const [open, setOpen] = useState<Kind | null>(null);
   const [f, setF] = useState({ issuedOn: today, due: "terms" as "terms" | "date", termsDays: "", dueOn: "", poNumber: "", notes: "" });

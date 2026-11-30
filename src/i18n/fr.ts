@@ -800,7 +800,9 @@ const fr = {
         syncedAt: "envoyée {{when}}",
         errors: {
           quickbooks_not_connected: "QuickBooks n'est pas connecté (Paramètres admin › Facturation › QuickBooks).",
-          quickbooks_not_mapped: "Ce client n'est associé à aucun client QuickBooks (Paramètres admin › Facturation › QuickBooks).",
+          quickbooks_customer_ambiguous: "Plusieurs clients QuickBooks portent ce nom (ou il est déjà associé à un autre client) : choisissez-le à la main dans Intégrations › QuickBooks.",
+          quickbooks_name_taken: "Ce nom est déjà utilisé dans QuickBooks par un fournisseur ou un employé : choisissez le client à la main.",
+          quickbooks_not_mapped:"Ce client n'est associé à aucun client QuickBooks (Paramètres admin › Facturation › QuickBooks).",
           quickbooks_no_item: "Choisissez l'article QuickBooks des factures (Paramètres admin › Facturation › QuickBooks).",
           quickbooks_no_tax_code: "Une ligne n'a pas de code de taxe QuickBooks : choisissez le code de taxe, et celui des lignes non taxables ou des clients exonérés, dans Paramètres admin › Intégrations › QuickBooks.",
           quickbooks_voided: "Une facture annulée n'est pas envoyée.",
@@ -1732,6 +1734,10 @@ const fr = {
   qbFix: {
     title: "QuickBooks a refusé la facture {{number}}",
     duplicate: "Ce numéro existe déjà dans QuickBooks (souvent une note de crédit ou une facture faite là-bas) : donnez un nouveau numéro à la facture du portail.",
+    noCustomer: "Ce client n'existe pas encore dans QuickBooks. Le portail l'associe au client du même nom, ou le crée, puis renvoie la facture.",
+    ambiguous: "Le portail ne peut pas choisir seul le client QuickBooks (plusieurs du même nom, déjà associé à un autre client, ou nom pris par un fournisseur) : choisissez-le à la main.",
+    createCustomer: "Créer le client dans QuickBooks",
+    chooseCustomer: "Choisir le client QuickBooks",
   },
   allInvoices: {
     sourceOld: "Ancien système",

@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { AlertTriangle, Hash, Loader2, RefreshCw } from "lucide-react";
+import { AlertTriangle, Hash, Loader2, RefreshCw, UserPlus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useConfirm } from "@/components/ConfirmDialog";
@@ -15,7 +15,9 @@ export const isDuplicateNumber = (error: string) => /duplicate|doublon|d[ée]j[�
  * The red "Erreur" of an invoice's QuickBooks column, as a button: the whole error, and what fixes it right there —
  * send it again, or (a portal invoice not in QuickBooks yet) take a new number when QuickBooks already has this one.
  */
-export function QbErrorBadge({ invoice }: { invoice: { id: string; number: string; source?: string; status: string; quickbooks?: { id: string | null; error: string | null } | null } }) {
+export const isNoCustomer = (error: string) => /not_mapped|customer_ambiguous|name_taken/i.test(error);
+
+export function QbErrorBadge({ invoice }: { invoice: { id: string; clientId?: string; number: string; source?: string; status: string; quickbooks?: { id: string | null; error: string | null } | null } }) {
   const { t } = useTranslation();
   const can = useCan();
   const qc = useQueryClient();
@@ -32,6 +34,18 @@ export function QbErrorBadge({ invoice }: { invoice: { id: string; number: strin
     onError: fail,
     onSettled: refresh,
   });
+  const missing = /not_mapped/i.test(error) && !!invoice.clientId;
+  const ambiguous = /customer_ambiguous|name_taken/i.test(error);
+  // tie to the same-name customer or make it, then send the invoice again
+  const createCustomer = useMutation({
+    mutationFn: async () => {
+      await api.post(`/crm/clients/${invoice.clientId}/quickbooks/create`);
+      return api.post(`/crm/invoices/${invoice.id}/quickbooks`);
+    },
+    onSuccess: () => toast.success(t("crm.invoices.qb.sent")),
+    onError: fail,
+    onSettled: refresh,
+  });
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -45,8 +59,20 @@ export function QbErrorBadge({ invoice }: { invoice: { id: string; number: strin
         </p>
         <p className="whitespace-pre-wrap break-words rounded-lg border bg-background/40 p-2 font-mono text-[11px]">{error}</p>
         {isDuplicateNumber(error) && <p className="text-muted-foreground">{t("qbFix.duplicate")}</p>}
+        {missing && <p className="text-muted-foreground">{t("qbFix.noCustomer")}</p>}
+        {ambiguous && <p className="text-muted-foreground">{t("qbFix.ambiguous")}</p>}
         {manage && (
           <div className="flex flex-wrap justify-end gap-2 pt-1">
+            {missing && (
+              <Button size="sm" className="h-7 bg-grad-gold text-xs font-semibold text-[#1a1204] hover:brightness-105" disabled={createCustomer.isPending} onClick={() => createCustomer.mutate()}>
+                {createCustomer.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <UserPlus className="size-3.5" />} {t("qbFix.createCustomer")}
+              </Button>
+            )}
+            {ambiguous && (
+              <Button asChild size="sm" variant="outline" className="h-7 text-xs">
+                <a href="/?admin=integrations&integration=quickbooks">{t("qbFix.chooseCustomer")}</a>
+              </Button>
+            )}
             {canRenumber && (
               <Button
                 size="sm"

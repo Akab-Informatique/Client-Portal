@@ -294,7 +294,7 @@ export const projRoutes = new Hono<AppEnv>()
       );
       rows = rows.filter((r) => r.leadId === q.data.member || memberOf.has(r.id));
     }
-    let views = await projectViews(rows);
+    let views = await projectViews(rows, { billing: true, seeInvoice: auth(c).permissions.includes("accounting.view") });
     const words = q.data.q?.trim() ? fold(q.data.q.trim()).split(/\s+/) : [];
     if (words.length) views = views.filter((v) => words.every((w) => fold(`${v.number} ${v.name} ${v.client?.name ?? ""}`).includes(w)));
     // due day first (none last), then the newest number

@@ -20,7 +20,7 @@ import { isAlert, lookup, run } from "./tickets.ts";
 import { clearSelfManagedCache, effectiveIn, flipsWith, hiddenTickets } from "../lib/selfManaged.ts";
 import { unsyncBlock, unsyncPin } from "../lib/planning.ts";
 import { notify } from "../lib/notify.ts";
-import { pushInvoice } from "../lib/quickbooks.ts";
+import { ensureCustomer, pushInvoice } from "../lib/quickbooks.ts";
 import { DraftError, recalcInvoiceTaxes, renumberInvoice, taxesByLine } from "../lib/billables.ts";
 import { applyToLines, contractsIn, runningLinesOf } from "../lib/servicePrices.ts";
 import { InvoiceMailError, invoicePdfFor, sendInvoiceMail, sendStatement, sendStatements, statementOf, statementTargets } from "../lib/invoiceMail.ts";
@@ -1414,6 +1414,18 @@ export const crmRoutes = new Hono<AppEnv>()
       const r = await pushInvoice(id);
       await audit(a.user.id, "billing.quickbooks.invoice_sent", id, r);
       return c.json(r);
+    } catch (e) {
+      return quickbooksHttp(e);
+    }
+  })
+  /** A client with no QuickBooks customer: tied to the one with the same name, or made there (the badge's "Créer le client dans QuickBooks") */
+  .post("/clients/:id/quickbooks/create", requirePermission("accounting.manage"), async (c) => {
+    const a = auth(c);
+    const id = zUuid.parse(c.req.param("id"));
+    try {
+      const quickbooksId = await ensureCustomer(id);
+      await audit(a.user.id, "billing.quickbooks.customer_ensured", id, { quickbooksId });
+      return c.json({ quickbooksId });
     } catch (e) {
       return quickbooksHttp(e);
     }

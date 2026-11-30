@@ -802,7 +802,9 @@ const en: Dict = {
         syncedAt: "sent {{when}}",
         errors: {
           quickbooks_not_connected: "QuickBooks is not connected (Admin settings › Invoicing › QuickBooks).",
-          quickbooks_not_mapped: "This client is not mapped to a QuickBooks customer (Admin settings › Invoicing › QuickBooks).",
+          quickbooks_customer_ambiguous: "Several QuickBooks customers have this name (or it is already tied to another client): choose it by hand in Integrations › QuickBooks.",
+          quickbooks_name_taken: "This name is already used in QuickBooks by a vendor or an employee: choose the client by hand.",
+          quickbooks_not_mapped:"This client is not mapped to a QuickBooks customer (Admin settings › Invoicing › QuickBooks).",
           quickbooks_no_item: "Choose the QuickBooks item for invoices (Admin settings › Invoicing › QuickBooks).",
           quickbooks_no_tax_code: "A line has no QuickBooks tax code: choose the tax code, and the one for non-taxable lines or exempt clients, in Admin settings › Integrations › QuickBooks.",
           quickbooks_voided:"A voided invoice is not sent.",
@@ -1734,6 +1736,10 @@ const en: Dict = {
   qbFix: {
     title: "QuickBooks refused invoice {{number}}",
     duplicate: "This number already exists in QuickBooks (often a credit memo or an invoice made there): give the portal's invoice a new number.",
+    noCustomer: "This client does not exist in QuickBooks yet. The portal ties it to the customer with the same name, or creates it, then sends the invoice again.",
+    ambiguous: "The portal cannot pick the QuickBooks customer by itself (several with the same name, already tied to another client, or the name is used by a vendor): choose it by hand.",
+    createCustomer: "Create the client in QuickBooks",
+    chooseCustomer: "Choose the QuickBooks customer",
   },
   allInvoices: {
     sourceOld: "Old system",

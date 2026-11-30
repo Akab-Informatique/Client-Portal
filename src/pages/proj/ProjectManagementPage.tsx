@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { FolderKanban, Plus, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,15 @@ import { useProjectRows, type ProjectRow } from "./shared";
 
 type View = "open" | "delivered" | "done";
 const VIEWS: View[] = ["open", "delivered", "done"];
+type Bill = "all" | "none" | "pending" | "approved" | "posted";
+const BILLS: Bill[] = ["all", "none", "pending", "approved", "posted"];
+const BILL_TONE: Record<string, string> = {
+  none: "border-zinc-500/40 bg-zinc-500/10 text-zinc-300",
+  notSent: "border-amber-500/50 bg-amber-500/15 text-amber-200",
+  pending: "border-sky-500/40 bg-sky-500/15 text-sky-200",
+  approved: "border-yellow-500/50 bg-yellow-500/15 text-yellow-200",
+  posted: "border-emerald-500/40 bg-emerald-500/15 text-emerald-200",
+};
 const money = (n: number) => n.toLocaleString("fr-CA", { maximumFractionDigits: 2 });
 
 /** Project management: every new-format project, with open / delivered / complete views. A project opens in its usual window (?pj=). */
@@ -22,6 +31,7 @@ export function ProjectManagementPage() {
   const [params, setParams] = useSearchParams();
   const view: View = VIEWS.includes(params.get("pv") as View) ? (params.get("pv") as View) : "open";
   const pj = params.get("pj");
+  const bill: Bill = BILLS.includes(params.get("bill") as Bill) ? (params.get("bill") as Bill) : "all";
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
   const rows = useProjectRows(true, view);
@@ -35,10 +45,10 @@ export function ProjectManagementPage() {
 
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    const list = rows.data ?? [];
+    const list = (rows.data ?? []).filter((r) => bill === "all" || (r.billing?.status ?? "none") === bill);
     if (!needle) return list;
     return list.filter((r) => [r.number, r.name, r.client?.name, r.lead?.name].some((v) => v?.toLowerCase().includes(needle)));
-  }, [rows.data, q]);
+  }, [rows.data, q, bill]);
 
   const open = (r: ProjectRow) => set({ pj: r.id });
 
@@ -81,6 +91,21 @@ export function ProjectManagementPage() {
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("projMgmt.billFilter")}>
+        <span className="text-sm text-muted-foreground">{t("projMgmt.billFilter")}</span>
+        {BILLS.map((b) => (
+          <button
+            key={b}
+            type="button"
+            aria-pressed={bill === b}
+            onClick={() => set({ bill: b === "all" ? null : b })}
+            className={cn("rounded-full border px-3 py-1 text-xs transition-colors", bill === b ? "border-violet-400/60 bg-violet-500/20 text-violet-100" : "text-muted-foreground hover:text-foreground")}
+          >
+            {t(`projMgmt.bill.${b}`)}
+          </button>
+        ))}
+      </div>
+
       <div className="overflow-x-auto rounded-xl border">
         <table className="w-full text-sm">
           <thead className="text-left text-xs uppercase tracking-wide text-muted-foreground">
@@ -92,19 +117,20 @@ export function ProjectManagementPage() {
               <th className="px-3 py-2 font-medium">{t("projMgmt.cols.due")}</th>
               <th className="px-3 py-2 text-right font-medium">{t("projMgmt.cols.hours")}</th>
               <th className="px-3 py-2 font-medium">{t("projMgmt.cols.progress")}</th>
+              <th className="px-3 py-2 font-medium">{t("projMgmt.cols.billing")}</th>
             </tr>
           </thead>
           <tbody>
             {rows.isError && (
               <tr>
-                <td colSpan={7} className="px-3 py-6 text-center text-red-300">
+                <td colSpan={8} className="px-3 py-6 text-center text-red-300">
                   {t("projMgmt.error")}
                 </td>
               </tr>
             )}
             {!rows.isError && !rows.isLoading && shown.length === 0 && (
               <tr>
-                <td colSpan={7} className="px-3 py-8 text-center text-muted-foreground">
+                <td colSpan={8} className="px-3 py-8 text-center text-muted-foreground">
                   {t(`projMgmt.empty.${view}`)}
                 </td>
               </tr>
@@ -136,6 +162,9 @@ export function ProjectManagementPage() {
                       </span>
                     </div>
                   </td>
+                  <td className="px-3 py-2" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+                    <BillBadge row={r} can={can("accounting.view")} />
+                  </td>
                 </tr>
               );
             })}
@@ -154,5 +183,23 @@ export function ProjectManagementPage() {
         />
       )}
     </div>
+  );
+}
+
+/** Where a project stands in billing; a sent one links to Approbation or to its invoice */
+function BillBadge({ row, can }: { row: ProjectRow; can: boolean }) {
+  const { t } = useTranslation();
+  const status = row.billing?.status ?? "none";
+  const number = row.billing?.invoiceNumber;
+  const shouldSend = status === "none" && (row.status === "delivered" || row.status === "done");
+  const tone = status === "none" ? (shouldSend ? BILL_TONE.notSent : BILL_TONE.none) : BILL_TONE[status];
+  const label = status === "posted" && number ? t("projMgmt.bill.postedNumber", { number }) : t(`projMgmt.bill.${status}Badge`);
+  const cls = cn("inline-block whitespace-nowrap rounded-full border px-2 py-0.5 text-xs", tone);
+  if (status === "none" || !can) return <span className={cls}>{label}</span>;
+  const to = status === "posted" && number ? `/accounting/invoices?istatus=all&iq=${encodeURIComponent(number)}` : "/accounting/approvals?tab=project";
+  return (
+    <Link to={to} className={cn(cls, "hover:brightness-125")}>
+      {label}
+    </Link>
   );
 }

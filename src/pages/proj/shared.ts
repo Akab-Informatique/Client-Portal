@@ -29,6 +29,7 @@ export type ProjectRow = {
   taskDone: number;
   taskOpen?: number;
   nextTaskDue?: string | null;
+  billing?: { status: "none" | "pending" | "approved" | "posted"; invoiceNumber?: string };
   memberIds: string[];
   updatedAt: string;
 };

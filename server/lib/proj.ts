@@ -45,6 +45,8 @@ export type ProjectView = {
   stale?: boolean;
   watchDays?: number;
   watchOwn?: number | null;
+  /** Where the project's line stands in Approbation (the list only) */
+  billing?: { status: "none" | "pending" | "approved" | "posted"; invoiceNumber?: string };
 };
 
 export type TaskView = {
@@ -215,7 +217,7 @@ export function hoursFromSeconds(seconds: number): number {
 }
 
 /** The figures of each project: client, lead, team, hours worked, tasks done */
-export async function projectViews(rows: ProjRow[]): Promise<ProjectView[]> {
+export async function projectViews(rows: ProjRow[], opts: { billing?: boolean; seeInvoice?: boolean } = {}): Promise<ProjectView[]> {
   if (!rows.length) return [];
   const d = db();
   const ids = rows.map((r) => r.id);
@@ -232,6 +234,16 @@ export async function projectViews(rows: ProjRow[]): Promise<ProjectView[]> {
       .groupBy(schema.timesheetEntries.projId),
   ]);
   const clientName = new Map(clients.map((c) => [c.id, c.name]));
+  // one query for every project's line in Approbation
+  const billLines = new Map<string, { status: string; number: string | null }>();
+  if (opts.billing) {
+    const lines = await d
+      .select({ sourceId: schema.billingItems.sourceId, status: schema.billingItems.status, number: schema.clientInvoices.number })
+      .from(schema.billingItems)
+      .leftJoin(schema.clientInvoices, eq(schema.clientInvoices.id, schema.billingItems.invoiceId))
+      .where(inArray(schema.billingItems.sourceId, ids.map((i) => `project:${i}`)));
+    for (const l of lines) if (l.sourceId) billLines.set(l.sourceId, { status: l.status, number: l.number });
+  }
   // the last activity: the project's own (notes, time, edits) or a task's
   const quiet = await watchOf(
     "proj",
@@ -264,6 +276,13 @@ export async function projectViews(rows: ProjRow[]): Promise<ProjectView[]> {
       memberIds: members.filter((m) => m.projectId === p.id).map((m) => m.userId),
       updatedAt: p.updatedAt.toISOString(),
       ...quiet.get(p.id),
+      ...(opts.billing
+        ? (() => {
+            const line = billLines.get(`project:${p.id}`);
+            const status = (!line ? "none" : line.status === "posted" ? "posted" : line.status === "approved" ? "approved" : "pending") as "none" | "pending" | "approved" | "posted";
+            return { billing: { status, ...(opts.seeInvoice && line?.number ? { invoiceNumber: line.number } : {}) } };
+          })()
+        : {}),
     };
   });
 }

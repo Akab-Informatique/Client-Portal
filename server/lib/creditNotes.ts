@@ -4,7 +4,7 @@ import { billingSettings, quickbooksSettings } from "./billing.ts";
 import { withNextNumber } from "./billables.ts";
 import { balanceOf } from "./stripe.ts";
 import { todayQc } from "./timesheets.ts";
-import { autoTaxCodes, fallbackItemId, pushInvoice, qb, QuickBooksError, requestId } from "./quickbooks.ts";
+import { autoTaxCodes, ensureCustomer, fallbackItemId, pushInvoice, qb, QuickBooksError, requestId } from "./quickbooks.ts";
 import { taxesOfLines } from "../../shared/invoiceTax.ts";
 
 /**
@@ -95,7 +95,8 @@ export async function pushCreditNote(id: string): Promise<{ quickbooksId: string
   if (!cn) throw new QuickBooksError("api", "credit_note");
   try {
     const [client] = await d.select().from(schema.clients).where(eq(schema.clients.id, cn.clientId));
-    if (!client?.quickbooksId) throw new QuickBooksError("not_mapped", client?.name);
+    if (!client) throw new QuickBooksError("api", "client");
+    client.quickbooksId = await ensureCustomer(client.id);
     const s = await quickbooksSettings();
     const exempt = client.invoice?.taxes === false;
     const auto = !s.invoice.taxCodeId || !s.invoice.exemptTaxCodeId ? await autoTaxCodes() : { taxable: null, exempt: null };

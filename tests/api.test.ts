@@ -3697,6 +3697,10 @@ describe("QuickBooks through its API: customers, chart, items, invoices, payment
   const sent: { method: string; url: string; body: any }[] = [];
   let payments: any[] = [];
   let qbInvoices: any[] = [];
+  let extraCustomers: any[] = [];
+  let nextCustomer = 61;
+  let dupName = false;
+  let nextInvoiceId = "500";
   const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
   beforeAll(async () => {
     const { saveQuickBooksSettings } = await import("../server/lib/billing.ts");
@@ -3716,6 +3720,7 @@ describe("QuickBooks through its API: customers, chart, items, invoices, payment
                 { Id: "58", DisplayName: "Clinique dentaire Joliette inc." },
                 { Id: "59", DisplayName: "Transport Lanaudière" },
                 { Id: "60", DisplayName: "Autre compagnie" },
+                ...extraCustomers,
               ],
             },
           });
@@ -3746,9 +3751,12 @@ describe("QuickBooks through its API: customers, chart, items, invoices, payment
         if (url.includes("select * from Invoice")) return json({ QueryResponse: qbInvoices.length ? { Invoice: qbInvoices } : {} });
         if (url.includes("select * from Vendor")) return json({ QueryResponse: { Vendor: [{ Id: "v1", DisplayName: "Distributeur TI" }, { Id: "v2", DisplayName: "Bureau en gros" }] } });
         if (url.includes("select * from Payment")) return json({ QueryResponse: { Payment: payments } });
-        if (url.includes("/customer?") && method === "POST") return json({ Customer: { Id: "61", DisplayName: JSON.parse(String(init.body)).DisplayName } });
+        if (url.includes("/customer?") && method === "POST") {
+          if (dupName) return json({ Fault: { Error: [{ Message: "Duplicate Name Exists Error", Detail: "The name supplied already exists. : Id=1", code: "6240" }] } }, 400);
+          return json({ Customer: { Id: String(nextCustomer++), DisplayName: JSON.parse(String(init.body)).DisplayName } });
+        }
         if (url.includes("/invoice/500?")) return json({ Invoice: { Id: "500", SyncToken: "0" } });
-        if (url.includes("/invoice?") && method === "POST") return json({ Invoice: { Id: "500" } });
+        if (url.includes("/invoice?") && method === "POST") return json({ Invoice: { Id: nextInvoiceId } });
         return json({ Fault: { Error: [{ Message: `unexpected ${method} ${url}` }] } }, 400);
       }),
     );
@@ -3891,6 +3899,82 @@ describe("QuickBooks through its API: customers, chart, items, invoices, payment
     expect((await admin.put("/api/billing/quickbooks/invoice-defaults", { itemId: "11", taxCodeId: "5", exemptTaxCodeId: "6" })).json).toMatchObject({ itemId: "11", taxCodeId: "5" });
   });
 
+  it("an invoice of a client with no QuickBooks customer ties the same-name one or makes it; never guesses", async () => {
+    resetRateLimit("login:ip:unknown");
+    const admin = await signIn("admin@akab.local");
+    const tech = await signIn("tech@akab.local");
+    const mk = async (name: string, n: string) => {
+      const [c] = await db().insert(schema.clients).values({ name, email: "qb@test.local" }).returning();
+      const [i] = await db().insert(schema.clientInvoices).values({ clientId: c.id, number: n, issuedOn: "2026-10-01", dueOn: "2026-10-31", totalCents: 5000, taxCents: 0, source: "portal" }).returning();
+      return { c, i };
+    };
+    const customerPosts = () => sent.filter((s) => s.method === "POST" && s.url.includes("/customer?")).length;
+    const qbIdOf = async (id: string) => (await db().select().from(schema.clients).where(eq(schema.clients.id, id)))[0].quickbooksId;
+    const made: { c: any; i: any }[] = [];
+    try {
+      // 1. a customer with the same name (accents, "inc." ignored): tied, not doubled
+      extraCustomers = [{ Id: "70", DisplayName: "Sentinelle Expertise inc." }];
+      const a = await mk("Sentinelle expertise", "ZQ-1");
+      made.push(a);
+      sent.length = 0;
+      nextInvoiceId = "610";
+      expect((await admin.post(`/api/crm/invoices/${a.i.id}/quickbooks`)).status).toBe(200);
+      expect(customerPosts()).toBe(0);
+      expect(sent.find((s) => s.method === "POST" && s.url.includes("/invoice?"))!.body.CustomerRef.value).toBe("70");
+      expect(await qbIdOf(a.c.id)).toBe("70");
+      // no customer by that name: made once with the client's data, then used
+      const b = await mk("Client Neuf QB", "ZQ-2");
+      made.push(b);
+      sent.length = 0;
+      nextInvoiceId = "611";
+      expect((await admin.post(`/api/crm/invoices/${b.i.id}/quickbooks`)).status).toBe(200);
+      expect(customerPosts()).toBe(1);
+      expect(sent.find((s) => s.url.includes("/customer?"))!.body).toMatchObject({ DisplayName: "Client Neuf QB", PrimaryEmailAddr: { Address: "qb@test.local" } });
+      const nid = await qbIdOf(b.c.id);
+      expect(nid).toBeTruthy();
+      sent.length = 0;
+      await admin.post(`/api/crm/invoices/${b.i.id}/quickbooks`);
+      expect(customerPosts()).toBe(0);
+      // 2. two customers with the name: nothing is guessed, nothing is created
+      extraCustomers = [
+        { Id: "71", DisplayName: "Double Nom" },
+        { Id: "72", DisplayName: "Double Nom inc." },
+      ];
+      const c2 = await mk("Double Nom", "ZQ-3");
+      made.push(c2);
+      sent.length = 0;
+      expect((await admin.post(`/api/crm/invoices/${c2.i.id}/quickbooks`)).json.error).toBe("quickbooks_customer_ambiguous");
+      expect(customerPosts()).toBe(0);
+      expect(await qbIdOf(c2.c.id)).toBeNull();
+      expect((await admin.get(`/api/crm/clients/${c2.c.id}/invoices`)).json.items.find((x: any) => x.id === c2.i.id).quickbooks.error).toContain("customer_ambiguous");
+      // 3. a name QuickBooks refuses (taken by a vendor or an employee): explicit
+      extraCustomers = [];
+      dupName = true;
+      const d3 = await mk("Nom Pris Ailleurs", "ZQ-4");
+      made.push(d3);
+      expect((await admin.post(`/api/crm/invoices/${d3.i.id}/quickbooks`)).json.error).toBe("quickbooks_name_taken");
+      expect(await qbIdOf(d3.c.id)).toBeNull();
+      dupName = false;
+      // by hand, from the error badge: create / tie, then the invoice goes again
+      expect((await tech.post(`/api/crm/clients/${d3.c.id}/quickbooks/create`)).status).toBe(403);
+      const r = await admin.post(`/api/crm/clients/${d3.c.id}/quickbooks/create`);
+      expect(r.status).toBe(200);
+      expect(r.json.quickbooksId).toBe(await qbIdOf(d3.c.id));
+      nextInvoiceId = "613";
+      expect((await admin.post(`/api/crm/invoices/${d3.i.id}/quickbooks`)).status).toBe(200);
+      const log = await db().select().from(schema.auditLog).where(eq(schema.auditLog.action, "quickbooks.customer_created_auto"));
+      expect(log.length).toBeGreaterThanOrEqual(1);
+    } finally {
+      extraCustomers = [];
+      dupName = false;
+      nextInvoiceId = "500";
+      for (const m of made) {
+        await db().delete(schema.clientInvoices).where(eq(schema.clientInvoices.id, m.i.id));
+        await db().delete(schema.clients).where(eq(schema.clients.id, m.c.id));
+      }
+    }
+  });
+
   it("sends an invoice by hand, and brings back its payment from QuickBooks", async () => {
     resetRateLimit("login:ip:unknown");
     const admin = await signIn("admin@akab.local");
@@ -3910,12 +3994,17 @@ describe("QuickBooks through its API: customers, chart, items, invoices, payment
     await admin.post(`/api/crm/invoices/${inv.id}/quickbooks`);
     expect(sent.find((s) => s.method === "POST" && s.url.includes("/invoice?"))!.body).toMatchObject({ Id: "500", SyncToken: "0", sparse: true });
 
-    // a client not mapped: a clear error, kept on the invoice
+    // a client not mapped: its customer is made in QuickBooks, then the invoice goes (no more "not_mapped")
     const unmapped = (await admin.get("/api/billing/quickbooks/mapping")).json.clients.find((c: any) => !c.quickbooksId);
     const inv2 = (await admin.get(`/api/crm/clients/${unmapped.id}/invoices`)).json.items.find((x: any) => x.status !== "voided");
     if (inv2) {
-      expect((await admin.post(`/api/crm/invoices/${inv2.id}/quickbooks`)).json.error).toBe("quickbooks_not_mapped");
-      expect((await admin.get(`/api/crm/clients/${unmapped.id}/invoices`)).json.items.find((x: any) => x.id === inv2.id).quickbooks.error).toContain("not_mapped");
+      sent.length = 0;
+      nextInvoiceId = "590";
+      expect((await admin.post(`/api/crm/invoices/${inv2.id}/quickbooks`)).status).toBe(200);
+      nextInvoiceId = "500";
+      expect(sent.filter((s) => s.method === "POST" && s.url.includes("/customer?"))).toHaveLength(1);
+      expect(sent.find((s) => s.url.includes("/invoice?") && s.method === "POST")!.body.CustomerRef.value).toMatch(/^\d+$/);
+      expect((await db().select().from(schema.clients).where(eq(schema.clients.id, unmapped.id)))[0].quickbooksId).toBeTruthy();
     }
 
     // part paid in QuickBooks: comes back on the invoice, once
@@ -13399,6 +13488,41 @@ describe("new-format projects: billing, files, the archive brought over, made fr
     await db().delete(schema.billingItems).where(sql`${schema.billingItems.sourceId} like 'test:projinv:%'`);
   });
 
+  it("voiding the invoice of a project gives its lines back to invoice, once", async () => {
+    const tech = await signIn("tech@akab.local");
+    const admin = await signIn("admin@akab.local");
+    await db().insert(schema.integrations).values({ provider: "tickets", enabled: true, config: { mode: "local" } }).onConflictDoUpdate({ target: schema.integrations.provider, set: { enabled: true, config: { mode: "local" } } });
+    (await import("../server/lib/localTickets.ts")).resetTicketMode();
+    const [client] = await db().insert(schema.clients).values({ name: "Zz Void projet inc.", autotaskId: 9_100_991, portalEnabled: true }).returning();
+    const p = (await tech.post("/api/proj", { name: "Void", clientId: client.id, billingMode: "fixed", fixedPrice: 3000, soldHours: 30 })).json;
+    await admin.patch(`/api/proj/${p.id}`, { externalDeposit: { amount: 500, note: "QB 1" } });
+    await tech.post(`/api/proj/${p.id}/charges`, { name: "Cable", quantity: 1, unitPrice: 100, billable: true });
+    expect((await admin.post(`/api/proj/${p.id}/bill`, {})).status).toBe(200);
+    const mine = async () => db().select().from(schema.billingItems).where(sql`${schema.billingItems.clientId} = ${client.id}`);
+    await db().update(schema.billingItems).set({ status: "approved", approvedAt: new Date() }).where(sql`${schema.billingItems.clientId} = ${client.id}`);
+    const before = (await mine()).length;
+    const made = (await admin.post("/api/billables/invoice", { clientId: client.id, discount: { amount: 10, reason: "x", projectId: p.id } })).json;
+    expect(made.id).toBeTruthy();
+    expect((await admin.get(`/api/proj/${p.id}`)).json.billing.status).toBe("posted");
+    const un = await admin.post("/api/billables/unpost", { invoiceId: made.id });
+    expect(un.status).toBe(200);
+    const rows = await mine();
+    expect(rows).toHaveLength(before);
+    expect(rows.every((r) => r.status === "approved" && r.invoiceId === null)).toBe(true);
+    expect((await admin.get(`/api/proj/${p.id}`)).json.billing.status).toBe("approved");
+    expect((await admin.get("/api/billables/clients")).json.some((g: any) => g.client.id === client.id)).toBe(true);
+    const list = (await admin.get(`/api/billables?status=approved&clientId=${client.id}`)).json;
+    expect((list.items ?? list).length).toBe(before);
+    const draft = (await admin.post("/api/billables/invoice/preview", { clientId: client.id })).json;
+    expect(draft.lines.filter((l: any) => l.kind === "discount")).toHaveLength(0);
+    expect((await admin.get(`/api/billables?kind=project&status=approved&clientId=${client.id}`)).json.length ?? 0).toBeGreaterThan(0);
+    const again = await admin.post("/api/billables/invoice", { clientId: client.id });
+    expect(again.status).toBe(201);
+    // leave nothing behind for the other tests
+    await admin.post("/api/billables/unpost", { invoiceId: again.json.id });
+    await db().delete(schema.billingItems).where(sql`${schema.billingItems.clientId} = ${client.id}`);
+  });
+
   it("a deposit invoiced outside the portal comes off the project's sale line, in its section", async () => {
     const tech = await signIn("tech@akab.local");
     const admin = await signIn("admin@akab.local");
@@ -13884,6 +14008,19 @@ describe("new-format projects: all projects, notify, delivered, hours sold", () 
     await admin.post(`/api/proj/${q2.id}/deliver`, {});
     expect((await bellsOf(adminUser.id, "proj.delivered", q2.id)).length).toBe(1);
     await admin.put("/api/proj/delivery-reviewers", { userIds: [] });
+  });
+
+  it("the list carries where each project stands in billing", async () => {
+    const admin = await signIn("admin@akab.local");
+    const tech = await signIn("tech@akab.local");
+    const [client] = await db().insert(schema.clients).values({ name: "Zz Proj list bill inc.", autotaskId: 9_100_955, portalEnabled: true }).returning();
+    const p = (await admin.post("/api/proj", { name: "Liste facturation", clientId: client.id, billingMode: "special", hourlyRate: 100, soldHours: 4 })).json;
+    const rowOf = async (c: typeof admin) => (await c.get("/api/proj?status=all")).json.find((x: any) => x.id === p.id);
+    expect((await rowOf(admin)).billing).toEqual({ status: "none" });
+    expect((await admin.post(`/api/proj/${p.id}/bill`, {})).status).toBe(200);
+    expect((await rowOf(admin)).billing.status).toBe("pending");
+    expect((await rowOf(tech)).billing.status).toBe("pending");
+    expect((await rowOf(tech)).billing.invoiceNumber).toBeUndefined();
   });
 
   it("a project set to done goes to Approbation, with hours sold, once", async () => {

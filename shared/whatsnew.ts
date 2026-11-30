@@ -8,6 +8,45 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-11-30.4",
+    date: "2026-11-30",
+    sections: [
+      {
+        fr: "Facturation",
+        en: "Invoicing",
+        items: [
+          { fr: "Un client qui n'existe pas dans QuickBooks ne bloque plus la facture : le portail l'associe au client du même nom, ou le crée, puis envoie la facture. Si plusieurs clients portent le même nom, il ne devine pas et vous laisse choisir. Le badge rouge « Erreur » offre « Créer le client dans QuickBooks ».", en: "A client missing in QuickBooks no longer blocks the invoice: the portal ties it to the customer with the same name, or creates it, then sends the invoice. If several customers share the name it does not guess and lets you choose. The red \"Error\" badge offers \"Create the client in QuickBooks\"." },
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-11-30.3",
+    date: "2026-11-30",
+    sections: [
+      {
+        fr: "Facturation",
+        en: "Invoicing",
+        items: [
+          { fr: "Annuler une facture de projet : ses lignes (vente, dépôt, frais) reviennent maintenant bien dans Éléments à facturer, cochées, prêtes pour la prochaine facture.", en: "Voiding a project invoice: its lines (sale, deposit, charges) now come back in Items to invoice, ticked and ready for the next invoice." },
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-11-30.2",
+    date: "2026-11-30",
+    sections: [
+      {
+        fr: "Projets",
+        en: "Projects",
+        items: [
+          { fr: "Gestion de projet : une colonne « Facturation » montre d'un coup d'œil si un projet est Non envoyé, À approuver, Approuvé ou Facturé (avec le numéro de facture). Un clic ouvre Approbation ou la facture. Un projet livré ou complété qui n'est pas envoyé ressort en ambre, et un filtre « Facturation » trie la liste.", en: "Project management: a \"Billing\" column shows at a glance whether a project is Not sent, To approve, Approved or Invoiced (with the invoice number). A click opens Approbation or the invoice. A delivered or complete project that was not sent stands out in amber, and a \"Billing\" filter sorts the list." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-11-30.1",
     date: "2026-11-30",
     sections: [
