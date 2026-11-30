@@ -65,7 +65,7 @@ function ApprovalsLink({ go }: { go?: () => void }) {
   );
 }
 
-/** Setting a project to "Terminé": it goes to Approbation like a delivery, so it needs hours sold (asked here when it has none) */
+/** Setting a project to "Complété": it goes to Approbation like a delivery, so it needs hours sold (asked here when it has none) */
 export function useFinishProject(project: ProjDetail) {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -223,7 +223,7 @@ export function DeliverButton({ project, canEdit }: { project: ProjDetail; canEd
 }
 
 /** Actions of the teal banner of a delivered project: send it to approval (accounting.manage), close it as billed (proj.manage) */
-export function DeliveredActions({ project }: { project: ProjDetail }) {
+export function DeliveredActions({ project, closeButton = true }: { project: ProjDetail; closeButton?: boolean }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -247,7 +247,7 @@ export function DeliveredActions({ project }: { project: ProjDetail }) {
   const noLine = project.billing.status === "none" && !project.billing.billedAt;
   const showBill = can("accounting.manage") && noLine;
   const where = project.billing.status !== "none" ? t(`projDeliver.deliver.where.${project.billing.status}`, { number: project.billing.invoiceNumber ?? "" }) : null;
-  if (!showBill && !project.canManage && !where) return null;
+  if (!showBill && !(closeButton && project.canManage) && !where) return null;
   return (
     <span className="ml-auto flex flex-wrap items-center gap-2">
       {where && (
@@ -265,7 +265,7 @@ export function DeliveredActions({ project }: { project: ProjDetail }) {
           {t("projDeliver.deliver.sendApproval")}
         </Button>
       )}
-      {project.canManage && (
+      {closeButton && project.canManage && (
         <Button
           type="button"
           size="sm"

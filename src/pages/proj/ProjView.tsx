@@ -29,7 +29,7 @@ import { ProjGauge } from "./ProjGauge";
 import { ProjTasks, projError, initials } from "./ProjTasks";
 import { useProject, type ProjDetail, type ProjStatus, type ProjTask, type ProjTimer } from "./shared";
 
-const STATUSES: ProjStatus[] = ["planning", "active", "waiting_customer", "waiting_vendor", "done"];
+const STATUSES: ProjStatus[] = ["planning", "active", "waiting_customer", "waiting_vendor", "done"]; // both waiting ones read "En attente": the vendor one is offered only to a project that already has it
 const inputCls = "h-9 rounded-md border bg-transparent px-2 text-sm outline-none focus:ring-2 focus:ring-violet-500/40 disabled:opacity-60";
 const tileCls = "glass flex min-w-[9rem] items-center gap-3 rounded-2xl border border-violet-500/25 px-3 py-2 text-left transition hover:bg-white/5 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent";
 
@@ -298,7 +298,7 @@ export function ProjView({ id, onClose }: { id: string; onClose: () => void }) {
                     <label className="space-y-1">
                       <span className="block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{t("proj.status")}</span>
                       <select className={inputCls} value={d.status} disabled={!canEdit || (d.status === "delivered" && !d.canManage)} onChange={(e) => (e.target.value === "done" && d.status !== "done" ? finishProject.finish() : save.mutate({ status: e.target.value }))}>
-                        {(d.status === "delivered" ? [...STATUSES.slice(0, 4), "delivered" as ProjStatus, "done" as ProjStatus] : STATUSES).map((s) => (
+                        {(d.status === "delivered" ? [...STATUSES.slice(0, 4), "delivered" as ProjStatus, "done" as ProjStatus] : STATUSES).filter((s) => s !== "waiting_vendor" || d.status === "waiting_vendor").map((s) => (
                           <option key={s} value={s}>
                             {t(`proj.statusValue.${s}`)}
                           </option>
@@ -368,6 +368,12 @@ export function ProjView({ id, onClose }: { id: string; onClose: () => void }) {
                 <div className="flex flex-wrap items-center gap-2 border-b border-teal-400/30 bg-teal-500/10 px-5 py-2 text-sm text-teal-100">
                   {t("projDeliver.deliver.banner")}
                   <DeliveredActions project={d} />
+                </div>
+              )}
+              {d.status === "done" && (
+                <div className="flex flex-wrap items-center gap-2 border-b border-emerald-400/30 bg-emerald-500/10 px-5 py-2 text-sm text-emerald-100">
+                  {t("projMgmt.closedBanner")}
+                  <DeliveredActions project={d} closeButton={false} />
                 </div>
               )}
               <div className="min-h-0 flex-1 overflow-y-auto p-5">

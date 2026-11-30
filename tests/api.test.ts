@@ -13910,6 +13910,25 @@ describe("new-format projects: all projects, notify, delivered, hours sold", () 
     expect(await lines(q.id)).toHaveLength(1);
   });
 
+  it("project management: a complete project with no billing line is sent to approval once", async () => {
+    const admin = await signIn("admin@akab.local");
+    const [client] = await db().insert(schema.clients).values({ name: "Zz Proj mgmt inc.", autotaskId: 9_100_960, portalEnabled: true }).returning();
+    const lines = async (id: string) => db().select().from(schema.billingItems).where(like(schema.billingItems.sourceId, `project:${id}%`));
+    const p = (await admin.post("/api/proj", { name: "Fermé avant", clientId: client.id, billingMode: "special", hourlyRate: 100, soldHours: 3 })).json;
+    // closed before the auto-billing existed: done, no line
+    await db().update(schema.projProjects).set({ status: "done", doneAt: new Date() }).where(eq(schema.projProjects.id, p.id));
+    expect(await lines(p.id)).toHaveLength(0);
+    expect((await admin.get(`/api/proj?status=done`)).json.some((r: { id: string }) => r.id === p.id)).toBe(true);
+    expect((await admin.get(`/api/proj/${p.id}`)).json.billing.status).toBe("none");
+    const sent = await admin.post(`/api/proj/${p.id}/bill`, { soldHours: 5 });
+    expect(sent.status).toBe(200);
+    const l = await lines(p.id);
+    expect(l).toHaveLength(1);
+    expect(l[0]).toMatchObject({ status: "pending", amountCents: 50000 });
+    expect((await admin.post(`/api/proj/${p.id}/bill`, { soldHours: 5 })).json.error).toBe("project_billed");
+    expect(await lines(p.id)).toHaveLength(1);
+  });
+
   it("delivered: the project goes to Approbation once, undo removes a pending line only", async () => {
     const admin = await signIn("admin@akab.local");
     const adminUser = await userOf("admin@akab.local");

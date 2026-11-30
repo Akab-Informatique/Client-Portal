@@ -6,6 +6,7 @@ import * as unifiTexts from "./unifi";
 import * as vaultTexts from "./vault";
 import * as equipLabelTexts from "./equipLabel";
 import * as nocTexts from "./noc";
+import * as projMgmtTexts from "./projMgmt";
 import * as smStaff from "./selfManaged.staff";
 import * as smClient from "./selfManaged.client";
 import * as smDelegate from "./selfManaged.delegate";
@@ -55,7 +56,7 @@ function applyLocale(lng: string) {
   document.title = TITLE[l];
 }
 // the self-managed clients feature keeps its texts in their own files
-for (const lng of ["fr", "en"] as const) for (const m of [smStaff, smClient, smDelegate, listTexts, reportTexts, assistantTexts, projTexts, projListTexts, projWorkTexts, projDeliverTexts, projBillTexts, watchTexts, devicesTexts, termTexts, oppsTexts, billTimingTexts, hourBankTexts, unifiTexts, nocTexts, vaultTexts, equipLabelTexts]) i18n.addResourceBundle(lng, "translation", m[lng], true, false);
+for (const lng of ["fr", "en"] as const) for (const m of [smStaff, smClient, smDelegate, listTexts, reportTexts, assistantTexts, projTexts, projListTexts, projWorkTexts, projDeliverTexts, projBillTexts, projMgmtTexts, watchTexts, devicesTexts, termTexts, oppsTexts, billTimingTexts, hourBankTexts, unifiTexts, nocTexts, vaultTexts, equipLabelTexts]) i18n.addResourceBundle(lng, "translation", m[lng], true, false);
 
 applyLocale(i18n.language);
 i18n.on("languageChanged", applyLocale);

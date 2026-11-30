@@ -634,7 +634,7 @@ export const projRoutes = new Hono<AppEnv>()
         const reviewers = (await effectiveReviewers()).map((x) => x.id);
         const told = reviewers.length
           ? await notifyTechs(
-              { id: 0, number: cur.number, title: cur.name, company: { name: client }, link: `/pipeline?section=tickets&pj=${cur.id}`, headFull: `Projet ${cur.number} — ${p.name ?? cur.name}${client ? ` (${client})` : ""} terminé par ${a.realUser.name} : à facturer`, bellType: "proj.done" },
+              { id: 0, number: cur.number, title: cur.name, company: { name: client }, link: `/pipeline?section=tickets&pj=${cur.id}`, headFull: `Projet ${cur.number} — ${p.name ?? cur.name}${client ? ` (${client})` : ""} complété par ${a.realUser.name} : à facturer`, bellType: "proj.done" },
               { id: "", name: a.realUser.name },
               reviewers,
               "",

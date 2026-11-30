@@ -41,10 +41,10 @@ import { useConfirm } from "@/components/ConfirmDialog";
 export type Kind = "labour" | "charge" | "expense" | "contract" | "milestone" | "project";
 export type Status = "pending" | "approved" | "posted" | "excluded";
 const PROJ_STATUS_TONE: Record<string, string> = {
-  planning: "border-violet-400/40 text-violet-300",
-  active: "border-violet-400/70 bg-violet-500/20 text-violet-100",
-  waiting_customer: "border-amber-400/50 bg-amber-500/10 text-amber-200",
-  waiting_vendor: "border-sky-400/50 bg-sky-500/10 text-sky-200",
+  planning: "border-teal-500/40 bg-teal-500/10 text-teal-300",
+  active: "border-[color:var(--gold)]/40 bg-[color:var(--gold)]/10 text-primary",
+  waiting_customer: "border-violet-500/40 bg-violet-500/10 text-violet-300",
+  waiting_vendor: "border-fuchsia-500/40 bg-fuchsia-500/10 text-fuchsia-300",
   delivered: "border-teal-400/60 bg-teal-500/15 text-teal-200",
   done: "border-emerald-500/40 bg-emerald-500/10 text-emerald-300",
   cancelled: "border-slate-500/40 text-slate-400",

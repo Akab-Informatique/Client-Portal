@@ -8,6 +8,21 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-11-30.1",
+    date: "2026-11-30",
+    sections: [
+      {
+        fr: "Projets",
+        en: "Projects",
+        items: [
+          { fr: "Nouvelle entrée « Gestion de projet » dans le Centre de commande : tous les projets dans une liste, avec recherche et les vues Ouverts / Livrés / Complétés. Un clic ouvre le projet.", en: "New \"Project management\" entry in the Command center: every project in one list, with search and Open / Delivered / Complete views. A click opens the project." },
+          { fr: "Dans un projet complété qui n'est pas encore dans Approbation, le bouton « Envoyer à l'approbation de facturation » le met dans tes approbations pour le facturer (jamais deux fois).", en: "In a complete project that is not in Approbation yet, the \"Send to billing approval\" button puts it in your approvals to bill it (never twice)." },
+          { fr: "Les projets utilisent les mêmes statuts et couleurs qu'un billet : Planifié, En cours, En attente, Complété, Annulé (Livré — à facturer reste à part). « Terminé » devient « Complété », et « Fermer le projet (facturé) » devient « Compléter le projet (facturé) ».", en: "Projects now use the same statuses and colours as a ticket: Scheduled, In progress, Waiting, Complete, Cancelled (Delivered — to bill stays apart). \"Done\" becomes \"Complete\", and \"Close the project (billed)\" becomes \"Complete the project (billed)\"." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-11-27.7",
     date: "2026-11-27",
     sections: [
