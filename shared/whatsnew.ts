@@ -8,6 +8,20 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-11-30.9",
+    date: "2026-11-30",
+    sections: [
+      {
+        fr: "QuickBooks",
+        en: "QuickBooks",
+        items: [
+          { fr: "Le portail ne choisit plus un code de taxe d'achat seulement (comme « TPS-TVQ Repas 50% ») : seuls les codes avec des taux de vente comptent, soit 14,975 % (TPS + TVQ) pour le taxable et 0 % pour l'exonéré. Les listes de codes n'offrent que ceux utilisables sur une vente.", en: "The portal no longer picks a purchase-only tax code (like \"TPS-TVQ Repas 50%\"): only codes with sales rates count, 14.975% (GST + QST) for taxable and 0% for exempt. The code lists offer only those usable on a sale." },
+          { fr: "Un code sans taux de vente enregistré sur une facture, ses lignes ou les réglages est remplacé automatiquement par le bon code avant l'envoi, au lieu de refuser la facture.", en: "A code with no sales rates stored on an invoice, its lines or the settings is replaced automatically by the right one before sending, instead of refusing the invoice." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-11-30.8",
     date: "2026-11-30",
     sections: [

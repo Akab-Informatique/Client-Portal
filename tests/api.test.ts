@@ -9366,6 +9366,66 @@ describe("contracts: services when made, charges, activity, stop instead of dele
     }
   });
 
+  it("QuickBooks: only a code with sales rates is picked or kept — a purchase-only meals code is replaced by the Québec one", async () => {
+    const admin = await signIn("admin@akab.local");
+    const { saveQuickBooksSettings, quickbooksSettings } = await import("../server/lib/billing.ts");
+    const { forgetQuickBooksToken, autoTaxCodes } = await import("../server/lib/quickbooks.ts");
+    forgetQuickBooksToken();
+    await saveQuickBooksSettings(null, { clientId: "ABqb", clientSecret: "qb-secret", environment: "sandbox" });
+    await saveQuickBooksSettings(null, { realmId: "9133", refreshToken: "qb-refresh", enabled: true, sync: { invoices: false, payments: false, customers: false, timesheets: false, expenses: false }, invoice: { itemId: "11", taxCodeId: "90", exemptTaxCodeId: null } });
+    const [client] = await db().insert(schema.clients).values({ name: "Taxes QC inc.", autotaskId: 987654331, quickbooksId: "772" }).returning();
+    const [inv] = await db().insert(schema.clientInvoices).values({ clientId: client!.id, number: "30002", issuedOn: "2026-11-20", dueOn: "2026-12-20", subtotalCents: 10000, taxCents: 1498, totalCents: 11498, source: "portal", qbTaxCodeId: "90" } as any).returning();
+    await db().insert(schema.invoiceLines).values({ invoiceId: inv!.id, kind: "charge", description: "Ligne repas", quantityX100: 100, unitPriceCents: 10000, amountCents: 10000, taxable: true, position: 0, qbItemId: "11", qbTaxCodeId: "90" } as any);
+    const calls: { method: string; url: string; body: any }[] = [];
+    const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown, init: RequestInit = {}) => {
+        const url = decodeURIComponent(String(input));
+        if (url.startsWith("https://oauth.platform.intuit.com/")) return json({ access_token: "qb-access", refresh_token: "qb-refresh" });
+        const body = init.body ? JSON.parse(String(init.body)) : undefined;
+        calls.push({ method: init.method ?? "GET", url, body });
+        if (url.includes("select * from Item where Name")) return json({ QueryResponse: {} });
+        if (url.includes("select * from Item")) return json({ QueryResponse: { Item: [{ Id: "11", Name: "Services", Type: "Service", Active: true }] } });
+        if (url.includes("select * from TaxCode"))
+          return json({
+            QueryResponse: {
+              TaxCode: [
+                { Id: "90", Name: "TPS-TVQ Repas 50%", Active: true, Taxable: true },
+                { Id: "91", Name: "TPS/TVQ QC - 9,975", Active: true, Taxable: true, SalesTaxRateList: { TaxRateDetail: [{ TaxRateRef: { value: "1" } }, { TaxRateRef: { value: "2" } }] } },
+                { Id: "92", Name: "TPS Ontario 13", Active: true, Taxable: true, SalesTaxRateList: { TaxRateDetail: [{ TaxRateRef: { value: "3" } }] } },
+                { Id: "93", Name: "Exonéré", Active: true, Taxable: false, SalesTaxRateList: { TaxRateDetail: [{ TaxRateRef: { value: "4" } }] } },
+              ],
+            },
+          });
+        if (url.includes("select * from TaxRate")) return json({ QueryResponse: { TaxRate: [{ Id: "1", Name: "TPS", Active: true, RateValue: 5 }, { Id: "2", Name: "TVQ", Active: true, RateValue: 9.975 }, { Id: "3", Name: "HST", Active: true, RateValue: 13 }, { Id: "4", Name: "Zéro", Active: true, RateValue: 0 }] } });
+        if (url.includes("select * from Invoice")) return json({ QueryResponse: {} });
+        if (url.includes("/invoice?")) return json({ Invoice: { Id: "801", TotalAmt: 114.98, TxnTaxDetail: { TotalTax: 14.98 } } });
+        return json({ Fault: { Error: [{ Message: `unexpected ${url}` }] } }, 400);
+      }),
+    );
+    try {
+      forgetQuickBooksToken();
+      expect(await autoTaxCodes()).toEqual({ taxable: "91", exempt: "93" });
+      const offered = (await admin.get("/api/billables/quickbooks-codes")).json.taxCodes as { id: string; auto: boolean }[];
+      expect(offered.map((c) => c.id)).not.toContain("90");
+      expect(offered.find((c) => c.id === "91")!.auto).toBe(true);
+      expect((await admin.post(`/api/crm/invoices/${inv!.id}/quickbooks`)).json).toMatchObject({ quickbooksId: "801" });
+      const sent = calls.find((c) => c.url.includes("/invoice?"))!.body;
+      expect(sent.Line[0].SalesItemLineDetail.TaxCodeRef.value).toBe("91");
+      expect((await db().select().from(schema.invoiceLines).where(eq(schema.invoiceLines.invoiceId, inv!.id)))[0]!.qbTaxCodeId).toBe("91");
+      expect((await db().select().from(schema.clientInvoices).where(eq(schema.clientInvoices.id, inv!.id)))[0]!.qbTaxCodeId).toBe("91");
+      expect((await quickbooksSettings()).invoice.taxCodeId).toBe("91");
+      expect((await db().select().from(schema.auditLog).where(eq(schema.auditLog.action, "quickbooks.tax_code_replaced"))).length).toBeGreaterThan(0);
+    } finally {
+      vi.unstubAllGlobals();
+      await db().delete(schema.invoiceLines).where(eq(schema.invoiceLines.invoiceId, inv!.id));
+      await db().delete(schema.clientInvoices).where(eq(schema.clientInvoices.id, inv!.id));
+      await db().delete(schema.clients).where(eq(schema.clients.id, client!.id));
+      await db().delete(schema.auditLog).where(eq(schema.auditLog.action, "quickbooks.tax_code_replaced"));
+    }
+  });
+
   it("QuickBooks: a refusal keeps its fault and the lines sent, a dead tax code or item is caught before posting, the province is a code", async () => {
     const admin = await signIn("admin@akab.local");
     const { saveQuickBooksSettings } = await import("../server/lib/billing.ts");

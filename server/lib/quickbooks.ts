@@ -28,6 +28,7 @@ let token: { value: string; until: number; realmId: string } | null = null;
 /** Forget the access token (after a new connection or a disconnection). */
 export const forgetQuickBooksToken = () => {
   token = null;
+  autoCodes = null;
 };
 
 async function connected(): Promise<QuickBooksSettings & { realmId: string; refreshToken: string }> {
@@ -415,17 +416,17 @@ export async function applyItems(actorId: string, accept: string[]) {
 
 /** Items and tax codes to choose from for the invoices sent. */
 export async function invoiceChoices() {
-  type RawTax = { Id: string; Name: string; Description?: string; Active?: boolean };
   // the items are read from QuickBooks when the copy is empty or more than 10 minutes old (so a new item shows up)
   const [latest] = await db().select({ at: schema.quickbooksItems.syncedAt }).from(schema.quickbooksItems).orderBy(desc(schema.quickbooksItems.syncedAt)).limit(1);
   if (!latest || Date.now() - latest.at.getTime() > 10 * 60_000) await copyItems(await query<RawItem>("Item")).catch(() => undefined);
-  const [items, taxes] = await Promise.all([
+  const [items, picked] = await Promise.all([
     db().select().from(schema.quickbooksItems).where(and(eq(schema.quickbooksItems.active, true), inArray(schema.quickbooksItems.type, ["Service", "NonInventory", "Inventory"]))),
-    query<RawTax>("TaxCode").catch(() => [] as RawTax[]),
+    loadSaleCodes(true).catch(() => null),
   ]);
   return {
     items: items.map((i) => ({ id: i.quickbooksId, name: i.name, sku: i.sku, type: i.type })).sort((x, y) => x.name.localeCompare(y.name)),
-    taxCodes: taxes.filter((x) => x.Active !== false).map((x) => ({ id: x.Id, name: x.Name, description: x.Description ?? null })),
+    // only the codes a sale can use (a purchase-only code, with no sales tax rate, is never offered); the one picked automatically is marked
+    taxCodes: (picked?.sale ?? []).map((x) => ({ id: x.id, name: x.name, description: x.description, auto: x.id === picked?.taxable || x.id === picked?.exempt })),
   };
 }
 
@@ -433,25 +434,56 @@ export async function invoiceChoices() {
  * The GST/QST and the exempt tax code of the company, found in QuickBooks by their names when the settings of
  * Admin › Intégrations › QuickBooks have none (QuickBooks Canada refuses a line with no code). Read at most every 10 minutes.
  */
-let autoCodes: { at: number; taxable: string | null; exempt: string | null; ids: string[] } | null = null;
-async function readAutoCodes() {
-  if (autoCodes && Date.now() - autoCodes.at < 10 * 60_000) return autoCodes;
-  const all = (await query<{ Id: string; Name: string; Active?: boolean; Taxable?: boolean }>("TaxCode").catch(() => [])).filter((x) => x.Active !== false);
-  // a code that taxes is never picked as the exempt one, and the reverse
-  const find = (pool: typeof all, ...res: RegExp[]) => {
-    for (const re of res) {
-      const hit = pool.find((x) => re.test(x.Name));
-      if (hit) return hit.Id;
-    }
-    return null;
-  };
-  autoCodes = {
-    at: Date.now(),
-    ids: all.map((x) => x.Id),
-    taxable: find(all.filter((x) => x.Taxable !== false), /(tps|gst).*(tvq|qst)/i, /tps|gst/i),
-    exempt: find(all.filter((x) => x.Taxable !== true), /exon|exempt/i, /d[ée]tax|zero|z[ée]ro/i, /^non$/i, /aucune|out of scope/i),
-  };
+let autoCodes: { at: number; taxable: string | null; exempt: string | null; ids: string[]; sale: SaleCode[] } | null = null;
+type RawRate = { Id: string; Name?: string; Active?: boolean; RateValue?: number };
+type SaleCode = { id: string; name: string; description: string | null; taxable: boolean; usable: boolean; total: number | null; zero: boolean };
+const QC_TOTAL = 14.975;
+/**
+ * The tax codes of QuickBooks, read with their sales tax rates: a code is usable on a sale only when it has sales rates that are all
+ * active (a purchase-only code like "TPS-TVQ Repas 50%" has none). Taxable pick = rates adding up to 14.975 % (QC / Québec, then TPS/TVQ first,
+ * meals / 50 % codes last); exempt pick = a code with 0 % sales rates (else a non-taxable code by its name).
+ */
+function pickCodes(codes: (RawTaxCode & { Description?: string })[], rates: RawRate[]) {
+  const rateById = new Map(rates.map((r) => [r.Id, r]));
+  const all = codes.filter((x) => x.Active !== false).map((x): SaleCode => {
+    const refs = (x.SalesTaxRateList?.TaxRateDetail ?? []).map((r) => r.TaxRateRef?.value).filter((v): v is string => !!v);
+    const found = refs.map((r) => rateById.get(r));
+    const known = !rates.length || found.every((r) => !!r && r.Active !== false);
+    const values = found.map((r) => r?.RateValue);
+    const total = refs.length && values.every((v) => typeof v === "number") ? (values as number[]).reduce((a, b) => a + b, 0) : null;
+    return { id: x.Id, name: x.Name, description: x.Description ?? null, taxable: x.Taxable === true, usable: x.Taxable === true ? refs.length > 0 && known : true, total, zero: refs.length > 0 && known && total === 0 };
+  });
+  const bad = /repas|meal|50\s*%/i;
+  // the company's own taxable code, by its exact name (accents, case, comma / dot ignored), comes before the rate rule
+  const flat = (n: string) => n.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const score = (x: SaleCode, exact: boolean) => [flat(x.name) === "tpstvqqc9975" ? 0 : 1, bad.test(x.name) ? 1 : 0, exact ? 0 : 1, /(^|[^a-z])qc([^a-z]|$)|qu[ée]bec/i.test(x.name) ? 0 : 1, /(tps|gst).*(tvq|qst)/i.test(x.name) ? 0 : 1];
+  const cmp = (a: number[], b: number[]) => { for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i]! - b[i]!; return 0; };
+  const taxable = all
+    .filter((x) => x.taxable && x.usable && (x.total === null || Math.abs(x.total - QC_TOTAL) < 0.001))
+    .map((x) => ({ x, s: score(x, x.total !== null) }))
+    .sort((a, b) => cmp(a.s, b.s))[0]?.x.id ?? null;
+  const names = [/exon|exempt/i, /d[ée]tax|zero|z[ée]ro/i, /^non$/i, /aucune|out of scope/i];
+  const exempt =
+    all.filter((x) => !x.taxable && x.zero)[0]?.id ??
+    (() => {
+      for (const re of names) {
+        const hit = all.find((x) => !x.taxable && re.test(x.name) && (x.total === null || x.total === 0));
+        if (hit) return hit.id;
+      }
+      return null;
+    })();
+  // offered in the selects: the taxable ones that can be sold with, and the non-taxable ones
+  return { all, taxable, exempt, sale: all.filter((x) => x.usable) };
+}
+async function loadSaleCodes(force = false) {
+  if (!force && autoCodes && Date.now() - autoCodes.at < 10 * 60_000) return autoCodes;
+  const [codes, rates] = await Promise.all([query<RawTaxCode & { Description?: string }>("TaxCode", "Active in (true,false)"), query<RawRate>("TaxRate", "Active in (true,false)").catch(() => [] as RawRate[])]);
+  const p = pickCodes(codes, rates);
+  autoCodes = { at: Date.now(), ids: p.all.map((x) => x.id), taxable: p.taxable, exempt: p.exempt, sale: p.sale };
   return autoCodes;
+}
+async function readAutoCodes() {
+  return loadSaleCodes().catch(() => ({ at: 0, ids: [] as string[], taxable: null as string | null, exempt: null as string | null, sale: [] as SaleCode[] }));
 }
 export async function autoTaxCodes(): Promise<{ taxable: string | null; exempt: string | null }> {
   const { taxable, exempt } = await readAutoCodes();
@@ -618,22 +650,38 @@ export async function fallbackItemId(): Promise<string | null> {
  */
 type RawTaxCode = { Id: string; Name: string; Active?: boolean; Taxable?: boolean; SalesTaxRateList?: { TaxRateDetail?: { TaxRateRef?: { value?: string } }[] } };
 const ids = (xs: string[]) => xs.map((x) => `'${x.replace(/[^A-Za-z0-9]/g, "")}'`).join(",");
-async function preflight(codeIds: string[], itemIds: string[]): Promise<{ codes: Map<string, string>; items: Map<string, string>; replaced: Map<string, string> }> {
-  const names = { codes: new Map<string, string>(), items: new Map<string, string>(), replaced: new Map<string, string>() };
-  if (codeIds.length) {
+async function preflight(codeIds: string[], itemIds: string[], defaultIds: string[] = []): Promise<{ codes: Map<string, string>; items: Map<string, string>; replaced: Map<string, string>; taxReplaced: Map<string, string> }> {
+  const names = { codes: new Map<string, string>(), items: new Map<string, string>(), replaced: new Map<string, string>(), taxReplaced: new Map<string, string>() };
+  if (codeIds.length || defaultIds.length) {
     const all = await query<RawTaxCode>("TaxCode", "Active in (true,false)").catch(() => [] as RawTaxCode[]);
     if (all.length) {
       for (const x of all) names.codes.set(x.Id, x.Name);
       const rates = await query<{ Id: string; Name?: string; Active?: boolean }>("TaxRate", "Active in (true,false)").catch(() => []);
       const rateById = new Map(rates.map((r) => [r.Id, r]));
-      for (const id of codeIds) {
+      const picked = pickCodes(all, rates);
+      const saleOf = new Map(picked.all.map((x) => [x.id, x]));
+      for (const id of [...new Set([...codeIds, ...defaultIds])]) {
+        const used = codeIds.includes(id);
         const code = all.find((x) => x.Id === id);
-        if (!code) throw new QuickBooksError("tax_code_invalid", `${id} (introuvable dans QuickBooks)`);
-        if (code.Active === false) throw new QuickBooksError("tax_code_invalid", `${code.Name} (inactif)`);
-        if (code.Taxable === true && code.SalesTaxRateList) {
-          const refs = (code.SalesTaxRateList.TaxRateDetail ?? []).map((r) => r.TaxRateRef?.value).filter((v): v is string => !!v);
+        if (!code) {
+          if (used) throw new QuickBooksError("tax_code_invalid", `${id} (introuvable dans QuickBooks)`);
+          continue;
+        }
+        if (code.Active === false) {
+          if (used) throw new QuickBooksError("tax_code_invalid", `${code.Name} (inactif)`);
+          continue;
+        }
+        // a taxable code with no (active) sales tax rate cannot be sold with (a purchase-only code): the right one is used instead
+        if (code.Taxable === true && saleOf.get(id)?.usable === false) {
+          if (picked.taxable && picked.taxable !== id) {
+            names.taxReplaced.set(id, picked.taxable);
+            names.codes.set(picked.taxable, all.find((x) => x.Id === picked.taxable)?.Name ?? picked.taxable);
+            continue;
+          }
+          if (!used) continue;
+          const refs = (code.SalesTaxRateList?.TaxRateDetail ?? []).map((r) => r.TaxRateRef?.value).filter((v): v is string => !!v);
           if (!refs.length) throw new QuickBooksError("tax_code_invalid", `${code.Name} (aucun taux de taxe de vente)`);
-          if (rates.length) for (const ref of refs) {
+          for (const ref of refs) {
             const r = rateById.get(ref);
             if (!r || r.Active === false) throw new QuickBooksError("tax_code_invalid", `${code.Name} (taux ${r?.Name ?? ref} ${r ? "inactif" : "introuvable"})`);
           }
@@ -683,7 +731,7 @@ async function pushInvoiceNow(invoiceId: string): Promise<{ quickbooksId: string
   /** What is being sent, kept with the error so a refusal can be read (never a secret) */
   type Diag = { customerId: string | null; txnDate: string; lines: { description: string; amount: number; qty: number; unitPrice: number; itemId: string | null; taxCodeId: string | null }[] };
   let diag = null as Diag | null;
-  let known: { codes: Map<string, string>; items: Map<string, string>; replaced: Map<string, string> } = { codes: new Map(), items: new Map(), replaced: new Map() };
+  let known: { codes: Map<string, string>; items: Map<string, string>; replaced: Map<string, string>; taxReplaced: Map<string, string> } = { codes: new Map(), items: new Map(), replaced: new Map(), taxReplaced: new Map() };
   const fail = async (e: unknown) => {
     const msg = e instanceof QuickBooksError ? (e.detail ? `${e.code}: ${e.detail}` : e.code) : e instanceof Error ? e.message : String(e);
     let payload: unknown = null;
@@ -780,7 +828,24 @@ async function pushInvoiceNow(invoiceId: string): Promise<{ quickbooksId: string
       lines: body.Line.map((l) => ({ description: l.Description.slice(0, 80), amount: l.Amount, qty: l.SalesItemLineDetail.Qty, unitPrice: l.SalesItemLineDetail.UnitPrice, itemId: l.SalesItemLineDetail.ItemRef.value ?? null, taxCodeId: l.SalesItemLineDetail.TaxCodeRef?.value ?? null })),
     };
     // a fresh look at the tax codes and items about to be used
-    known = await preflight([...new Set(diag.lines.map((l) => l.taxCodeId).filter((x): x is string => !!x))], [...new Set(diag.lines.map((l) => l.itemId).filter((x): x is string => !!x))]);
+    known = await preflight([...new Set(diag.lines.map((l) => l.taxCodeId).filter((x): x is string => !!x))], [...new Set(diag.lines.map((l) => l.itemId).filter((x): x is string => !!x))], [s.invoice.taxCodeId, s.invoice.exemptTaxCodeId].filter((x): x is string => !!x));
+    // a tax code with no sales rates is replaced by the right one: on the lines sent, the invoice, its lines and the settings
+    if (known.taxReplaced.size) {
+      const { audit } = await import("./audit.ts");
+      let settings = s.invoice;
+      for (const [old, now] of known.taxReplaced) {
+        for (const l of body.Line) if (l.SalesItemLineDetail.TaxCodeRef?.value === old) l.SalesItemLineDetail.TaxCodeRef.value = now;
+        for (const l of diag.lines) if (l.taxCodeId === old) l.taxCodeId = now;
+        await d.update(schema.invoiceLines).set({ qbTaxCodeId: now }).where(and(eq(schema.invoiceLines.invoiceId, inv.id), eq(schema.invoiceLines.qbTaxCodeId, old)));
+        await d.update(schema.clientInvoices).set({ qbTaxCodeId: now }).where(and(eq(schema.clientInvoices.id, inv.id), eq(schema.clientInvoices.qbTaxCodeId, old)));
+        const fixed = { ...settings, ...(settings.taxCodeId === old ? { taxCodeId: now } : {}), ...(settings.exemptTaxCodeId === old ? { exemptTaxCodeId: now } : {}) };
+        const inSettings = fixed.taxCodeId !== settings.taxCodeId || fixed.exemptTaxCodeId !== settings.exemptTaxCodeId;
+        settings = fixed;
+        await audit(null, "quickbooks.tax_code_replaced", inv.id, { old: `${old} ${known.codes.get(old) ?? ""}`.trim(), new: `${now} ${known.codes.get(now) ?? ""}`.trim(), invoice: inv.number, inSettings });
+      }
+      if (settings !== s.invoice) await saveQuickBooksSettings(null, { invoice: settings });
+      autoCodes = null;
+    }
     // an item made again replaces the one that was gone, on the lines sent and on the invoice
     for (const [old, now] of known.replaced) {
       for (const l of body.Line) if (l.SalesItemLineDetail.ItemRef.value === old) l.SalesItemLineDetail.ItemRef.value = now;
