@@ -29,7 +29,7 @@ export type ProjectRow = {
   taskDone: number;
   taskOpen?: number;
   nextTaskDue?: string | null;
-  billing?: { status: "none" | "pending" | "approved" | "posted"; invoiceNumber?: string };
+  billing?: { status: "none" | "pending" | "approved" | "posted"; invoiceNumber?: string; paid?: "paid" | "partial" | "unpaid" | "overdue"; balanceCents?: number; bank?: { hours: number; amountCents?: number } | null };
   memberIds: string[];
   updatedAt: string;
 };
@@ -75,7 +75,7 @@ export type ProjDetail = ProjectRow & {
   members: PersonRef[];
   quote: QuoteSnapshot | null;
   quoteId: string | null;
-  billing: { mode: ProjBillingMode; contractId: string | null; hourlyRate: number | null; fixedPrice: number | null; bankExpiresOn: string | null; billedAt: string | null; externalDeposit: { amount: number; note: string } | null; status: "none" | "pending" | "approved" | "posted"; invoiceNumber?: string; previewRate: number | null; prepaid: boolean };
+  billing: { mode: ProjBillingMode; contractId: string | null; hourlyRate: number | null; fixedPrice: number | null; bankExpiresOn: string | null; billedAt: string | null; externalDeposit: { amount: number; note: string } | null; status: "none" | "pending" | "approved" | "posted"; invoiceNumber?: string; paid?: "paid" | "partial" | "unpaid" | "overdue"; balanceCents?: number; bank?: { hours: number; amountCents?: number } | null; bankable?: { kind: "mode" | "prepaid"; hours: number; rateCents: number; billed: boolean } | null; previewRate: number | null; prepaid: boolean };
   tasks: ProjTask[];
   notes: ProjNote[];
   worked: { hours: number; byPerson: { userId: string; name: string; hours: number }[] };

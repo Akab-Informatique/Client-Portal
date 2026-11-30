@@ -14163,11 +14163,71 @@ describe("new-format projects: all projects, notify, delivered, hours sold", () 
     const [client] = await db().insert(schema.clients).values({ name: "Zz Proj list bill inc.", autotaskId: 9_100_955, portalEnabled: true }).returning();
     const p = (await admin.post("/api/proj", { name: "Liste facturation", clientId: client.id, billingMode: "special", hourlyRate: 100, soldHours: 4 })).json;
     const rowOf = async (c: typeof admin) => (await c.get("/api/proj?status=all")).json.find((x: any) => x.id === p.id);
-    expect((await rowOf(admin)).billing).toEqual({ status: "none" });
+    expect((await rowOf(admin)).billing).toEqual({ status: "none", bank: null });
     expect((await admin.post(`/api/proj/${p.id}/bill`, {})).status).toBe(200);
     expect((await rowOf(admin)).billing.status).toBe("pending");
     expect((await rowOf(tech)).billing.status).toBe("pending");
     expect((await rowOf(tech)).billing.invoiceNumber).toBeUndefined();
+  });
+
+  it("project management: the whole hours bank is billed once, and the invoice's paid state shows", async () => {
+    const admin = await signIn("admin@akab.local");
+    const tech = await signIn("tech@akab.local");
+    const [client] = await db().insert(schema.clients).values({ name: "Zz Proj bank bill inc.", autotaskId: 9_100_961, portalEnabled: true }).returning();
+    const rowOf = async (c: typeof admin, id: string) => (await c.get("/api/proj?status=all")).json.find((x: any) => x.id === id);
+    const lines = async (like_: string) => db().select().from(schema.billingItems).where(like(schema.billingItems.sourceId, like_));
+
+    // (a) bank-mode project: billed when made; one that never got its line can be billed by the button
+    const p = (await admin.post("/api/proj", { name: "Banque mode", clientId: client.id, billingMode: "bank", soldHours: 10, hourlyRate: 100, bankExpiresOn: "2099-01-01" })).json;
+    expect((await rowOf(admin, p.id)).billing.bank).toEqual({ hours: 10, amountCents: 100000 });
+    expect((await rowOf(tech, p.id)).billing.bank).toEqual({ hours: 10 });
+    expect((await admin.post(`/api/proj/${p.id}/bill-bank`, {})).json.error).toBe("project_billed");
+    await db().delete(schema.billingItems).where(like(schema.billingItems.sourceId, `project:${p.id}%`));
+    await db().update(schema.projProjects).set({ invoicedAt: null }).where(eq(schema.projProjects.id, p.id));
+    expect((await tech.post(`/api/proj/${p.id}/bill-bank`, {})).status).toBe(403);
+    expect((await admin.get(`/api/proj/${p.id}`)).json.billing.bankable).toMatchObject({ kind: "mode", hours: 10, billed: false });
+    const ok = await admin.post(`/api/proj/${p.id}/bill-bank`, { hours: 12 });
+    expect(ok.status).toBe(200);
+    const l = await lines(`project:${p.id}%`);
+    expect(l).toHaveLength(1);
+    expect(l[0]).toMatchObject({ status: "pending", amountCents: 120000 });
+    expect((await admin.post(`/api/proj/${p.id}/bill-bank`, {})).json.error).toBe("project_billed");
+    expect(await lines(`project:${p.id}%`)).toHaveLength(1);
+
+    // paid state of the invoice the line landed on
+    const [inv] = await db().insert(schema.clientInvoices).values({ clientId: client.id, number: "ZZ-PB1", issuedOn: "2026-10-01", dueOn: "2026-10-31", totalCents: 120000, taxCents: 0, source: "portal" }).returning();
+    await db().update(schema.billingItems).set({ status: "posted", invoiceId: inv.id }).where(eq(schema.billingItems.id, l[0].id));
+    let r = await rowOf(admin, p.id);
+    expect(r.billing).toMatchObject({ status: "posted", invoiceNumber: "ZZ-PB1", paid: "overdue", balanceCents: 120000 });
+    r = await rowOf(tech, p.id);
+    expect(r.billing.paid).toBe("overdue");
+    expect(r.billing.balanceCents).toBeUndefined();
+    expect(r.billing.invoiceNumber).toBeUndefined();
+    await db().insert(schema.invoicePayments).values({ invoiceId: inv.id, amountCents: 20000, paidOn: "2026-10-12", method: "cheque" });
+    expect((await rowOf(admin, p.id)).billing).toMatchObject({ paid: "partial", balanceCents: 100000 });
+    await db().insert(schema.invoicePayments).values({ invoiceId: inv.id, amountCents: 100000, paidOn: "2026-10-13", method: "cheque" });
+    expect((await rowOf(admin, p.id)).billing).toMatchObject({ paid: "paid", balanceCents: 0 });
+
+    // (b) a prepaid bank tied to a project, with no sale line yet (given, not invoiced)
+    const q = (await admin.post("/api/proj", { name: "Banque prépayée", clientId: client.id, billingMode: "hourly" })).json;
+    const bank = await admin.post("/api/hour-banks", { clientId: client.id, hours: 20, rate: 90, projId: q.id, invoice: false });
+    expect(bank.status).toBe(201);
+    expect((await admin.get(`/api/proj/${q.id}`)).json.billing.bankable).toMatchObject({ kind: "prepaid", hours: 20, rateCents: 9000, billed: false });
+    const sent = await admin.post(`/api/proj/${q.id}/bill-bank`, {});
+    expect(sent.status).toBe(200);
+    const kid = (await db().select().from(schema.clientContracts).where(eq(schema.clientContracts.scopeProjId, q.id)))[0]!.id;
+    const bl = await lines(`hourbank:${kid}`);
+    expect(bl).toHaveLength(1);
+    expect(bl[0]).toMatchObject({ status: "pending", amountCents: 180000 });
+    expect((await admin.post(`/api/proj/${q.id}/bill-bank`, {})).json.error).toBe("project_billed");
+    expect(await lines(`hourbank:${kid}`)).toHaveLength(1);
+    expect((await rowOf(admin, q.id)).billing).toMatchObject({ status: "pending", bank: { hours: 20, amountCents: 180000 } });
+    // a project with no hours bank
+    const n = (await admin.post("/api/proj", { name: "Sans banque", clientId: client.id, billingMode: "special", hourlyRate: 100, soldHours: 1 })).json;
+    expect((await admin.post(`/api/proj/${n.id}/bill-bank`, {})).json.error).toBe("project_no_bank");
+    await db().delete(schema.invoicePayments).where(eq(schema.invoicePayments.invoiceId, inv.id));
+    await db().delete(schema.billingItems).where(inArray(schema.billingItems.clientId, [client.id]));
+    await db().delete(schema.clientInvoices).where(eq(schema.clientInvoices.id, inv.id));
   });
 
   it("a project set to done goes to Approbation, with hours sold, once", async () => {

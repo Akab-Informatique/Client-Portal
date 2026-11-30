@@ -14,6 +14,7 @@ import { api, ApiError } from "@/lib/api";
 import { usePeople } from "@/pages/pipeline/TaskDialog";
 import { useCan } from "@/lib/session";
 import { projError } from "./ProjComposer";
+import { paidLabel } from "./ProjBankBill";
 import type { ProjDetail } from "./shared";
 
 const KNOWN = ["project_not_sold", "project_no_client", "project_delivered", "already_delivered", "not_delivered", "no_recipient", "project_closed"];
@@ -246,7 +247,8 @@ export function DeliveredActions({ project, closeButton = true }: { project: Pro
   const close = useFinishProject(project);
   const noLine = project.billing.status === "none" && !project.billing.billedAt;
   const showBill = can("accounting.manage") && noLine;
-  const where = project.billing.status !== "none" ? t(`projDeliver.deliver.where.${project.billing.status}`, { number: project.billing.invoiceNumber ?? "" }) : null;
+  const paidText = paidLabel(t, project.billing);
+  const where = project.billing.status !== "none" ? `${t(`projDeliver.deliver.where.${project.billing.status}`, { number: project.billing.invoiceNumber ?? "" })}${paidText ? ` · ${paidText}` : ""}` : null;
   if (!showBill && !(closeButton && project.canManage) && !where) return null;
   return (
     <span className="ml-auto flex flex-wrap items-center gap-2">

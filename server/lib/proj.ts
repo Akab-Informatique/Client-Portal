@@ -46,7 +46,7 @@ export type ProjectView = {
   watchDays?: number;
   watchOwn?: number | null;
   /** Where the project's line stands in Approbation (the list only) */
-  billing?: { status: "none" | "pending" | "approved" | "posted"; invoiceNumber?: string };
+  billing?: { status: "none" | "pending" | "approved" | "posted"; invoiceNumber?: string; paid?: "paid" | "partial" | "unpaid" | "overdue"; balanceCents?: number; bank: { hours: number; amountCents?: number } | null };
 };
 
 export type TaskView = {
@@ -235,15 +235,8 @@ export async function projectViews(rows: ProjRow[], opts: { billing?: boolean; s
   ]);
   const clientName = new Map(clients.map((c) => [c.id, c.name]));
   // one query for every project's line in Approbation
-  const billLines = new Map<string, { status: string; number: string | null }>();
-  if (opts.billing) {
-    const lines = await d
-      .select({ sourceId: schema.billingItems.sourceId, status: schema.billingItems.status, number: schema.clientInvoices.number })
-      .from(schema.billingItems)
-      .leftJoin(schema.clientInvoices, eq(schema.clientInvoices.id, schema.billingItems.invoiceId))
-      .where(inArray(schema.billingItems.sourceId, ids.map((i) => `project:${i}`)));
-    for (const l of lines) if (l.sourceId) billLines.set(l.sourceId, { status: l.status, number: l.number });
-  }
+  const { billSummaries } = await import("./projBillState.ts");
+  const billOf = opts.billing ? await billSummaries(rows, opts.seeInvoice === true) : new Map();
   // the last activity: the project's own (notes, time, edits) or a task's
   const quiet = await watchOf(
     "proj",
@@ -276,13 +269,7 @@ export async function projectViews(rows: ProjRow[], opts: { billing?: boolean; s
       memberIds: members.filter((m) => m.projectId === p.id).map((m) => m.userId),
       updatedAt: p.updatedAt.toISOString(),
       ...quiet.get(p.id),
-      ...(opts.billing
-        ? (() => {
-            const line = billLines.get(`project:${p.id}`);
-            const status = (!line ? "none" : line.status === "posted" ? "posted" : line.status === "approved" ? "approved" : "pending") as "none" | "pending" | "approved" | "posted";
-            return { billing: { status, ...(opts.seeInvoice && line?.number ? { invoiceNumber: line.number } : {}) } };
-          })()
-        : {}),
+      ...(opts.billing ? { billing: billOf.get(p.id) } : {}),
     };
   });
 }
@@ -364,12 +351,13 @@ export async function entriesOf(projectId: string, opts: { userId?: string; from
 /** Where the project's own line stands in Approbation, the rate its hours would bill at, and whether a prepaid hours bank pays it */
 async function billStateOf(p: ProjRow, seeInvoice: boolean) {
   const d = db();
-  const [line] = await d
-    .select({ status: schema.billingItems.status, number: schema.clientInvoices.number })
-    .from(schema.billingItems)
-    .leftJoin(schema.clientInvoices, eq(schema.clientInvoices.id, schema.billingItems.invoiceId))
-    .where(eq(schema.billingItems.sourceId, `project:${p.id}`));
-  const status = (!line ? "none" : line.status === "posted" ? "posted" : line.status === "approved" ? "approved" : "pending") as "none" | "pending" | "approved" | "posted";
+  const { billSummaries } = await import("./projBillState.ts");
+  const { bankOf } = await import("./projBilling.ts");
+  const sum = (await billSummaries([p], seeInvoice)).get(p.id)!;
+  const { status, bank: billedBank, paid, balanceCents } = sum;
+  const line = { number: sum.invoiceNumber };
+  const bk = await bankOf(p);
+  const bankable = bk ? { kind: bk.kind, hours: bk.hours, rateCents: bk.rateCents, billed: bk.billed } : null;
   let rate: number | null = p.hourlyRateCents == null ? null : p.hourlyRateCents / 100;
   let prepaid = false;
   if (p.billingMode === "contract" && p.contractId) {
@@ -385,7 +373,7 @@ async function billStateOf(p: ProjRow, seeInvoice: boolean) {
     const { billingSettings } = await import("./billing.ts");
     rate = (await billingSettings()).rates.hourly;
   }
-  return { status, ...(seeInvoice && line?.number ? { invoiceNumber: line.number } : {}), previewRate: rate, prepaid };
+  return { status, ...(seeInvoice && line.number ? { invoiceNumber: line.number } : {}), paid, ...(seeInvoice ? { balanceCents } : {}), bank: billedBank, bankable, previewRate: rate, prepaid };
 }
 
 /** The full opened project (the Detail shape), as seen by `me` */

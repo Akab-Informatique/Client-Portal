@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { NewProjDialog } from "./NewProjDialog";
 import { ProjView } from "./ProjView";
 import { STATUS_TONE } from "./ProjRows";
+import { paidLabel } from "./ProjBankBill";
 import { useProjectRows, type ProjectRow } from "./shared";
 
 type View = "open" | "delivered" | "done";
@@ -32,6 +33,7 @@ export function ProjectManagementPage() {
   const view: View = VIEWS.includes(params.get("pv") as View) ? (params.get("pv") as View) : "open";
   const pj = params.get("pj");
   const bill: Bill = BILLS.includes(params.get("bill") as Bill) ? (params.get("bill") as Bill) : "all";
+  const pay = ["paid", "unpaid"].includes(params.get("pay") ?? "") ? (params.get("pay") as "paid" | "unpaid") : "all";
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
   const rows = useProjectRows(true, view);
@@ -45,10 +47,12 @@ export function ProjectManagementPage() {
 
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    const list = (rows.data ?? []).filter((r) => bill === "all" || (r.billing?.status ?? "none") === bill);
+    const list = (rows.data ?? [])
+      .filter((r) => bill === "all" || (r.billing?.status ?? "none") === bill)
+      .filter((r) => pay === "all" || (pay === "paid" ? r.billing?.paid === "paid" : Boolean(r.billing?.paid) && r.billing?.paid !== "paid"));
     if (!needle) return list;
     return list.filter((r) => [r.number, r.name, r.client?.name, r.lead?.name].some((v) => v?.toLowerCase().includes(needle)));
-  }, [rows.data, q, bill]);
+  }, [rows.data, q, bill, pay]);
 
   const open = (r: ProjectRow) => set({ pj: r.id });
 
@@ -102,6 +106,21 @@ export function ProjectManagementPage() {
             className={cn("rounded-full border px-3 py-1 text-xs transition-colors", bill === b ? "border-violet-400/60 bg-violet-500/20 text-violet-100" : "text-muted-foreground hover:text-foreground")}
           >
             {t(`projMgmt.bill.${b}`)}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("projMgmt.payFilter")}>
+        <span className="text-sm text-muted-foreground">{t("projMgmt.payFilter")}</span>
+        {(["all", "paid", "unpaid"] as const).map((b) => (
+          <button
+            key={b}
+            type="button"
+            aria-pressed={pay === b}
+            onClick={() => set({ pay: b === "all" ? null : b })}
+            className={cn("rounded-full border px-3 py-1 text-xs transition-colors", pay === b ? "border-violet-400/60 bg-violet-500/20 text-violet-100" : "text-muted-foreground hover:text-foreground")}
+          >
+            {t(`projMgmt.pay.${b}`)}
           </button>
         ))}
       </div>
@@ -193,13 +212,23 @@ function BillBadge({ row, can }: { row: ProjectRow; can: boolean }) {
   const number = row.billing?.invoiceNumber;
   const shouldSend = status === "none" && (row.status === "delivered" || row.status === "done");
   const tone = status === "none" ? (shouldSend ? BILL_TONE.notSent : BILL_TONE.none) : BILL_TONE[status];
-  const label = status === "posted" && number ? t("projMgmt.bill.postedNumber", { number }) : t(`projMgmt.bill.${status}Badge`);
+  const bank = row.billing?.bank;
+  const base = status === "posted" && number ? t("projMgmt.bill.postedNumber", { number }) : t(`projMgmt.bill.${status}Badge`);
+  const label = bank ? `${t("projMgmt.bankBilledHours", { hours: bank.hours.toLocaleString("fr-CA") })} · ${base}` : base;
   const cls = cn("inline-block whitespace-nowrap rounded-full border px-2 py-0.5 text-xs", tone);
-  if (status === "none" || !can) return <span className={cls}>{label}</span>;
+  const paid = paidLabel(t, row.billing);
+  const paidCls = row.billing?.paid === "paid" ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-200" : row.billing?.paid === "overdue" ? "border-red-500/50 bg-red-500/15 text-red-200" : row.billing?.paid === "partial" ? "border-amber-500/50 bg-amber-500/15 text-amber-200" : "border-zinc-500/40 bg-zinc-500/10 text-zinc-300";
   const to = status === "posted" && number ? `/accounting/invoices?istatus=all&iq=${encodeURIComponent(number)}` : "/accounting/approvals?tab=project";
   return (
-    <Link to={to} className={cn(cls, "hover:brightness-125")}>
-      {label}
-    </Link>
+    <span className="flex flex-col items-start gap-1">
+      {status === "none" || !can ? (
+        <span className={cls}>{label}</span>
+      ) : (
+        <Link to={to} className={cn(cls, "hover:brightness-125")}>
+          {label}
+        </Link>
+      )}
+      {paid && <span className={cn("inline-block whitespace-nowrap rounded-full border px-2 py-0.5 text-xs", paidCls)}>{paid}</span>}
+    </span>
   );
 }

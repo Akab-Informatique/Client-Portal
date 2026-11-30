@@ -96,6 +96,67 @@ export async function billProj(projectId: string) {
   return { lines: values.length, totalCents: values.reduce((n, v) => n + v.amountCents, 0), deposit: dep ? { number: dep.number, subtotalCents: dep.subtotalCents } : null };
 }
 
+type ProjectRow = typeof schema.projProjects.$inferSelect;
+
+/** The project's hours bank, if it has one that can be billed whole: its own bank mode, or a prepaid bank contract tied to it */
+export async function bankOf(p: ProjectRow) {
+  const d = db();
+  if (p.billingMode === "bank") {
+    const [line] = await d.select({ id: schema.billingItems.id }).from(schema.billingItems).where(like(schema.billingItems.sourceId, `project:${p.id}%`));
+    return { kind: "mode" as const, contractId: null as string | null, hours: (p.soldHoursX100 ?? 0) / 100, rateCents: p.hourlyRateCents ?? 0, billed: Boolean(line || p.invoicedAt) };
+  }
+  if (!p.clientId) return null;
+  const ks = await d.select().from(schema.clientContracts).where(and(eq(schema.clientContracts.bankPrepaid, true), eq(schema.clientContracts.clientId, p.clientId)));
+  const k = ks.find((x) => x.scopeProjId === p.id || (p.billingMode === "contract" && p.contractId === x.id));
+  if (!k) return null;
+  const [line] = await d.select({ id: schema.billingItems.id }).from(schema.billingItems).where(eq(schema.billingItems.sourceId, `hourbank:${k.id}`));
+  return { kind: "prepaid" as const, contractId: k.id as string | null, hours: (k.bankedHoursX100 ?? 0) / 100, rateCents: k.bankRateCents ?? 0, billed: Boolean(line) };
+}
+
+/** Bill the whole hours bank of a project: ONE pending line in Approbation, never twice. `hours` defaults to the full bank. */
+export async function billBank(projectId: string, hoursOverride?: number | null) {
+  const d = db();
+  const [p] = await d.select().from(schema.projProjects).where(eq(schema.projProjects.id, projectId));
+  if (!p) throw new ProjBillError("not_found");
+  if (!p.clientId) throw new ProjBillError("project_no_client");
+  const bank = await bankOf(p);
+  if (!bank) throw new ProjBillError("project_no_bank");
+  if (bank.billed) throw new ProjBillError("project_billed");
+  const hours = hoursOverride && hoursOverride > 0 ? hoursOverride : bank.hours;
+  if (!(hours > 0)) throw new ProjBillError("project_not_sold");
+  if (!(bank.rateCents > 0)) throw new ProjBillError("project_no_price");
+  if (bank.kind === "mode") {
+    // the bank's price follows the hours confirmed
+    await d.update(schema.projProjects).set({ soldHoursX100: Math.round(hours * 100), fixedPriceCents: Math.round(hours * bank.rateCents), updatedAt: new Date() }).where(eq(schema.projProjects.id, p.id));
+    const r = await billProj(p.id);
+    return { ...r, kind: bank.kind, hours, rateCents: bank.rateCents };
+  }
+  const amountCents = Math.round(hours * bank.rateCents);
+  const quantityX100 = Math.round(hours * 100);
+  const [dup] = await d.select({ id: schema.billingItems.id }).from(schema.billingItems).where(eq(schema.billingItems.sourceId, `hourbank:${bank.contractId}`));
+  if (dup) throw new ProjBillError("project_billed");
+  const [k] = await d.select({ name: schema.clientContracts.name }).from(schema.clientContracts).where(eq(schema.clientContracts.id, bank.contractId!));
+  const money = (c: number) => (c / 100).toLocaleString("fr-CA", { style: "currency", currency: "CAD" });
+  await d.insert(schema.billingItems).values({
+    clientId: p.clientId,
+    kind: "charge",
+    source: "portal",
+    sourceId: `hourbank:${bank.contractId}`,
+    date: todayQc(),
+    description: `Banque d'heures prépayée — ${hours.toLocaleString("fr-CA", { maximumFractionDigits: 2 })} h × ${money(bank.rateCents)} — ${p.number}`.slice(0, 480),
+    contractName: k?.name ?? null,
+    ticketNumber: p.number,
+    quantityX100,
+    unitPriceCents: Math.round((amountCents * 100) / quantityX100),
+    amountCents,
+    taxable: true,
+    status: "pending",
+    edited: true,
+    syncedAt: new Date(),
+  });
+  return { lines: 1, totalCents: amountCents, deposit: null, kind: bank.kind, hours, rateCents: bank.rateCents };
+}
+
 /**
  * The project's sale lines made again (its deposit changed): only while every line is still pending; one approved or
  * invoiced is never touched (`project_billed`). Nothing to re-make when the project was never sent to Approbation.

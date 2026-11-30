@@ -12,7 +12,7 @@ import { rateLimit } from "../lib/http.ts";
 import { refreshAccrual } from "../lib/hr.ts";
 import { addDays, editable, sheetOf, todayQc, weekStartOf } from "../lib/timesheets.ts";
 import { listQuotes } from "../lib/quotes.ts";
-import { archiveProjects, billProj, importArchiveProject, MAX_FILE_BYTES, pendingFiles, ProjBillError, projBilling, projectFromQuote, projectFromTicket, remakeProjLines, takeFiles } from "../lib/projBilling.ts";
+import { archiveProjects, billBank, billProj, importArchiveProject, MAX_FILE_BYTES, pendingFiles, ProjBillError, projBilling, projectFromQuote, projectFromTicket, remakeProjLines, takeFiles } from "../lib/projBilling.ts";
 import { ticketSource } from "../lib/ticketSource.ts";
 import { ticketScopeOf } from "../lib/selfManaged.ts";
 import { resetWatch, setWatchDays } from "../lib/watch.ts";
@@ -1018,6 +1018,24 @@ export const projRoutes = new Hono<AppEnv>()
       const r = await billProj(p.id);
       await syncBillablesNow();
       await audit(a.user.id, "proj.billed", p.id, { number: p.number, total: r.totalCents });
+      return c.json({ ...r, billing: await projBilling(p.id) });
+    } catch (e) {
+      if (e instanceof ProjBillError) throw new HTTPException(409, { message: e.message });
+      throw e;
+    }
+  })
+
+  /** Bill the whole hours bank of the project: ONE pending line in Approbation, never twice */
+  .post("/:id/bill-bank", requirePermission("proj.edit"), async (c) => {
+    const a = auth(c);
+    if (!a.permissions.includes("accounting.manage")) throw new HTTPException(403, { message: "forbidden" });
+    const p = await loadProj(c.req.param("id"));
+    const body = z.object({ hours: z.number().positive().max(100000).nullable().optional() }).safeParse(await c.req.json().catch(() => ({})));
+    if (!body.success) throw new HTTPException(400, { message: "invalid" });
+    try {
+      const r = await billBank(p.id, body.data.hours ?? null);
+      await syncBillablesNow();
+      await audit(a.user.id, "proj.bank_billed", p.id, { number: p.number, kind: r.kind, hours: r.hours, total: r.totalCents });
       return c.json({ ...r, billing: await projBilling(p.id) });
     } catch (e) {
       if (e instanceof ProjBillError) throw new HTTPException(409, { message: e.message });

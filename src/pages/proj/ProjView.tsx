@@ -22,6 +22,7 @@ import { ProjComposer } from "./ProjComposer";
 import { ProjTimerChip } from "./ProjTimerChip";
 import { ProjNotes } from "./ProjNotes";
 import { WatchReminder, useWatchOnOpen } from "@/components/WatchReminder";
+import { BankBillStrip } from "./ProjBankBill";
 import { DeliveredActions, DeliverButton, useFinishProject, DeliveryReviewersButton, ProjNotifyButton } from "./ProjDelivery";
 import { ProjCalendar } from "./ProjCalendar";
 import { ProjSide } from "./ProjSide";
@@ -364,6 +365,7 @@ export function ProjView({ id, onClose }: { id: string; onClose: () => void }) {
                 </div>
               </header>
 
+              <BankBillStrip project={d} />
               {d.status === "delivered" && (
                 <div className="flex flex-wrap items-center gap-2 border-b border-teal-400/30 bg-teal-500/10 px-5 py-2 text-sm text-teal-100">
                   {t("projDeliver.deliver.banner")}

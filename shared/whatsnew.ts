@@ -8,6 +8,20 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-11-30.8",
+    date: "2026-11-30",
+    sections: [
+      {
+        fr: "Gestion de projet",
+        en: "Project management",
+        items: [
+          { fr: "Nouveau bouton « Facturer la banque d'heures au complet » dans un projet qui a une banque d'heures : une seule ligne à approuver est envoyée dans Approbation pour toute la banque (heures modifiables), une seule fois.", en: "New \"Invoice the whole hours bank\" button in a project that has an hours bank: one single line to approve is sent to Approbation for the whole bank (hours editable), only once." },
+          { fr: "La colonne Facturation indique « Banque d'heures facturée » et, une fois sur une facture, si elle est Payée, Partiellement payée (reste X $), Non payée ou En retard. Nouveau filtre Payés / Non payés.", en: "The Billing column shows \"Hours bank invoiced\" and, once on an invoice, whether it is Paid, Partially paid (X left), Unpaid or Overdue. New Paid / Unpaid filter." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-11-30.7",
     date: "2026-11-30",
     sections: [
