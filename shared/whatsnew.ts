@@ -8,6 +8,20 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-11-30.7",
+    date: "2026-11-30",
+    sections: [
+      {
+        fr: "QuickBooks",
+        en: "QuickBooks",
+        items: [
+          { fr: "Quand QuickBooks refuse une facture, la fenêtre rouge d'erreur montre maintenant la réponse complète (code, détail, élément) et un tableau « Détails envoyés à QuickBooks » : lignes, montants, article et code de taxe de chacune, date et client.", en: "When QuickBooks refuses an invoice, the red error window now shows its full answer (code, detail, element) and a \"Details sent to QuickBooks\" table: lines, amounts, item and tax code of each, date and customer." },
+          { fr: "Avant d'envoyer, le portail vérifie que les codes de taxe (et leurs taux) et les articles existent et sont actifs dans QuickBooks, et nomme celui qui pose problème. Le client créé dans QuickBooks reçoit maintenant la province en code à deux lettres (QC, ON…), ce qui évite les erreurs de calcul de taxe.", en: "Before sending, the portal checks that the tax codes (and their rates) and the items exist and are active in QuickBooks, and names the one at fault. A customer created in QuickBooks now gets the province as a two-letter code (QC, ON…), which avoids tax calculation errors." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-11-30.6",
     date: "2026-11-30",
     sections: [

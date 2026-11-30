@@ -1,7 +1,7 @@
 import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import { db, schema } from "../db/index.ts";
 import { audit } from "./audit.ts";
-import { errText, norm, qb, query, QuickBooksError, requestId } from "./quickbooks.ts";
+import { errText, norm, provinceCode, qb, query, QuickBooksError, requestId } from "./quickbooks.ts";
 import { quickbooksSettings, saveQuickBooksSettings, type LedgerType } from "./billing.ts";
 
 /**
@@ -53,7 +53,7 @@ const clientFields = (c: Client) => ({
   phone: clean(c.phone),
   address: clean(c.address),
   city: clean(c.city),
-  province: clean(c.province),
+  province: provinceCode(c.province) ?? clean(c.province),
   postalCode: clean(c.postalCode),
   active: c.active,
 });
@@ -108,7 +108,7 @@ async function reconcileClient(c: Client, q: RawCustomer, r: PartResult): Promis
     CompanyName: mine.name,
     PrimaryEmailAddr: { Address: mine.email },
     PrimaryPhone: { FreeFormNumber: mine.phone },
-    BillAddr: { Line1: mine.address, City: mine.city, CountrySubDivisionCode: mine.province, PostalCode: mine.postalCode, Country: "CA" },
+    BillAddr: { Line1: mine.address, City: mine.city, CountrySubDivisionCode: provinceCode(mine.province), PostalCode: mine.postalCode, Country: "CA" },
     Active: mine.active,
   });
   await d

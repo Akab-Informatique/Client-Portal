@@ -40,7 +40,7 @@ type Invoice = {
   payOnline?: boolean;
   payOwn?: boolean | null;
   payReady?: boolean;
-  quickbooks: { id: string | null; syncedAt: string | null; error: string | null } | null;
+  quickbooks: { id: string | null; syncedAt: string | null; error: string | null; sent?: import("@/pages/accounting/QbFix").QbSent | null } | null;
 };
 type List = {
   summary: { count: number; totalCents: number; paidCents: number; dueCents: number; overdueCents: number; overdueCount: number };

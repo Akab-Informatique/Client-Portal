@@ -291,6 +291,8 @@ export const clientInvoices = pgTable(
     quickbooksId: text("quickbooks_id"),
     quickbooksSyncedAt: timestamp("quickbooks_synced_at", { withTimezone: true }),
     quickbooksError: text("quickbooks_error"),
+    /** What was last sent to QuickBooks and the fault it answered (diagnostics, never secrets) */
+    quickbooksLastPayload: jsonb("quickbooks_last_payload"),
     /** autotask: copied from Autotask · portal: made here from posted items */
     source: text("source").notNull().default("autotask"),
     /** Shown on the invoice (made in the portal) */

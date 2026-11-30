@@ -1394,6 +1394,13 @@
       "when": 1795728518272,
       "tag": "0198_lovely_proteus",
       "breakpoints": true
+    },
+    {
+      "idx": 199,
+      "version": "7",
+      "when": 1796058281870,
+      "tag": "0199_elite_hellfire_club",
+      "breakpoints": true
     }
   ]
 }

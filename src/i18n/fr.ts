@@ -806,6 +806,7 @@ const fr = {
           quickbooks_no_item: "Choisissez l'article QuickBooks des factures (Paramètres admin › Facturation › QuickBooks).",
           quickbooks_no_tax_code: "Une ligne n'a pas de code de taxe QuickBooks : choisissez le code de taxe, et celui des lignes non taxables ou des clients exonérés, dans Paramètres admin › Intégrations › QuickBooks.",
           quickbooks_voided: "Une facture annulée n'est pas envoyée.",
+          quickbooks_tax_code_invalid: "Un code de taxe est introuvable, inactif ou sans taux de taxe actif dans QuickBooks : corrigez-le dans QuickBooks ou choisissez un autre code (Paramètres admin › Intégrations › QuickBooks).",
           quickbooks_api: "QuickBooks a refusé la facture.",
         },
       },
@@ -1743,6 +1744,10 @@ const fr = {
     ambiguous: "Le portail ne peut pas choisir seul le client QuickBooks (plusieurs du même nom, déjà associé à un autre client, ou nom pris par un fournisseur) : choisissez-le à la main.",
     createCustomer: "Créer le client dans QuickBooks",
     chooseCustomer: "Choisir le client QuickBooks",
+    sentTitle: "Détails envoyés à QuickBooks",
+    sentMeta: "Client QuickBooks {{customer}} · date {{date}}",
+    cols: { desc: "Description", amount: "Montant", qty: "Qté", unit: "Prix unit.", item: "Article", tax: "Code de taxe" },
+    faultTitle: "Réponse de QuickBooks",
   },
   allInvoices: {
     sourceOld: "Ancien système",

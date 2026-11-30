@@ -13,12 +13,15 @@ import { billingSettings, saveBillingSettings, ledger, qbApi, qbToken, quickbook
  */
 export class QuickBooksError extends Error {
   constructor(
-    public code: "not_connected" | "not_mapped" | "no_item" | "customer_exists" | "customer_ambiguous" | "name_taken" | "voided" | "no_tax_code" | "api" | "no_employee" | "no_account",
+    public code: "not_connected" | "not_mapped" | "no_item" | "customer_exists" | "customer_ambiguous" | "name_taken" | "voided" | "no_tax_code" | "tax_code_invalid" | "api" | "no_employee" | "no_account",
     public detail?: string,
+    /** The Fault QuickBooks answered: every error with its code, message, detail and element */
+    public fault?: QbFaultError[],
   ) {
     super(detail ? `${code}: ${detail}` : code);
   }
 }
+export type QbFaultError = { code?: string; message?: string; detail?: string; element?: string };
 
 // ── access ──
 let token: { value: string; until: number; realmId: string } | null = null;
@@ -44,7 +47,7 @@ async function accessToken(s: QuickBooksSettings & { realmId: string; refreshTok
   return token.value;
 }
 
-type Fault = { Fault?: { Error?: { Message?: string; Detail?: string }[] } };
+type Fault = { Fault?: { Error?: { Message?: string; Detail?: string; code?: string; element?: string }[] } };
 
 export async function qb<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
   const s = await connected();
@@ -59,7 +62,8 @@ export async function qb<T>(method: "GET" | "POST", path: string, body?: unknown
   if (!res.ok || j.Fault) {
     if (res.status === 401) forgetQuickBooksToken();
     const e = j.Fault?.Error?.[0];
-    throw new QuickBooksError("api", (e?.Detail || e?.Message || `HTTP ${res.status}`).slice(0, 300));
+    const fault = (j.Fault?.Error ?? []).slice(0, 5).map((x) => ({ code: x.code, message: x.Message?.slice(0, 300), detail: x.Detail?.slice(0, 600), element: x.element }));
+    throw new QuickBooksError("api", (e?.Detail || e?.Message || `HTTP ${res.status}`).slice(0, 300), fault.length ? fault : undefined);
   }
   return j;
 }
@@ -132,6 +136,17 @@ export function suggestions(clients: { id: string; name: string; email: string |
 /** Why a customer is proposed for a client: the same name, or the same email. */
 export const matchReason = (c: { name: string; email: string | null }, q: QbCustomer): "name" | "email" => (norm(q.name) === norm(c.name) ? "name" : "email");
 
+/**
+ * The two-letter province code QuickBooks Canada wants in `CountrySubDivisionCode` ("QC", "ON"…). A full name ("Québec",
+ * "Ontario", "Quebec") is turned into its code; anything unknown gives undefined so the field is left out (an invalid
+ * province on a customer makes QuickBooks Canada fail the tax calculation of its invoices).
+ */
+const PROVINCES: Record<string, string> = { qc: "QC", quebec: "QC", on: "ON", ontario: "ON", nb: "NB", newbrunswick: "NB", nouveaubrunswick: "NB", ns: "NS", novascotia: "NS", nouvelleecosse: "NS", pe: "PE", pei: "PE", princeedwardisland: "PE", ileduprinceedouard: "PE", nl: "NL", newfoundlandandlabrador: "NL", newfoundland: "NL", terreneuveetlabrador: "NL", terreneuve: "NL", mb: "MB", manitoba: "MB", sk: "SK", saskatchewan: "SK", ab: "AB", alberta: "AB", bc: "BC", britishcolumbia: "BC", colombiebritannique: "BC", yt: "YT", yukon: "YT", nt: "NT", northwestterritories: "NT", territoiresdunordouest: "NT", nu: "NU", nunavut: "NU" };
+export function provinceCode(p: string | null | undefined): string | undefined {
+  const k = (p ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z]/g, "");
+  return PROVINCES[k];
+}
+
 /** The client as a new QuickBooks customer (refused if one has the same name). */
 export async function createCustomer(clientId: string): Promise<QbCustomer> {
   const [c] = await db().select().from(schema.clients).where(eq(schema.clients.id, clientId));
@@ -144,7 +159,7 @@ export async function createCustomer(clientId: string): Promise<QbCustomer> {
     CompanyName: c.name.slice(0, 100),
     ...(email ? { PrimaryEmailAddr: { Address: email } } : {}),
     ...(c.phone ? { PrimaryPhone: { FreeFormNumber: c.phone } } : {}),
-    ...(c.address || c.city ? { BillAddr: { Line1: c.address ?? undefined, City: c.city ?? undefined, CountrySubDivisionCode: c.province ?? undefined, PostalCode: c.postalCode ?? undefined, Country: "CA" } } : {}),
+    ...(c.address || c.city ? { BillAddr: { Line1: c.address ?? undefined, City: c.city ?? undefined, CountrySubDivisionCode: provinceCode(c.province), PostalCode: c.postalCode ?? undefined, Country: "CA" } } : {}),
   });
   await db().update(schema.clients).set({ quickbooksId: r.Customer.Id, updatedAt: new Date() }).where(eq(schema.clients.id, clientId));
   return customerOf(r.Customer);
@@ -464,7 +479,10 @@ export async function createQbItem(p: { name: string; sku?: string | null; price
     const income =
       [bs.accounts.charges, bs.accounts.labour].map((id) => accounts.find((a) => a.id === id)?.quickbooksId).find(Boolean) ?? accounts.find((a) => a.type === "revenue" && a.active && a.quickbooksId)?.quickbooksId;
     if (!income) throw new QuickBooksError("no_account", "income");
-    const body = { Name: name, Type: "Service", IncomeAccountRef: { value: income }, Taxable: true, ...(sku ? { Sku: sku } : {}), ...(p.priceCents ? { UnitPrice: dollars(p.priceCents) } : {}) };
+    // QuickBooks Canada: the item's default sales tax code is the taxable one (an item with none can make the tax calculation fail)
+    const qs = await quickbooksSettings();
+    const salesCode = qs.invoice.taxCodeId || (await autoTaxCodes().catch(() => ({ taxable: null }))).taxable;
+    const body = { Name: name, Type: "Service", IncomeAccountRef: { value: income }, ...(salesCode ? { SalesTaxCodeRef: { value: salesCode } } : { Taxable: true }), ...(sku ? { Sku: sku } : {}), ...(p.priceCents ? { UnitPrice: dollars(p.priceCents) } : {}) };
     try {
       const r = await qb<{ Item: RawItem }>("POST", `item?requestid=${requestId(`item:${name.toLowerCase()}`, body)}`, body);
       await copyItems([r.Item]);
@@ -558,6 +576,7 @@ export async function qbItemsForBillingItems(items: { id: string; sourceId: stri
 
 // ── invoices ──
 const dollars = (cents: number) => Math.round(cents) / 100;
+const round2 = (n: number) => Math.round(n * 100) / 100;
 
 /**
  * Void an invoice in QuickBooks (its amounts go to 0, it stays on record, marked voided). One already voided, or gone, is
@@ -591,6 +610,66 @@ export async function fallbackItemId(): Promise<string | null> {
   return (await createQbItem({ name: "Services" })).id;
 }
 
+/**
+ * Before posting an invoice: a fresh look (never the 10-minute copy) at what QuickBooks will use. A tax code that is gone or
+ * inactive, or whose sales tax rates are gone or inactive, or an item that is gone or inactive, makes QuickBooks Canada fail
+ * with an unreadable "tax calculation" error: say which one instead. A lookup that itself fails never blocks the invoice.
+ * Returns the names found, for the diagnostics.
+ */
+type RawTaxCode = { Id: string; Name: string; Active?: boolean; Taxable?: boolean; SalesTaxRateList?: { TaxRateDetail?: { TaxRateRef?: { value?: string } }[] } };
+const ids = (xs: string[]) => xs.map((x) => `'${x.replace(/[^A-Za-z0-9]/g, "")}'`).join(",");
+async function preflight(codeIds: string[], itemIds: string[]): Promise<{ codes: Map<string, string>; items: Map<string, string>; replaced: Map<string, string> }> {
+  const names = { codes: new Map<string, string>(), items: new Map<string, string>(), replaced: new Map<string, string>() };
+  if (codeIds.length) {
+    const all = await query<RawTaxCode>("TaxCode", "Active in (true,false)").catch(() => [] as RawTaxCode[]);
+    if (all.length) {
+      for (const x of all) names.codes.set(x.Id, x.Name);
+      const rates = await query<{ Id: string; Name?: string; Active?: boolean }>("TaxRate", "Active in (true,false)").catch(() => []);
+      const rateById = new Map(rates.map((r) => [r.Id, r]));
+      for (const id of codeIds) {
+        const code = all.find((x) => x.Id === id);
+        if (!code) throw new QuickBooksError("tax_code_invalid", `${id} (introuvable dans QuickBooks)`);
+        if (code.Active === false) throw new QuickBooksError("tax_code_invalid", `${code.Name} (inactif)`);
+        if (code.Taxable === true && code.SalesTaxRateList) {
+          const refs = (code.SalesTaxRateList.TaxRateDetail ?? []).map((r) => r.TaxRateRef?.value).filter((v): v is string => !!v);
+          if (!refs.length) throw new QuickBooksError("tax_code_invalid", `${code.Name} (aucun taux de taxe de vente)`);
+          if (rates.length) for (const ref of refs) {
+            const r = rateById.get(ref);
+            if (!r || r.Active === false) throw new QuickBooksError("tax_code_invalid", `${code.Name} (taux ${r?.Name ?? ref} ${r ? "inactif" : "introuvable"})`);
+          }
+        }
+      }
+    }
+  }
+  if (itemIds.length) {
+    const rows = await query<{ Id: string; Name: string; Active?: boolean }>("Item", `Active in (true,false) and Id in (${ids(itemIds)})`).catch(() => [] as { Id: string; Name: string; Active?: boolean }[]);
+    for (const x of rows) names.items.set(x.Id, x.Name);
+    const { audit } = await import("./audit.ts");
+    for (const id of itemIds) {
+      const it = rows.find((x) => x.Id === id);
+      if (it && it.Active === false) {
+        // an inactive item is reactivated, never a refusal
+        const cur = await qb<{ Item: { Id: string; SyncToken: string } }>("GET", `item/${encodeURIComponent(id)}`);
+        await qb("POST", "item", { Id: cur.Item.Id, SyncToken: cur.Item.SyncToken, sparse: true, Active: true });
+        await db().update(schema.quickbooksItems).set({ active: true }).where(eq(schema.quickbooksItems.quickbooksId, id));
+        await audit(null, "quickbooks.item_reactivated", id, { name: it.Name });
+      } else if (!it) {
+        // one that is gone from QuickBooks (a clear "not found" answer only) is made again under its name
+        const gone = await qb("GET", `item/${encodeURIComponent(id)}`).then(() => false, (e) => e instanceof QuickBooksError && /not found|610|does not exist|invalid reference/i.test(`${e.detail ?? ""} ${e.fault?.map((f) => `${f.code} ${f.message} ${f.detail}`).join(" ") ?? ""}`));
+        if (!gone) continue;
+        const [copy] = await db().select({ name: schema.quickbooksItems.name }).from(schema.quickbooksItems).where(eq(schema.quickbooksItems.quickbooksId, id));
+        if (!copy) continue;
+        await db().delete(schema.quickbooksItems).where(eq(schema.quickbooksItems.quickbooksId, id));
+        const made = await createQbItem({ name: copy.name, portalService: false });
+        names.replaced.set(id, made.id);
+        names.items.set(made.id, made.name);
+        await audit(null, "quickbooks.item_created_auto", made.id, { name: copy.name, replaced: id });
+      }
+    }
+  }
+  return names;
+}
+
 /** Send one invoice (or its changes) to QuickBooks. The client must be mapped to a customer. */
 export async function pushInvoice(invoiceId: string): Promise<{ quickbooksId: string; warning?: string }> {
   const r = await once(`invoice:${invoiceId}`, () => pushInvoiceNow(invoiceId));
@@ -601,9 +680,29 @@ async function pushInvoiceNow(invoiceId: string): Promise<{ quickbooksId: string
   const d = db();
   const [inv] = await d.select().from(schema.clientInvoices).where(eq(schema.clientInvoices.id, invoiceId));
   if (!inv) throw new QuickBooksError("api", "invoice");
+  /** What is being sent, kept with the error so a refusal can be read (never a secret) */
+  type Diag = { customerId: string | null; txnDate: string; lines: { description: string; amount: number; qty: number; unitPrice: number; itemId: string | null; taxCodeId: string | null }[] };
+  let diag = null as Diag | null;
+  let known: { codes: Map<string, string>; items: Map<string, string>; replaced: Map<string, string> } = { codes: new Map(), items: new Map(), replaced: new Map() };
   const fail = async (e: unknown) => {
     const msg = e instanceof QuickBooksError ? (e.detail ? `${e.code}: ${e.detail}` : e.code) : e instanceof Error ? e.message : String(e);
-    await d.update(schema.clientInvoices).set({ quickbooksError: msg.slice(0, 300) }).where(eq(schema.clientInvoices.id, inv.id));
+    let payload: unknown = null;
+    try {
+      const itemNames = new Map(known.items);
+      const need = (diag?.lines ?? []).map((l) => l.itemId).filter((x): x is string => !!x && !itemNames.has(x));
+      if (need.length) for (const r of await d.select({ id: schema.quickbooksItems.quickbooksId, name: schema.quickbooksItems.name }).from(schema.quickbooksItems).where(inArray(schema.quickbooksItems.quickbooksId, need))) itemNames.set(r.id, r.name);
+      payload = {
+        at: new Date().toISOString(),
+        code: e instanceof QuickBooksError ? e.code : "error",
+        fault: e instanceof QuickBooksError ? e.fault ?? null : null,
+        customerId: diag?.customerId ?? null,
+        txnDate: diag?.txnDate ?? inv.issuedOn,
+        lines: (diag?.lines ?? []).map((l) => ({ ...l, itemName: l.itemId ? itemNames.get(l.itemId) ?? null : null, taxCodeName: l.taxCodeId ? known.codes.get(l.taxCodeId) ?? null : null })),
+      };
+    } catch {
+      /* the diagnostics never hide the real error */
+    }
+    await d.update(schema.clientInvoices).set({ quickbooksError: msg.slice(0, 300), quickbooksLastPayload: payload }).where(eq(schema.clientInvoices.id, inv.id));
     throw e;
   };
   try {
@@ -651,7 +750,10 @@ async function pushInvoiceNow(invoiceId: string): Promise<{ quickbooksId: string
     const lineOf = (description: string, amount: number, qty: number, unit: number, taxed: boolean, own?: { qbItemId: string | null; qbTaxCodeId: string | null }) => {
       const code = taxed ? (exempt ? exemptCode : own?.qbTaxCodeId || taxCode) : exemptCode;
       // QuickBooks wants Amount = Qty × UnitPrice: a rounded unit price (a project sold 7 h for 1 000 $) is sent as one unit of the amount
-      const consistent = qty > 0 && Math.abs(qty * unit - amount) <= 0.005;
+      // a negative line (deposit, discount) is always one unit of its amount; every figure has two decimals at most
+      amount = round2(amount);
+      unit = round2(unit);
+      const consistent = qty > 0 && amount > 0 && Math.abs(qty * unit - amount) <= 0.005;
       return {
         DetailType: "SalesItemLineDetail",
         Amount: amount,
@@ -669,9 +771,22 @@ async function pushInvoiceNow(invoiceId: string): Promise<{ quickbooksId: string
       ...(inv.poNumber ? { PrivateNote: `PO ${inv.poNumber}` } : {}),
       ...(client.invoice?.billingEmail ? { BillEmail: { Address: client.invoice.billingEmail } } : {}),
       Line: own.length
-        ? own.map((l) => lineOf(l.description, dollars(l.amountCents), l.quantityX100 / 100, dollars(l.unitPriceCents), l.taxable, l))
+        ? (own.some((l) => l.amountCents !== 0) ? own.filter((l) => l.amountCents !== 0) : own).map((l) => lineOf(l.description, dollars(l.amountCents), l.quantityX100 / 100, dollars(l.unitPriceCents), l.taxable, l))
         : [lineOf(`Facture ${inv.number}`, subtotal, 1, subtotal, true)],
     };
+    diag = {
+      customerId: client.quickbooksId,
+      txnDate: inv.issuedOn,
+      lines: body.Line.map((l) => ({ description: l.Description.slice(0, 80), amount: l.Amount, qty: l.SalesItemLineDetail.Qty, unitPrice: l.SalesItemLineDetail.UnitPrice, itemId: l.SalesItemLineDetail.ItemRef.value ?? null, taxCodeId: l.SalesItemLineDetail.TaxCodeRef?.value ?? null })),
+    };
+    // a fresh look at the tax codes and items about to be used
+    known = await preflight([...new Set(diag.lines.map((l) => l.taxCodeId).filter((x): x is string => !!x))], [...new Set(diag.lines.map((l) => l.itemId).filter((x): x is string => !!x))]);
+    // an item made again replaces the one that was gone, on the lines sent and on the invoice
+    for (const [old, now] of known.replaced) {
+      for (const l of body.Line) if (l.SalesItemLineDetail.ItemRef.value === old) l.SalesItemLineDetail.ItemRef.value = now;
+      for (const l of diag.lines) if (l.itemId === old) l.itemId = now;
+      await d.update(schema.invoiceLines).set({ qbItemId: now }).where(and(eq(schema.invoiceLines.invoiceId, inv.id), eq(schema.invoiceLines.qbItemId, old)));
+    }
     type Saved = { Invoice: { Id: string; TotalAmt?: number; TxnTaxDetail?: { TotalTax?: number } } };
     let saved: Saved | null = null;
     let id = inv.quickbooksId;
@@ -699,7 +814,7 @@ async function pushInvoiceNow(invoiceId: string): Promise<{ quickbooksId: string
     const diff = sent?.TotalAmt != null ? Math.round(sent.TotalAmt * 100) - inv.totalCents : 0;
     const taxDiff = sent?.TxnTaxDetail?.TotalTax != null ? Math.round(sent.TxnTaxDetail.TotalTax * 100) - inv.taxCents : 0;
     const mismatch = diff !== 0 || taxDiff !== 0 ? `total_mismatch: portail ${(inv.totalCents / 100).toFixed(2)} $ (taxes ${(inv.taxCents / 100).toFixed(2)} $), QuickBooks ${(sent!.TotalAmt ?? 0).toFixed(2)} $ (taxes ${(sent?.TxnTaxDetail?.TotalTax ?? 0).toFixed(2)} $) — vérifier le code de taxe` : null;
-    await d.update(schema.clientInvoices).set({ quickbooksId: id, quickbooksSyncedAt: new Date(), quickbooksError: mismatch }).where(eq(schema.clientInvoices.id, inv.id));
+    await d.update(schema.clientInvoices).set({ quickbooksId: id, quickbooksSyncedAt: new Date(), quickbooksError: mismatch, quickbooksLastPayload: null }).where(eq(schema.clientInvoices.id, inv.id));
     // the credit on account taken off this invoice here is applied to it in QuickBooks too
     await (await import("./qbCredits.ts")).pushInvoiceCredits(inv.id).catch((e) => console.warn("[quickbooks] credits:", errText(e)));
     return { quickbooksId: id, ...(mismatch ? { warning: mismatch } : {}) };

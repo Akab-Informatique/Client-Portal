@@ -808,6 +808,7 @@ const en: Dict = {
           quickbooks_no_item: "Choose the QuickBooks item for invoices (Admin settings › Invoicing › QuickBooks).",
           quickbooks_no_tax_code: "A line has no QuickBooks tax code: choose the tax code, and the one for non-taxable lines or exempt clients, in Admin settings › Integrations › QuickBooks.",
           quickbooks_voided:"A voided invoice is not sent.",
+          quickbooks_tax_code_invalid: "A tax code is missing, inactive or has no active tax rate in QuickBooks: fix it in QuickBooks or pick another code (Admin settings › Integrations › QuickBooks).",
           quickbooks_api: "QuickBooks refused the invoice.",
         },
       },
@@ -1745,6 +1746,10 @@ const en: Dict = {
     ambiguous: "The portal cannot pick the QuickBooks customer by itself (several with the same name, already tied to another client, or the name is used by a vendor): choose it by hand.",
     createCustomer: "Create the client in QuickBooks",
     chooseCustomer: "Choose the QuickBooks customer",
+    sentTitle: "Details sent to QuickBooks",
+    sentMeta: "QuickBooks customer {{customer}} · date {{date}}",
+    cols: { desc: "Description", amount: "Amount", qty: "Qty", unit: "Unit price", item: "Item", tax: "Tax code" },
+    faultTitle: "QuickBooks answer",
   },
   allInvoices: {
     sourceOld: "Old system",

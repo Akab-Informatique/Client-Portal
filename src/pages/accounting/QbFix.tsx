@@ -9,6 +9,14 @@ import { api, ApiError } from "@/lib/api";
 import { useCan } from "@/lib/session";
 
 /** A duplicate number in QuickBooks (a credit memo or an invoice typed there took it) */
+export type QbSent = {
+  code?: string;
+  fault?: { code?: string; message?: string; detail?: string; element?: string }[] | null;
+  customerId?: string | null;
+  txnDate?: string;
+  lines?: { description: string; amount: number; qty: number; unitPrice: number; itemId: string | null; itemName?: string | null; taxCodeId: string | null; taxCodeName?: string | null }[];
+};
+
 export const isDuplicateNumber = (error: string) => /duplicate|doublon|d[ée]j[àa] utilis|6140/i.test(error);
 
 /**
@@ -17,12 +25,13 @@ export const isDuplicateNumber = (error: string) => /duplicate|doublon|d[ée]j[�
  */
 export const isNoCustomer = (error: string) => /not_mapped|customer_ambiguous|name_taken/i.test(error);
 
-export function QbErrorBadge({ invoice }: { invoice: { id: string; clientId?: string; number: string; source?: string; status: string; quickbooks?: { id: string | null; error: string | null } | null } }) {
+export function QbErrorBadge({ invoice }: { invoice: { id: string; clientId?: string; number: string; source?: string; status: string; quickbooks?: { id: string | null; error: string | null; sent?: QbSent | null } | null } }) {
   const { t } = useTranslation();
   const can = useCan();
   const qc = useQueryClient();
   const confirm = useConfirm();
   const error = invoice.quickbooks?.error ?? "";
+  const sent = invoice.quickbooks?.sent;
   const manage = can("accounting.manage") && invoice.status !== "voided";
   const canRenumber = manage && !invoice.quickbooks?.id && invoice.source === "portal";
   const fail = (e: unknown) => toast.error(e instanceof ApiError ? t(`crm.invoices.qb.errors.${e.code}`, { defaultValue: e.message || t("crm.invoices.qb.failed") }) : t("crm.invoices.qb.failed"));
@@ -53,11 +62,50 @@ export function QbErrorBadge({ invoice }: { invoice: { id: string; clientId?: st
           {t("allInvoices.qbErrorShort")}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80 space-y-2 text-xs">
+      <PopoverContent align="end" className="max-h-[80vh] w-80 space-y-2 overflow-y-auto text-xs sm:w-[34rem]">
         <p className="flex items-center gap-1.5 font-medium text-red-300">
           <AlertTriangle className="size-3.5" /> {t("qbFix.title", { number: invoice.number })}
         </p>
         <p className="whitespace-pre-wrap break-words rounded-lg border bg-background/40 p-2 font-mono text-[11px]">{error}</p>
+        {!!sent?.fault?.length && (
+          <div className="space-y-1">
+            <p className="font-medium">{t("qbFix.faultTitle")}</p>
+            {sent.fault.map((f, i) => (
+              <p key={i} className="break-words rounded-lg border bg-background/40 p-2 font-mono text-[11px]">
+                {[f.code && `#${f.code}`, f.message, f.detail, f.element && `(${f.element})`].filter(Boolean).join(" — ")}
+              </p>
+            ))}
+          </div>
+        )}
+        {!!sent?.lines?.length && (
+          <div className="space-y-1">
+            <p className="font-medium">{t("qbFix.sentTitle")}</p>
+            <p className="text-muted-foreground">{t("qbFix.sentMeta", { customer: sent.customerId ?? "—", date: sent.txnDate ?? "—" })}</p>
+            <div className="overflow-x-auto rounded-lg border">
+              <table className="w-full text-[10px]">
+                <thead className="text-muted-foreground">
+                  <tr>
+                    {(["desc", "amount", "qty", "unit", "item", "tax"] as const).map((c) => (
+                      <th key={c} className="px-1.5 py-1 text-left font-medium">{t(`qbFix.cols.${c}`)}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {sent.lines.map((l, i) => (
+                    <tr key={i} className="border-t">
+                      <td className="max-w-[10rem] truncate px-1.5 py-1" title={l.description}>{l.description}</td>
+                      <td className="px-1.5 py-1 tabular-nums">{l.amount}</td>
+                      <td className="px-1.5 py-1 tabular-nums">{l.qty}</td>
+                      <td className="px-1.5 py-1 tabular-nums">{l.unitPrice}</td>
+                      <td className="px-1.5 py-1">{l.itemName ? `${l.itemName} (${l.itemId})` : l.itemId ?? "—"}</td>
+                      <td className="px-1.5 py-1">{l.taxCodeName ? `${l.taxCodeName} (${l.taxCodeId})` : l.taxCodeId ?? "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
         {isDuplicateNumber(error) && <p className="text-muted-foreground">{t("qbFix.duplicate")}</p>}
         {missing && <p className="text-muted-foreground">{t("qbFix.noCustomer")}</p>}
         {ambiguous && <p className="text-muted-foreground">{t("qbFix.ambiguous")}</p>}

@@ -90,7 +90,7 @@ export type CrmInvoice = {
   poNumber: string | null;
   lines: { id: string; kind: string; description: string; quantity: number; unitPriceCents: number; amountCents: number; taxable: boolean }[];
   /** In QuickBooks: its id once sent, the last send, its error */
-  quickbooks: { id: string | null; syncedAt: string | null; error: string | null } | null;
+  quickbooks: { id: string | null; syncedAt: string | null; error: string | null; sent?: import("@/pages/accounting/QbFix").QbSent | null } | null;
 };
 export type CrmInvoices = { summary: { dueCents: number; overdueCents: number; overdueCount: number; partialCount: number; paidYearCents: number }; items: CrmInvoice[] };
 /** 1 234,56 $ */

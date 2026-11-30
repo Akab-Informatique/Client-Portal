@@ -9366,6 +9366,107 @@ describe("contracts: services when made, charges, activity, stop instead of dele
     }
   });
 
+  it("QuickBooks: a refusal keeps its fault and the lines sent, a dead tax code or item is caught before posting, the province is a code", async () => {
+    const admin = await signIn("admin@akab.local");
+    const { saveQuickBooksSettings } = await import("../server/lib/billing.ts");
+    const { forgetQuickBooksToken, provinceCode, createCustomer } = await import("../server/lib/quickbooks.ts");
+    forgetQuickBooksToken();
+    await saveQuickBooksSettings(null, { clientId: "ABqb", clientSecret: "qb-secret", environment: "sandbox" });
+    await saveQuickBooksSettings(null, { realmId: "9133", refreshToken: "qb-refresh", enabled: true, sync: { invoices: false, payments: false, customers: false, timesheets: false, expenses: false }, invoice: { itemId: "11", taxCodeId: "5", exemptTaxCodeId: "6" } });
+    await admin.get("/api/billing/ledger");
+    const bs = await (await import("../server/lib/billing.ts")).billingSettings();
+    await db().update(schema.ledgerAccounts).set({ quickbooksId: "Q4100" }).where(eq(schema.ledgerAccounts.id, bs.accounts.charges!));
+    await db().delete(schema.quickbooksItems);
+    expect(provinceCode("Québec")).toBe("QC");
+    expect(provinceCode(" ontario ")).toBe("ON");
+    expect(provinceCode("QC")).toBe("QC");
+    expect(provinceCode("Nowhere")).toBeUndefined();
+    const [client] = await db().insert(schema.clients).values({ name: "Diag QB inc.", autotaskId: 987654330, quickbooksId: "771", address: "1 rue X", city: "Joliette", province: "Québec", postalCode: "J6E 1A1" }).returning();
+    const [inv] = await db().insert(schema.clientInvoices).values({ clientId: client!.id, number: "30001", issuedOn: "2026-11-20", dueOn: "2026-12-20", subtotalCents: 100000, taxCents: 14975, totalCents: 114975, source: "portal" } as any).returning();
+    await db().insert(schema.invoiceLines).values({ invoiceId: inv!.id, kind: "project", description: "Projet P-1 — 7 h vendues", quantityX100: 700, unitPriceCents: 14286, amountCents: 100000, taxable: true, position: 0, qbItemId: "11" } as any);
+    await db().insert(schema.invoiceLines).values([
+      { invoiceId: inv!.id, kind: "project", description: "Moins le dépôt", quantityX100: 100, unitPriceCents: -20000, amountCents: -20000, taxable: true, position: 1, qbItemId: "11" },
+      { invoiceId: inv!.id, kind: "project", description: "Ligne à zéro", quantityX100: 100, unitPriceCents: 0, amountCents: 0, taxable: true, position: 2, qbItemId: "11" },
+    ] as any);
+    const calls: { method: string; url: string; body: any }[] = [];
+    let taxActive = true;
+    let itemActive = true;
+    const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown, init: RequestInit = {}) => {
+        const url = decodeURIComponent(String(input));
+        if (url.startsWith("https://oauth.platform.intuit.com/")) return json({ access_token: "qb-access", refresh_token: "qb-refresh" });
+        const body = init.body ? JSON.parse(String(init.body)) : undefined;
+        calls.push({ method: init.method ?? "GET", url, body });
+        if (url.includes("select * from Item where Name")) return json({ QueryResponse: {} });
+        if (url.includes("select * from Item")) return json({ QueryResponse: { Item: [{ Id: "11", Name: "Services", Type: "Service", Active: itemActive }] } });
+        if (url.includes("/item/11")) return json({ Item: { Id: "11", SyncToken: "3" } });
+        if (url.includes("/item/12")) return json({ Fault: { Error: [{ Message: "Object Not Found", Detail: "Object Not Found : Something you're trying to use has been made inactive or deleted.", code: "610" }] } }, 400);
+        if (url.includes("/item?") && body.Id === "11") {
+          itemActive = true;
+          return json({ Item: { Id: "11", Name: "Services", Type: "Service", Active: true } });
+        }
+        if (url.includes("/item?")) return json({ Item: { Id: "300", Name: body.Name, Type: "Service", Active: true } });
+        if (url.includes("select * from TaxCode")) return json({ QueryResponse: { TaxCode: [{ Id: "5", Name: "GST/QST", Active: taxActive, Taxable: true, SalesTaxRateList: { TaxRateDetail: [{ TaxRateRef: { value: "1" } }] } }, { Id: "6", Name: "Exonéré", Taxable: false }] } });
+        if (url.includes("select * from TaxRate")) return json({ QueryResponse: { TaxRate: [{ Id: "1", Name: "GST", Active: true }] } });
+        if (url.includes("select * from Customer")) return json({ QueryResponse: {} });
+        if (url.includes("select * from Invoice")) return json({ QueryResponse: {} });
+        if (url.includes("/customer?")) return json({ Customer: { Id: "999", DisplayName: body.DisplayName } });
+        if (url.includes("/invoice?")) return json({ Fault: { Error: [{ Message: "Business Validation Error", Detail: "QuickBooks found an error while calculating tax", code: "6000", element: "Line[0]" }], type: "ValidationFault" } }, 400);
+        return json({ Fault: { Error: [{ Message: `unexpected ${url}` }] } }, 400);
+      }),
+    );
+    try {
+      // a refusal keeps the fault and a summary of what was sent
+      const refused = await admin.post(`/api/crm/invoices/${inv!.id}/quickbooks`);
+      expect(refused.status).toBeGreaterThanOrEqual(400);
+      const view = async () => (await admin.get(`/api/crm/clients/${client!.id}/invoices`)).json.items.find((v: any) => v.id === inv!.id);
+      const q1 = (await view()).quickbooks;
+      expect(q1.error).toContain("calculating tax");
+      expect(q1.sent.fault[0]).toMatchObject({ code: "6000", element: "Line[0]" });
+      expect(q1.sent).toMatchObject({ customerId: "771", txnDate: "2026-11-20" });
+      expect(q1.sent.lines[0]).toMatchObject({ amount: 1000, qty: 1, unitPrice: 1000, itemId: "11", itemName: "Services", taxCodeId: "5", taxCodeName: "GST/QST" });
+      // the exact lines of a project invoice with a deposit: the sale line as one unit of its amount, the deposit as one negative unit, the zero line left out
+      const posted = calls.find((c) => c.url.includes("/invoice?"))!.body;
+      expect(posted.Line).toEqual([
+        { DetailType: "SalesItemLineDetail", Amount: 1000, Description: "Projet P-1 — 7 h vendues", SalesItemLineDetail: { ItemRef: { value: "11" }, Qty: 1, UnitPrice: 1000, TaxCodeRef: { value: "5" } } },
+        { DetailType: "SalesItemLineDetail", Amount: -200, Description: "Moins le dépôt", SalesItemLineDetail: { ItemRef: { value: "11" }, Qty: 1, UnitPrice: -200, TaxCodeRef: { value: "5" } } },
+      ]);
+      // a tax code that went inactive is refused before QuickBooks is asked
+      taxActive = false;
+      calls.length = 0;
+      await admin.post(`/api/crm/invoices/${inv!.id}/quickbooks`);
+      expect((await view()).quickbooks.error).toContain("tax_code_invalid: GST/QST (inactif)");
+      expect(calls.some((c) => c.url.includes("/invoice?"))).toBe(false);
+      // an inactive item is reactivated (sparse update with its SyncToken), then the invoice is posted
+      taxActive = true;
+      itemActive = false;
+      calls.length = 0;
+      await admin.post(`/api/crm/invoices/${inv!.id}/quickbooks`);
+      expect(calls.find((c) => c.url.includes("/item?"))!.body).toMatchObject({ Id: "11", SyncToken: "3", sparse: true, Active: true });
+      expect(calls.some((c) => c.url.includes("/invoice?"))).toBe(true);
+      expect((await db().select().from(schema.auditLog).where(eq(schema.auditLog.action, "quickbooks.item_reactivated"))).length).toBeGreaterThan(0);
+      // an item gone from QuickBooks is made again under its name, with its sales tax code, and replaces the old one on the line
+      await db().insert(schema.quickbooksItems).values({ quickbooksId: "12", name: "Projets", type: "Service", active: true } as any);
+      await db().update(schema.invoiceLines).set({ qbItemId: "12" }).where(eq(schema.invoiceLines.invoiceId, inv!.id));
+      calls.length = 0;
+      await admin.post(`/api/crm/invoices/${inv!.id}/quickbooks`);
+      expect(calls.find((c) => c.url.includes("/item?") && c.body?.Name)!.body).toMatchObject({ Name: "Projets", Type: "Service", SalesTaxCodeRef: { value: "5" } });
+      expect(calls.find((c) => c.url.includes("/invoice?"))!.body.Line[0].SalesItemLineDetail.ItemRef.value).toBe("300");
+      // a customer made by the portal gets a province code
+      await createCustomer(client!.id);
+      expect(calls.find((c) => c.url.includes("/customer?"))!.body.BillAddr).toMatchObject({ CountrySubDivisionCode: "QC", Country: "CA" });
+    } finally {
+      vi.unstubAllGlobals();
+      // leave nothing behind for the tests that list every invoice (reminders, statements)
+      await db().delete(schema.invoiceLines).where(eq(schema.invoiceLines.invoiceId, inv!.id));
+      await db().delete(schema.clientInvoices).where(eq(schema.clientInvoices.id, inv!.id));
+      await db().delete(schema.quickbooksItems).where(inArray(schema.quickbooksItems.quickbooksId, ["12", "300"]));
+      await db().delete(schema.clients).where(eq(schema.clients.id, client!.id));
+    }
+  });
+
   it("the due day counts from the day the invoice is sent: terms + 1 day, on receipt = the next day", async () => {
     const admin = await signIn("admin@akab.local");
     const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" });

@@ -1,0 +1,1 @@
+ALTER TABLE "client_invoices" ADD COLUMN "quickbooks_last_payload" jsonb;
