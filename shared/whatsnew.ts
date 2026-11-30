@@ -8,6 +8,19 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-11-30.5",
+    date: "2026-11-30",
+    sections: [
+      {
+        fr: "Facturation",
+        en: "Invoicing",
+        items: [
+          { fr: "Envoi à QuickBooks : une ligne dont le prix unitaire arrondi ne donnait pas exactement le montant (ex. un projet de 7 h vendu 1 000 $) est maintenant envoyée en une unité du montant exact, ce qui évitait l'erreur « calcul de la taxe ». Les codes de taxe choisis automatiquement respectent aussi le type taxable / exonéré de QuickBooks.", en: "Sending to QuickBooks: a line whose rounded unit price did not give exactly the amount (e.g. a 7 h project sold for $1,000) is now sent as one unit of the exact amount, which avoids the \"tax calculation\" error. Automatically chosen tax codes also respect QuickBooks' taxable / exempt type." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-11-30.4",
     date: "2026-11-30",
     sections: [

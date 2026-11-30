@@ -3975,6 +3975,40 @@ describe("QuickBooks through its API: customers, chart, items, invoices, payment
     }
   });
 
+  it("an invoice sent to QuickBooks: every line has an item and a tax code, negative lines too, Amount = Qty × UnitPrice", async () => {
+    resetRateLimit("login:ip:unknown");
+    const admin = await signIn("admin@akab.local");
+    const [c] = await db().insert(schema.clients).values({ name: "Projet Lignes QB", email: "pl@test.local", quickbooksId: "9058" }).returning();
+    const [i] = await db().insert(schema.clientInvoices).values({ clientId: c.id, number: "ZQ-LN", issuedOn: "2026-10-01", dueOn: "2026-10-31", totalCents: 70000, taxCents: 0, source: "portal" }).returning();
+    try {
+      await db().insert(schema.invoiceLines).values([
+        { invoiceId: i.id, kind: "project", description: "Projet P-1 — 7 h vendues", quantityX100: 700, unitPriceCents: 14286, amountCents: 100000, taxable: true, position: 0 },
+        { invoiceId: i.id, kind: "project", description: "Moins le dépôt", quantityX100: 100, unitPriceCents: -20000, amountCents: -20000, taxable: true, position: 1 },
+        { invoiceId: i.id, kind: "project", description: "Moins le dépôt — non taxable", quantityX100: 100, unitPriceCents: -5000, amountCents: -5000, taxable: false, position: 2 },
+        { invoiceId: i.id, kind: "discount", description: "Rabais — erreur", quantityX100: 100, unitPriceCents: -5000, amountCents: -5000, taxable: true, position: 3 },
+      ]);
+      sent.length = 0;
+      nextInvoiceId = "620";
+      const sentRes = await admin.post(`/api/crm/invoices/${i.id}/quickbooks`);
+      expect(sentRes.json.error ?? null).toBeNull();
+      expect(sentRes.status).toBe(200);
+      const body = sent.find((s) => s.method === "POST" && s.url.includes("/invoice?"))!.body;
+      expect(body.Line).toHaveLength(4);
+      for (const l of body.Line) {
+        expect(l.DetailType).toBe("SalesItemLineDetail");
+        expect(l.SalesItemLineDetail.ItemRef.value).toBeTruthy();
+        expect(l.SalesItemLineDetail.TaxCodeRef.value).toBeTruthy();
+        expect(Math.abs(l.SalesItemLineDetail.Qty * l.SalesItemLineDetail.UnitPrice - l.Amount)).toBeLessThanOrEqual(0.005);
+      }
+      expect(body.Line[2].SalesItemLineDetail.TaxCodeRef.value).toBe("6");
+      expect(body.Line[1]).toMatchObject({ Amount: -200, SalesItemLineDetail: { TaxCodeRef: { value: "5" } } });
+    } finally {
+      nextInvoiceId = "500";
+      await db().delete(schema.clientInvoices).where(eq(schema.clientInvoices.id, i.id));
+      await db().delete(schema.clients).where(eq(schema.clients.id, c.id));
+    }
+  });
+
   it("sends an invoice by hand, and brings back its payment from QuickBooks", async () => {
     resetRateLimit("login:ip:unknown");
     const admin = await signIn("admin@akab.local");

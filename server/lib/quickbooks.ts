@@ -418,23 +418,29 @@ export async function invoiceChoices() {
  * The GST/QST and the exempt tax code of the company, found in QuickBooks by their names when the settings of
  * Admin › Intégrations › QuickBooks have none (QuickBooks Canada refuses a line with no code). Read at most every 10 minutes.
  */
-let autoCodes: { at: number; taxable: string | null; exempt: string | null } | null = null;
-export async function autoTaxCodes(): Promise<{ taxable: string | null; exempt: string | null }> {
+let autoCodes: { at: number; taxable: string | null; exempt: string | null; ids: string[] } | null = null;
+async function readAutoCodes() {
   if (autoCodes && Date.now() - autoCodes.at < 10 * 60_000) return autoCodes;
   const all = (await query<{ Id: string; Name: string; Active?: boolean; Taxable?: boolean }>("TaxCode").catch(() => [])).filter((x) => x.Active !== false);
-  const find = (...res: RegExp[]) => {
+  // a code that taxes is never picked as the exempt one, and the reverse
+  const find = (pool: typeof all, ...res: RegExp[]) => {
     for (const re of res) {
-      const hit = all.find((x) => re.test(x.Name));
+      const hit = pool.find((x) => re.test(x.Name));
       if (hit) return hit.Id;
     }
     return null;
   };
   autoCodes = {
     at: Date.now(),
-    taxable: find(/(tps|gst).*(tvq|qst)/i, /tps|gst/i),
-    exempt: find(/exon|exempt/i, /d[ée]tax|zero|z[ée]ro/i, /^non$/i, /aucune|out of scope/i),
+    ids: all.map((x) => x.Id),
+    taxable: find(all.filter((x) => x.Taxable !== false), /(tps|gst).*(tvq|qst)/i, /tps|gst/i),
+    exempt: find(all.filter((x) => x.Taxable !== true), /exon|exempt/i, /d[ée]tax|zero|z[ée]ro/i, /^non$/i, /aucune|out of scope/i),
   };
   return autoCodes;
+}
+export async function autoTaxCodes(): Promise<{ taxable: string | null; exempt: string | null }> {
+  const { taxable, exempt } = await readAutoCodes();
+  return { taxable, exempt };
 }
 
 /**
@@ -644,11 +650,13 @@ async function pushInvoiceNow(invoiceId: string): Promise<{ quickbooksId: string
     // each line: its own item and tax code, else the invoice's, else the defaults
     const lineOf = (description: string, amount: number, qty: number, unit: number, taxed: boolean, own?: { qbItemId: string | null; qbTaxCodeId: string | null }) => {
       const code = taxed ? (exempt ? exemptCode : own?.qbTaxCodeId || taxCode) : exemptCode;
+      // QuickBooks wants Amount = Qty × UnitPrice: a rounded unit price (a project sold 7 h for 1 000 $) is sent as one unit of the amount
+      const consistent = qty > 0 && Math.abs(qty * unit - amount) <= 0.005;
       return {
         DetailType: "SalesItemLineDetail",
         Amount: amount,
         Description: description.slice(0, 4000),
-        SalesItemLineDetail: { ItemRef: { value: (own?.qbItemId || defaultItem)! }, Qty: qty, UnitPrice: unit, ...(code ? { TaxCodeRef: { value: code } } : {}) },
+        SalesItemLineDetail: { ItemRef: { value: (own?.qbItemId || defaultItem)! }, Qty: consistent ? qty : 1, UnitPrice: consistent ? unit : amount, ...(code ? { TaxCodeRef: { value: code } } : {}) },
       };
     };
     const body = {
