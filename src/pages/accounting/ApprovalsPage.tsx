@@ -30,7 +30,7 @@ import { GlassBackdrop } from "@/components/brand/GlassBackdrop";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
 import { useCan } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -75,7 +75,15 @@ export type Item = {
   qbItemId?: string | null;
   qbTaxCodeId?: string | null;
   billingTiming?: Timing;
+  amountRequired?: boolean;
 };
+/** How many lines of a group still wait for their amount */
+const waiting = (items: Item[]) => items.filter((i) => i.amountRequired).length;
+const FLASH = "animate-attention ring-1 ring-red-500/70 bg-red-500/10";
+function WaitingBadge({ n }: { n: number }) {
+  const { t } = useTranslation();
+  return n > 0 ? <span className="shrink-0 rounded-full border border-red-500/60 bg-red-500/20 px-2 py-0.5 text-[10px] font-semibold text-red-300">{t("approvals.amountRequiredCount", { count: n })}</span> : null;
+}
 type Timing = "start" | "end";
 const TIMING_STYLE: Record<Timing, string> = {
   start: "border-sky-400/40 bg-sky-500/10 text-sky-300",
@@ -344,12 +352,14 @@ function KindTab({ kind, counts, lang, pq, timing, setTiming }: { kind: Kind; co
   const setMany = (ids: string[], on: boolean) => setSel((s) => (on ? new Set([...s, ...ids]) : new Set([...s].filter((x) => !ids.includes(x)))));
   const move = useMutation({
     mutationFn: (to: "pending" | "approved" | "excluded" | "billed") =>
-      api.post<{ changed: number }>("/billables/status", to === "billed" ? { ids: [...sel], status: "excluded", reason: "billed" } : { ids: [...sel], status: to }),
+      api.post<{ changed: number; skipped?: number }>("/billables/status", to === "billed" ? { ids: [...sel], status: "excluded", reason: "billed" } : { ids: [...sel], status: to }),
     onSuccess: (r, to) => {
       setSel(new Set());
       void qc.invalidateQueries({ queryKey: KEY });
-      toast.success(t(`approvals.moved.${to}`, { count: r.changed }));
+      if (r.changed) toast.success(t(`approvals.moved.${to}`, { count: r.changed }));
+      if (r.skipped) toast.warning(t("approvals.amountRequiredSkipped", { count: r.skipped }));
     },
+    onError: (e) => toast.error(e instanceof ApiError && e.code === "amount_required" ? t("approvals.amountRequiredError") : t("common.error")),
   });
   // the right hourly rate on every labour line of the time frame (the contract's, else the default support contract's, else the usual one)
   const confirm = useConfirm();
@@ -364,7 +374,7 @@ function KindTab({ kind, counts, lang, pq, timing, setTiming }: { kind: Kind; co
     onError: () => toast.error(t("common.error")),
   });
   const edit = useMutation({
-    mutationFn: (p: { id: string; patch: { description?: string; quantity?: number; unitPriceCents?: number } }) => api.patch(`/billables/${p.id}`, p.patch),
+    mutationFn: (p: { id: string; patch: { description?: string; quantity?: number; unitPriceCents?: number; amountCents?: number } }) => api.patch(`/billables/${p.id}`, p.patch),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: KEY });
       toast.success(t("approvals.saved"));
@@ -380,7 +390,7 @@ function KindTab({ kind, counts, lang, pq, timing, setTiming }: { kind: Kind; co
   const renderItem = (i: Item) => (
     <li
       key={i.id}
-      className="group grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 px-3 py-2 text-sm md:grid-cols-[auto_90px_minmax(0,1fr)_80px_100px_110px_auto]"
+      className={cn("group grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-3 px-3 py-2 text-sm md:grid-cols-[auto_90px_minmax(0,1fr)_80px_100px_110px_auto]", i.amountRequired && FLASH)}
     >
       {manage ? <Checkbox className="mt-1" checked={sel.has(i.id)} onCheckedChange={(v) => setMany([i.id], Boolean(v))} /> : <span />}
       <span className="hidden pt-1 text-xs text-muted-foreground md:block">
@@ -402,12 +412,31 @@ function KindTab({ kind, counts, lang, pq, timing, setTiming }: { kind: Kind; co
             i.ticketNumber && `${t("approvals.ticket")} ${i.ticketNumber}`,
             i.contractName,
             i.resourceName,
+            i.amountRequired && t("approvals.amountRequiredTag"),
             i.edited && t("approvals.edited"),
             i.invoiceNumber && t("approvals.onInvoice", { number: i.invoiceNumber }),
           ]
             .filter(Boolean)
             .join(" · ")}
         </span>
+        {manage && (
+          <span className="mt-1 flex items-center gap-2 md:hidden">
+            <span className="w-20 text-xs"><InlineNumber
+                value={i.quantityX100 / 100}
+                lang={lang}
+                label={t(i.kind === "labour" || i.kind === "project" ? "approvals.hours" : "approvals.quantity")}
+                onSave={(quantity) => edit.mutate({ id: i.id, patch: { quantity } })}
+              /></span>
+            <span className="text-xs text-muted-foreground">×</span>
+            <span className="w-24 text-xs"><InlineNumber
+                value={i.unitPriceCents / 100}
+                lang={lang}
+                money
+                label={t("approvals.rate")}
+                onSave={(rate) => edit.mutate({ id: i.id, patch: { unitPriceCents: Math.round(rate * 100) } })}
+              /></span>
+          </span>
+        )}
       </span>
       <span className="hidden text-right font-mono text-xs md:block">
         {manage ? (
@@ -434,7 +463,19 @@ function KindTab({ kind, counts, lang, pq, timing, setTiming }: { kind: Kind; co
           m(i.unitPriceCents)
         )}
       </span>
-      <span className="pt-1 text-right font-mono">{m(i.amountCents)}</span>
+      <span className="pt-1 text-right font-mono">
+        {manage && i.status !== "posted" ? (
+          <InlineNumber
+            value={i.amountCents / 100}
+            lang={lang}
+            money
+            label={t("approvals.amount")}
+            onSave={(amount) => edit.mutate({ id: i.id, patch: { amountCents: Math.round(amount * 100) } })}
+          />
+        ) : (
+          m(i.amountCents)
+        )}
+      </span>
       <span className="flex items-center justify-end gap-1 pt-0.5">
         {i.autoApproved && i.status === "approved" && (
           <span
@@ -597,6 +638,7 @@ function KindTab({ kind, counts, lang, pq, timing, setTiming }: { kind: Kind; co
                     />
                   )}
                   <span className="min-w-0 flex-1 truncate text-xs font-semibold">{timingTitle(tm, mo.ym)}</span>
+                  <WaitingBadge n={waiting(tItems)} />
                   <span className="shrink-0 text-xs opacity-80">{t("approvals.items", { count: tItems.length })}</span>
                   <span className="shrink-0 font-mono text-xs font-semibold">{m(tItems.reduce((x, i) => x + i.amountCents, 0))}</span>
                 </div>
@@ -606,7 +648,7 @@ function KindTab({ kind, counts, lang, pq, timing, setTiming }: { kind: Kind; co
         const sub = g.items.reduce((x, i) => x + i.amountCents, 0);
         const closed = !opened.has(clientId);
         return (
-          <section key={clientId} className="glass overflow-hidden rounded-2xl border">
+          <section key={clientId} className={cn("glass overflow-hidden rounded-2xl border", waiting(g.items) > 0 && "animate-attention border-red-500/60")}>
             <div className={cn("flex items-center gap-3 bg-background/30 px-3 py-2", !closed && "border-b")}>
               {manage && (
                 <Checkbox
@@ -629,6 +671,7 @@ function KindTab({ kind, counts, lang, pq, timing, setTiming }: { kind: Kind; co
                     {t(`projList.status.${g.items[0].projectStatus}`, { defaultValue: g.items[0].projectStatus })}
                   </span>
                 )}
+                <WaitingBadge n={waiting(g.items)} />
                 <span className="ml-auto shrink-0 text-xs text-muted-foreground">{t("approvals.items", { count: g.items.length })}</span>
               </button>
               {canTiming ? (
@@ -660,7 +703,7 @@ function KindTab({ kind, counts, lang, pq, timing, setTiming }: { kind: Kind; co
                 {kind === "contract"
                   ? byContract(g.items).map((cg) => (
                       <Fragment key={cg.key}>
-                        <li className="flex items-center gap-3 border-t bg-background/30 px-3 py-1.5 text-xs font-semibold">
+                        <li className={cn("flex items-center gap-3 border-t bg-background/30 px-3 py-1.5 text-xs font-semibold", waiting(cg.items) > 0 && FLASH)}>
                           <button
                             type="button"
                             onClick={() => toggle([`${clientId}|${cg.key}`], opened.has(`${clientId}|${cg.key}`))}
@@ -681,6 +724,7 @@ function KindTab({ kind, counts, lang, pq, timing, setTiming }: { kind: Kind; co
                           )}
                           <FileText className="size-3.5 shrink-0 text-primary" />
                           <span className="min-w-0 flex-1 truncate">{cg.name}</span>
+                          <WaitingBadge n={waiting(cg.items)} />
                           <span className="shrink-0 font-normal text-muted-foreground">{t("approvals.items", { count: cg.items.length })}</span>
                           <span className="shrink-0 font-mono">{m(cg.items.reduce((x, i) => x + i.amountCents, 0))}</span>
                         </li>

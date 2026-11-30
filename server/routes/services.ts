@@ -22,12 +22,13 @@ const zFields = z.object({
   costCents: zCents,
   taxable: z.boolean(),
   active: z.boolean(),
+  variableAmount: z.boolean(),
   // who we buy it from, and their reference: for our own use only (never shown to a client)
   vendorId: zUuid.nullable(),
   vendorSku: z.string().trim().max(100).nullable(),
 });
 // a new service: the defaults
-const zService = zFields.partial({ description: true, kind: true, costCents: true, taxable: true, active: true, vendorId: true, vendorSku: true }).transform((p) => ({ description: "", kind: "recurring" as const, costCents: 0, taxable: true, active: true, vendorId: null, vendorSku: null, ...p }));
+const zService = zFields.partial({ description: true, kind: true, costCents: true, taxable: true, active: true, variableAmount: true, vendorId: true, vendorSku: true }).transform((p) => ({ variableAmount: false, description: "", kind: "recurring" as const, costCents: 0, taxable: true, active: true, vendorId: null, vendorSku: null, ...p }));
 // a change: only what is sent (a default here would reset the other fields)
 // `applyToContracts`: when the price or cost changes and the service is in running contracts, say whether they follow (true) or only future additions do (false)
 const zPatch = zFields.partial().extend({ applyToContracts: z.boolean().optional() });

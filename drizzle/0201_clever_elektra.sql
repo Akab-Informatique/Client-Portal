@@ -1,0 +1,1 @@
+ALTER TABLE "billing_items" ADD COLUMN "amount_set_at" timestamp with time zone;

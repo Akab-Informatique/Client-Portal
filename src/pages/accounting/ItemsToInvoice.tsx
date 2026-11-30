@@ -185,7 +185,7 @@ function MadeInvoices({ lang, period, onBack }: { lang: string; period: Period; 
   );
 }
 
-type Ready = { client: { id: string; name: string }; kinds: { kind: Kind; count: number; cents: number }[]; cents: number };
+type Ready = { client: { id: string; name: string }; kinds: { kind: Kind; count: number; cents: number }[]; cents: number; amountRequired?: number };
 type Draft = {
   client: { id: string; name: string; address: string | null; city: string | null; province: string | null; postalCode: string | null; email: string | null };
   number: string;
@@ -252,6 +252,7 @@ function InvoiceFolder({ lang, period }: { lang: string; period: Period }) {
                 onClick={() => setClientId(r.client.id)}
                 className={cn(
                   "w-full rounded-xl border px-3 py-2 text-left transition-colors",
+                  (r.amountRequired ?? 0) > 0 && "animate-attention border-red-500/70 ring-1 ring-red-500/60",
                   current?.client.id === r.client.id ? "border-[color:var(--gold)]/50 bg-[color:var(--gold)]/10" : "hover:bg-accent/40",
                 )}
               >
@@ -262,6 +263,7 @@ function InvoiceFolder({ lang, period }: { lang: string; period: Period }) {
                 <span className="block truncate text-[11px] text-muted-foreground">
                   {r.kinds.map((k) => `${t(`approvals.tabs.${k.kind}`)} (${k.count})`).join(" · ")}
                 </span>
+                {(r.amountRequired ?? 0) > 0 && <span className="mt-0.5 block text-[11px] font-semibold text-red-400">{t("approvals.amountRequiredCount", { count: r.amountRequired })}</span>}
               </button>
             </li>
           ))}
@@ -353,7 +355,7 @@ function InvoiceEditor({ ready, lang, period }: { ready: Ready; lang: string; pe
       void qc.invalidateQueries({ queryKey: ["crm"] });
       toast.success(t("approvals.invoice.created", { number: r.number }));
     },
-    onError: (e) => toast.error(e instanceof ApiError && e.code === "discount_too_big" ? t("approvals.invoice.discountTooBig") : t("common.error")),
+    onError: (e) => toast.error(e instanceof ApiError && e.code === "discount_too_big" ? t("approvals.invoice.discountTooBig") : e instanceof ApiError && e.code === "amount_required" ? t("approvals.amountRequiredError") : t("common.error")),
   });
   const confirm = useConfirm();
   const unpostItems = useMutation({

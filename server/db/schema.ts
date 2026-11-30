@@ -354,6 +354,8 @@ export const billingItems = pgTable(
     status: text("status").notNull().default("pending"),
     /** Changed in the portal: a sync does not overwrite it */
     edited: boolean("edited").notNull().default(false),
+    /** When a person typed the unit price or the amount of this line (a variable-amount line waits for it) */
+    amountSetAt: timestamp("amount_set_at", { withTimezone: true }),
     /** Why it is excluded: "billed" = already billed (e.g. in Autotask) */
     excludedReason: text("excluded_reason"),
     /** The QuickBooks item and tax code of this line (none: those of the invoice, then the defaults) */
@@ -2302,6 +2304,8 @@ export const services = pgTable(
     costCents: integer("cost_cents").notNull().default(0),
     taxable: boolean("taxable").notNull().default(true),
     active: boolean("active").notNull().default(true),
+    /** The amount changes every month and is typed in Approbation each time (its contract lines wait for it) */
+    variableAmount: boolean("variable_amount").notNull().default(false),
     /** Our code for it (an ITCloud service is ITC-<its product id>) */
     sku: text("sku"),
     /** The vendor it is bought from, and the vendor's own code for it (ITCloud: its product id); the cost follows the vendor */

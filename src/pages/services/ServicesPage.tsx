@@ -24,7 +24,7 @@ const toNum = (v: string) => {
 };
 const fmt = (n: number) => String(Math.round(n * 100) / 100);
 
-type Service = { id: string; name: string; description: string; kind: "one_time" | "recurring" | "recurring_yearly"; priceCents: number; costCents: number; taxable: boolean; active: boolean; sku?: string | null; vendorName?: string | null; vendorId?: string | null; vendorSku?: string | null };
+type Service = { id: string; name: string; description: string; kind: "one_time" | "recurring" | "recurring_yearly"; priceCents: number; costCents: number; taxable: boolean; active: boolean; variableAmount?: boolean; sku?: string | null; vendorName?: string | null; vendorId?: string | null; vendorSku?: string | null };
 const KEY = ["services"];
 
 /** Services, under Inventory: what the company sells besides products (one time or monthly). */
@@ -134,6 +134,7 @@ function ServiceDialog({ service, onClose }: { service: Service | null; onClose:
     cost: service ? String(service.costCents / 100) : "",
     margin: service && service.priceCents > 0 ? fmt(marginOf(service.priceCents / 100, service.costCents / 100)) : "",
     taxable: service?.taxable ?? true,
+    variableAmount: service?.variableAmount ?? false,
     // who we buy it from (for our own use: never shown to a client)
     vendorId: service?.vendorId ?? "",
     vendorSku: service?.vendorSku ?? "",
@@ -176,7 +177,7 @@ function ServiceDialog({ service, onClose }: { service: Service | null; onClose:
   const [ask, setAsk] = useState<number | null>(null);
   const save = useMutation({
     mutationFn: (applyToContracts?: boolean) => {
-      const body = { name: f.name.trim(), description: f.description.trim(), kind: f.kind, priceCents: cents(f.price), costCents: cents(f.cost), taxable: f.taxable, ...(vendorLocked ? {} : { vendorId: f.vendorId || null, vendorSku: f.vendorSku.trim() || null }), ...(applyToContracts !== undefined ? { applyToContracts } : {}) };
+      const body = { name: f.name.trim(), description: f.description.trim(), kind: f.kind, priceCents: cents(f.price), costCents: cents(f.cost), taxable: f.taxable, variableAmount: f.variableAmount, ...(vendorLocked ? {} : { vendorId: f.vendorId || null, vendorSku: f.vendorSku.trim() || null }), ...(applyToContracts !== undefined ? { applyToContracts } : {}) };
       return service ? api.patch(`/services/${service.id}`, body) : api.post("/services", body);
     },
     onSuccess: () => {
@@ -268,6 +269,10 @@ function ServiceDialog({ service, onClose }: { service: Service | null; onClose:
           <label className="flex items-center gap-2 text-sm">
             <Switch checked={f.taxable} onCheckedChange={(v) => setF({ ...f, taxable: v })} /> {t("services.taxable")}
           </label>
+          <label className="flex items-center gap-2 text-sm">
+            <Switch checked={f.variableAmount} onCheckedChange={(v) => setF({ ...f, variableAmount: v })} /> {t("services.variableAmount")}
+          </label>
+          <p className="text-[11px] text-muted-foreground">{t("services.variableAmountHint")}</p>
           <div className="flex justify-end gap-2 pt-2">
             <Button type="button" variant="ghost" onClick={onClose}>
               {t("common.cancel")}

@@ -38,6 +38,28 @@ export const ruled = (item: { kind: string; contractId: string | null }, client:
   !(item.kind === "labour" && !item.contractId && !underContract) &&
   Boolean(client.invoice?.autoApprove?.includes(item.kind)) || Boolean(item.contractId && autoContracts.has(item.contractId));
 
+/** A price this high is a placeholder ("to enter each month"): such a line waits for its real amount */
+export const PLACEHOLDER_CENTS = 9_999_900;
+
+/** The contract lines (`contract_services` ids) of a service whose amount is typed every month */
+export async function variableLineIds() {
+  const rows = await db()
+    .select({ id: schema.contractServices.id })
+    .from(schema.contractServices)
+    .innerJoin(schema.services, eq(schema.services.id, schema.contractServices.serviceId))
+    .where(eq(schema.services.variableAmount, true));
+  return new Set(rows.map((r) => r.id));
+}
+
+/** Does this line still wait for its amount? A placeholder price always does; a variable service's line until it is edited */
+export function amountRequired(i: { sourceId: string | null; unitPriceCents: number; amountSetAt: Date | null; status?: string }, vars: Set<string>) {
+  if (i.status === "posted") return false;
+  if (i.unitPriceCents >= PLACEHOLDER_CENTS) return true;
+  if (i.amountSetAt) return false;
+  const m = /^contract:[^:]+:([^:]+):/.exec(i.sourceId ?? "");
+  return Boolean(m && vars.has(m[1]));
+}
+
 /** The clients that have a default support contract (the one picked, the source's, or their only active one) */
 async function clientsWithDefaultContract() {
   const rows = await db().select().from(schema.clientContracts);
@@ -59,7 +81,8 @@ export async function applyAutoApprove(clientId?: string) {
     .from(schema.billingItems)
     .where(and(eq(schema.billingItems.status, "pending"), clientId ? eq(schema.billingItems.clientId, clientId) : undefined));
   const withDefault = await clientsWithDefaultContract();
-  const ids = pending.filter((i) => ruled(i, clients.get(i.clientId) ?? { invoice: null }, contracts, withDefault.has(i.clientId))).map((i) => i.id);
+  const vars = await variableLineIds();
+  const ids = pending.filter((i) => !amountRequired(i, vars) && ruled(i, clients.get(i.clientId) ?? { invoice: null }, contracts, withDefault.has(i.clientId))).map((i) => i.id);
   if (ids.length) await d.update(schema.billingItems).set({ status: "approved", approvedAt: new Date(), approvedBy: null, updatedAt: new Date() }).where(inArray(schema.billingItems.id, ids));
   if (ids.length) await contractAutopay(null);
   return ids.length;
@@ -91,6 +114,7 @@ export function syncBillables(): Promise<BillablesState> {
     const contractIds = new Map(contractRows.map((k) => [k.autotaskId!, k.id]));
     const contractsById = new Map(contractRows.map((k) => [k.id, k]));
     const autoK = await autoContracts();
+    const vars = await variableLineIds();
     const existing = new Map((await d.select().from(schema.billingItems).where(eq(schema.billingItems.source, "autotask"))).map((x) => [x.sourceId!, x]));
     const counts: BillablesState["counts"] = {};
     let skipped = 0;
@@ -148,7 +172,7 @@ export function syncBillables(): Promise<BillablesState> {
       const hit = existing.get(it.id);
       if (!hit) {
         // new: approved right away when a rule says so
-        const auto = !notBilled && ruled(values, client, autoK, Boolean(contract));
+        const auto = !notBilled && !amountRequired({ sourceId: it.id, unitPriceCents: rate, amountSetAt: null }, vars) && ruled(values, client, autoK, Boolean(contract));
         await d.insert(schema.billingItems).values({ ...values, source: "autotask", sourceId: it.id, status: notBilled ? "excluded" : auto ? "approved" : "pending", approvedAt: auto ? now : null });
       } else if ((hit.status === "pending" || (notBilled && hit.status === "excluded")) && !hit.edited)
         await d.update(schema.billingItems).set({ ...values, ...(notBilled ? { status: "excluded" } : {}), updatedAt: now }).where(eq(schema.billingItems.id, hit.id));
@@ -213,7 +237,8 @@ export async function listBillables(kind: BillableKind | null, status: string | 
   const payers = new Map((payerIds.length ? await db().select({ id: schema.clients.id, name: schema.clients.name }).from(schema.clients).where(inArray(schema.clients.id, payerIds)) : []).map((p) => [p.id, p.name]));
   const projNums = [...new Set(rows.filter((r) => r.b.kind === "project" && r.b.ticketNumber).map((r) => r.b.ticketNumber as string))];
   const projStatus = new Map((projNums.length ? await db().select({ number: schema.projProjects.number, status: schema.projProjects.status }).from(schema.projProjects) : []).map((p) => [p.number, p.status]));
-  return rows.map(({ b, client, invoice, clientInvoice }) => ({ ...b, billingTiming: (clientInvoice?.billingTiming === "end" ? "end" : "start") as "start" | "end", projectStatus: b.kind === "project" && b.ticketNumber ? (projStatus.get(b.ticketNumber) ?? null) : null, clientName: client, payerName: b.payerClientId ? (payers.get(b.payerClientId) ?? null) : null, invoiceNumber: invoice, autoApproved: b.status !== "pending" && b.approvedAt != null && !b.approvedBy && b.status !== "excluded" }));
+  const vars = await variableLineIds();
+  return rows.map(({ b, client, invoice, clientInvoice }) => ({ ...b, amountRequired: amountRequired(b, vars), billingTiming: (clientInvoice?.billingTiming === "end" ? "end" : "start") as "start" | "end", projectStatus: b.kind === "project" && b.ticketNumber ? (projStatus.get(b.ticketNumber) ?? null) : null, clientName: client, payerName: b.payerClientId ? (payers.get(b.payerClientId) ?? null) : null, invoiceNumber: invoice, autoApproved: b.status !== "pending" && b.approvedAt != null && !b.approvedBy && b.status !== "excluded" }));
 }
 
 /**
@@ -286,8 +311,22 @@ export async function billableCounts(period?: Period) {
 }
 
 /** Approve, send back, exclude or bring back items (never posted ones). */
+/** How many lines the last approval skipped for want of an amount (read right after the call) */
+export let lastSkipped = 0;
 export async function setBillableStatus(actorId: string, ids: string[], status: "pending" | "approved" | "excluded", reason: "billed" | null = null) {
+  lastSkipped = 0;
   if (!ids.length) return 0;
+  if (status === "approved") {
+    // a line still waiting for its amount cannot be approved
+    const vars = await variableLineIds();
+    const cur = await db().select({ id: schema.billingItems.id, sourceId: schema.billingItems.sourceId, unitPriceCents: schema.billingItems.unitPriceCents, amountSetAt: schema.billingItems.amountSetAt }).from(schema.billingItems).where(inArray(schema.billingItems.id, ids));
+    const blocked = new Set(cur.filter((i) => amountRequired(i, vars)).map((i) => i.id));
+    if (blocked.size) {
+      lastSkipped = blocked.size;
+      ids = ids.filter((x) => !blocked.has(x));
+      if (!ids.length) return 0;
+    }
+  }
   const rows = await db()
     .update(schema.billingItems)
     .set({ status, excludedReason: status === "excluded" ? reason : null, approvedBy: status === "approved" ? actorId : null, approvedAt: status === "approved" ? new Date() : null, updatedAt: new Date() })
@@ -298,18 +337,31 @@ export async function setBillableStatus(actorId: string, ids: string[], status: 
 }
 
 /** Change an item before it is posted (the next syncs keep the change). */
-export async function editBillable(id: string, p: { quantity?: number; unitPriceCents?: number; description?: string; taxable?: boolean; qbItemId?: string | null; qbTaxCodeId?: string | null }) {
+export async function editBillable(id: string, p: { amountCents?: number; quantity?: number; unitPriceCents?: number; description?: string; taxable?: boolean; qbItemId?: string | null; qbTaxCodeId?: string | null }) {
   const [cur] = await db().select().from(schema.billingItems).where(eq(schema.billingItems.id, id));
   if (!cur || cur.status === "posted") return null;
-  const quantityX100 = p.quantity !== undefined ? Math.round(p.quantity * 100) : cur.quantityX100;
-  const unitPriceCents = p.unitPriceCents ?? cur.unitPriceCents;
+  let quantityX100 = p.quantity !== undefined ? Math.round(p.quantity * 100) : cur.quantityX100;
+  let unitPriceCents = p.unitPriceCents ?? cur.unitPriceCents;
+  let note = p.description ?? cur.description;
+  if (p.amountCents !== undefined) {
+    // bill exactly this amount: keep the quantity when it divides to the cent, else 1 x the amount (Qty x UnitPrice = Amount)
+    const q = quantityX100;
+    const unit = q > 0 ? (p.amountCents * 100) / q : NaN;
+    if (Number.isInteger(unit)) unitPriceCents = unit;
+    else {
+      if (q !== 100 && q > 0 && !/\([\d\s.,]+ h\)\s*$/.test(note)) note = `${note} (${(q / 100).toLocaleString("fr-CA")} h)`.slice(0, 2000);
+      quantityX100 = 100;
+      unitPriceCents = p.amountCents;
+    }
+  }
   const [row] = await db()
     .update(schema.billingItems)
-    .set({ quantityX100, unitPriceCents, amountCents: amountOf(quantityX100, unitPriceCents), description: p.description ?? cur.description, taxable: p.taxable ?? cur.taxable,
+    .set({ quantityX100, unitPriceCents, amountCents: p.amountCents !== undefined ? p.amountCents : amountOf(quantityX100, unitPriceCents), description: note, taxable: p.taxable ?? cur.taxable,
       ...(p.qbItemId !== undefined ? { qbItemId: p.qbItemId || null } : {}),
       ...(p.qbTaxCodeId !== undefined ? { qbTaxCodeId: p.qbTaxCodeId || null } : {}),
       // choosing the QuickBooks codes alone is not a change of the work itself
-      ...(p.quantity !== undefined || p.unitPriceCents !== undefined || p.description !== undefined || p.taxable !== undefined ? { edited: true } : {}),
+      ...(p.amountCents !== undefined || p.quantity !== undefined || p.unitPriceCents !== undefined || p.description !== undefined || p.taxable !== undefined ? { edited: true } : {}),
+      ...(p.amountCents !== undefined || p.unitPriceCents !== undefined ? { amountSetAt: new Date() } : {}),
       updatedAt: new Date() })
     .where(eq(schema.billingItems.id, id))
     .returning();
@@ -335,9 +387,13 @@ export async function invoiceableClients(period?: Period) {
     .innerJoin(schema.clients, eq(schema.clients.id, payer))
     .where(and(eq(schema.billingItems.status, "approved"), inPeriod(period)))
     .groupBy(payer, schema.clients.name, schema.billingItems.kind);
-  const m = new Map<string, { client: { id: string; name: string }; kinds: { kind: string; count: number; cents: number }[]; cents: number }>();
+  const vars = await variableLineIds();
+  const waiting = new Map<string, number>();
+  for (const r of await db().select({ clientId: payer, sourceId: schema.billingItems.sourceId, unitPriceCents: schema.billingItems.unitPriceCents, amountSetAt: schema.billingItems.amountSetAt }).from(schema.billingItems).where(and(eq(schema.billingItems.status, "approved"), inPeriod(period))))
+    if (amountRequired(r, vars)) waiting.set(r.clientId, (waiting.get(r.clientId) ?? 0) + 1);
+  const m = new Map<string, { client: { id: string; name: string }; kinds: { kind: string; count: number; cents: number }[]; cents: number; amountRequired: number }>();
   for (const r of rows) {
-    const g = m.get(r.clientId) ?? { client: { id: r.clientId, name: r.name }, kinds: [], cents: 0 };
+    const g = m.get(r.clientId) ?? { client: { id: r.clientId, name: r.name }, kinds: [], cents: 0, amountRequired: waiting.get(r.clientId) ?? 0 };
     g.kinds.push({ kind: r.kind, count: r.n, cents: Number(r.cents) });
     g.cents += Number(r.cents);
     m.set(r.clientId, g);
@@ -463,6 +519,9 @@ export async function draftInvoice(p: InvoiceDraft) {
     if (items.length !== wanted.size) throw new DraftError("billing_items_invalid");
   } else items = approved.filter((i) => !p.kinds || p.kinds.includes(i.kind as BillableKind));
   if (!items.length) throw new DraftError("billing_nothing");
+  // a line still waiting for its amount (a variable service, a placeholder price) cannot be invoiced
+  const vars = await variableLineIds();
+  if (items.some((i) => amountRequired(i, vars))) throw new DraftError("amount_required");
   // the card fee of an invoice paid by card always comes last
   const isFee = (i: Item) => Boolean(i.sourceId?.startsWith("cardfee:"));
   items = [...items.filter((i) => !isFee(i)), ...items.filter(isFee)];

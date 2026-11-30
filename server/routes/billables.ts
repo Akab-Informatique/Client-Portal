@@ -4,7 +4,7 @@ import { z } from "zod";
 import { auth, requirePermission, requireStaff, type AppEnv } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { body, zUuid } from "../lib/validate.ts";
-import { approvedSpan, quickInvoice, BILLABLE_KINDS, refreshLabourRates, billableCounts, billablesState, createInvoice, DraftError, draftInvoice, editBillable, invoiceableClients, listBillables, postInvoices, postPreview, setBillableStatus, syncBillables, unpostInvoice } from "../lib/billables.ts";
+import { approvedSpan, quickInvoice, BILLABLE_KINDS, refreshLabourRates, billableCounts, billablesState, createInvoice, DraftError, draftInvoice, editBillable, invoiceableClients, listBillables, postInvoices, postPreview, lastSkipped, setBillableStatus, syncBillables, unpostInvoice } from "../lib/billables.ts";
 import type { BillableKind } from "../lib/ticketSource.ts";
 import { autoSync, createQbItem, invoiceChoices } from "../lib/quickbooks.ts";
 import { quickbooksSettings } from "../lib/billing.ts";
@@ -53,7 +53,7 @@ async function drafted<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (e) {
-    if (e instanceof DraftError) throw new HTTPException(e.message === "not_found" ? 404 : 400, { message: e.message });
+    if (e instanceof DraftError) throw new HTTPException(e.message === "not_found" ? 404 : e.message === "amount_required" ? 409 : 400, { message: e.message });
     throw e;
   }
 }
@@ -125,8 +125,10 @@ export const billablesRoutes = new Hono<AppEnv>()
     const a = auth(c);
     const p = await body(c, z.object({ ids: z.array(zUuid).min(1).max(5000), status: z.enum(["pending", "approved", "excluded"]), reason: z.literal("billed").optional() }));
     const changed = await setBillableStatus(a.user.id, p.ids, p.status, p.reason ?? null);
-    await audit(a.user.id, `billing.items_${p.status}`, null, { count: changed, ...(p.reason ? { reason: p.reason } : {}) });
-    return c.json({ changed });
+    const skipped = lastSkipped;
+    if (skipped && p.ids.length === 1) throw new HTTPException(409, { message: "amount_required" });
+    await audit(a.user.id, `billing.items_${p.status}`, null, { count: changed, ...(skipped ? { skippedAmountRequired: skipped } : {}), ...(p.reason ? { reason: p.reason } : {}) });
+    return c.json({ changed, skipped });
   })
   .patch("/:id", requirePermission("accounting.manage"), async (c) => {
     const a = auth(c);
@@ -134,6 +136,7 @@ export const billablesRoutes = new Hono<AppEnv>()
     const p = await body(
       c,
       z.object({
+        amountCents: z.number().int().min(0).max(1_000_000_000).optional(),
         quantity: z.number().min(0).max(100_000).optional(),
         unitPriceCents: z.number().int().min(0).max(100_000_000).optional(),
         description: z.string().trim().min(1).max(2000).optional(),

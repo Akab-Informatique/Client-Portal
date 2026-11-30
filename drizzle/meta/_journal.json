@@ -1401,6 +1401,20 @@
       "when": 1796058281870,
       "tag": "0199_elite_hellfire_club",
       "breakpoints": true
+    },
+    {
+      "idx": 200,
+      "version": "7",
+      "when": 1796064127767,
+      "tag": "0200_third_maestro",
+      "breakpoints": true
+    },
+    {
+      "idx": 201,
+      "version": "7",
+      "when": 1796064342871,
+      "tag": "0201_clever_elektra",
+      "breakpoints": true
     }
   ]
 }

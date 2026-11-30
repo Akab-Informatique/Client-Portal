@@ -8,6 +8,20 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-11-30.10",
+    date: "2026-11-30",
+    sections: [
+      {
+        fr: "Approbation",
+        en: "Approval",
+        items: [
+          { fr: "Nouveau réglage « Montant variable — à saisir chaque mois » sur un service (Inventaire › Services; « Consommation / Utilisation Azure » est déjà marqué). Ses lignes de contrat clignotent en rouge dans Approbation (la ligne, son contrat, le client et le mois, même repliés) avec « Montant à saisir », ne peuvent pas être approuvées ni facturées tant que le montant n'est pas saisi (un prix de 99 999 $ compte aussi comme à saisir). Éléments à facturer avertit aussi.", en: "New setting \"Variable amount — enter it every month\" on a service (Inventory › Services; \"Consommation / Utilisation Azure\" is already marked). Its contract lines flash red in Approval (the line, its contract, the client and the month, even folded) with \"Amount to enter\", and cannot be approved or invoiced until the amount is entered (a price of $99,999 also counts as to enter). Items to invoice warns too." },
+          { fr: "Dans Approbation, cliquez sur le montant d'une ligne pour le modifier et facturer exactement le bon montant (coche ou Entrée pour appliquer). La quantité est gardée quand le montant tombe juste, sinon la ligne devient 1 × le montant (les heures restent notées dans la description). La quantité et le prix se modifient aussi sur un écran étroit.", en: "In Approval, click a line's amount to change it and bill exactly the right amount (check or Enter to apply). The quantity is kept when the amount divides evenly, otherwise the line becomes 1 × the amount (the hours stay noted in the description). Quantity and price can also be edited on a narrow screen." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-11-30.9",
     date: "2026-11-30",
     sections: [

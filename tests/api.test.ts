@@ -14632,4 +14632,49 @@ describe("prepaid hours banks", () => {
       if (billingRow) await db().update(schema.integrations).set({ config: billingRow.config }).where(eq(schema.integrations.provider, "billing"));
     }
   });
+  it("approval: a line's amount is billed exactly as typed", async () => {
+    const admin = await signIn("admin@akab.local");
+    const [cl] = await db().select().from(schema.clients).limit(1);
+    const mk = (n: string, q: number, u: number, status = "approved") => ({ clientId: cl.id, kind: "labour", source: "portal", sourceId: `test:amt:${n}`, date: "2026-11-02", description: `Ligne ${n}`, quantityX100: q, unitPriceCents: u, amountCents: Math.round((q * u) / 100), status, approvedAt: new Date() });
+    const [a, b, c] = await db().insert(schema.billingItems).values([mk("a", 400, 10000), mk("b", 700, 10000), mk("c", 100, 5000, "posted")]).returning();
+    const ra = await admin.patch(`/api/billables/${a.id}`, { amountCents: 50000 });
+    expect(ra.json).toMatchObject({ quantityX100: 400, unitPriceCents: 12500, amountCents: 50000, edited: true });
+    const rb = await admin.patch(`/api/billables/${b.id}`, { amountCents: 100000 });
+    expect(rb.json).toMatchObject({ quantityX100: 100, unitPriceCents: 100000, amountCents: 100000, edited: true });
+    expect(rb.json.description).toContain("(7 h)");
+    const rb2 = await admin.patch(`/api/billables/${b.id}`, { amountCents: 90000 });
+    expect(rb2.json.description.match(/\(7 h\)/g)).toHaveLength(1);
+    expect((await admin.patch(`/api/billables/${c.id}`, { amountCents: 100 })).json.error).toBe("billing_item_posted");
+    await db().delete(schema.billingItems).where(inArray(schema.billingItems.id, [a.id, b.id, c.id]));
+  });
+  it("approval: a variable-amount service line and a placeholder price wait for their amount", async () => {
+    const admin = await signIn("admin@akab.local");
+    const [cl] = await db().select().from(schema.clients).limit(1);
+    const [k] = await db().insert(schema.clientContracts).values({ clientId: cl.id, name: "Contrat var", active: true, typeKey: "recurring" } as any).returning();
+    const [sv] = await db().insert(schema.services).values({ name: "Consommation Azure", kind: "recurring", variableAmount: true }).returning();
+    const [ln] = await db().insert(schema.contractServices).values({ contractId: k.id, serviceId: sv.id, name: "Consommation Azure", kind: "recurring", priceCents: 0, addedOn: "2026-11-01" } as any).returning();
+    const mk = (sid: string, u: number) => ({ clientId: cl.id, kind: "contract", source: "portal", sourceId: sid, contractId: k.id, date: "2026-11-01", description: "Azure", quantityX100: 100, unitPriceCents: u, amountCents: u, status: "pending" });
+    const [v, ph, ok] = await db().insert(schema.billingItems).values([mk(`contract:${k.id}:${ln.id}:2026-11-01`, 0), mk("test:ph:1", 9999900), mk("test:ok:1", 1000)]).returning();
+    const list = (await admin.get(`/api/billables?clientId=${cl.id}&status=pending`)).json;
+    expect(list.find((i: any) => i.id === v.id).amountRequired).toBe(true);
+    expect(list.find((i: any) => i.id === ph.id).amountRequired).toBe(true);
+    expect(list.find((i: any) => i.id === ok.id).amountRequired).toBe(false);
+    expect((await admin.post("/api/billables/status", { ids: [v.id], status: "approved" })).json.error).toBe("amount_required");
+    const bulk = await admin.post("/api/billables/status", { ids: [v.id, ph.id, ok.id], status: "approved" });
+    expect(bulk.json).toMatchObject({ changed: 1, skipped: 2 });
+    await admin.patch(`/api/billables/${v.id}`, { description: "Azure nov." });
+    await admin.patch(`/api/billables/${v.id}`, { quantity: 1 });
+    expect((await admin.get(`/api/billables?clientId=${cl.id}`)).json.find((i: any) => i.id === v.id).amountRequired).toBe(true);
+    await admin.patch(`/api/billables/${ph.id}`, { description: "Azure placeholder" });
+    expect((await admin.get(`/api/billables?clientId=${cl.id}`)).json.find((i: any) => i.id === ph.id).amountRequired).toBe(true);
+    await admin.patch(`/api/billables/${v.id}`, { amountCents: 123456 });
+    expect((await admin.get(`/api/billables?clientId=${cl.id}`)).json.find((i: any) => i.id === v.id).amountRequired).toBe(false);
+    expect((await admin.post("/api/billables/status", { ids: [v.id], status: "approved" })).json.changed).toBe(1);
+    // the placeholder stays waiting even when approved by force in the database: no invoice
+    await db().update(schema.billingItems).set({ status: "approved" }).where(eq(schema.billingItems.id, ph.id));
+    expect((await admin.post("/api/billables/invoice", { clientId: cl.id, itemIds: [ph.id] })).json.error).toBe("amount_required");
+    await db().delete(schema.billingItems).where(inArray(schema.billingItems.id, [v.id, ph.id, ok.id]));
+    await db().delete(schema.clientContracts).where(eq(schema.clientContracts.id, k.id));
+    await db().delete(schema.services).where(eq(schema.services.id, sv.id));
+  });
 });
