@@ -1340,6 +1340,32 @@ function ContractsTab({ client }: { client: CrmDetail }) {
   );
 }
 
+/** Which QuickBooks customer the client is tied to, with a link to the matching card (needs the mapping's right). */
+function QbTieLine({ client }: { client: CrmDetail }) {
+  const { t } = useTranslation();
+  const can = useCan();
+  const allowed = can("admin.billing");
+  const { data } = useQuery({
+    queryKey: ["admin", "billing", "qb-mapping"],
+    queryFn: () => api.get<{ customers: { id: string; name: string }[] }>("/billing/quickbooks/mapping"),
+    enabled: allowed && !!client.quickbooksId,
+    retry: false,
+  });
+  if (!allowed) return null;
+  const name = client.quickbooksId ? data?.customers.find((x) => x.id === client.quickbooksId)?.name : undefined;
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-xs">
+      <span className="font-medium">{t("crm.invoice.qbTitle")}</span>
+      <span className={client.quickbooksId ? "text-emerald-300" : "text-muted-foreground"}>
+        {client.quickbooksId ? (name ? t("crm.invoice.qbTied", { name }) : t("crm.invoice.qbTiedNoName", { id: client.quickbooksId })) : t("crm.invoice.qbNotTied")}
+      </span>
+      <Link to={`/?admin=integrations&integration=quickbooks&qbClient=${client.id}`} className="ml-auto text-primary hover:underline">
+        {t("crm.invoice.qbMatch")}
+      </Link>
+    </div>
+  );
+}
+
 // ── Invoicing ──
 function InvoiceTab({ client }: { client: CrmDetail }) {
   const { t } = useTranslation();
@@ -1377,6 +1403,7 @@ function InvoiceTab({ client }: { client: CrmDetail }) {
   return (
     <Card title={t("crm.invoice.title")} icon={<Receipt className="size-4" />}>
       <p className="-mt-2 text-xs text-muted-foreground">{t("crm.invoice.text")}</p>
+      <QbTieLine client={client} />
       <form
         className="space-y-4"
         onSubmit={(e: FormEvent) => {

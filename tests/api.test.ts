@@ -3794,6 +3794,18 @@ describe("QuickBooks through its API: customers, chart, items, invoices, payment
     await admin.put(`/api/billing/quickbooks/mapping/${clin.id}`, { quickbooksId: null });
     expect((await admin.post(`/api/billing/quickbooks/mapping/${clin.id}/create`)).json.error).toBe("quickbooks_customer_exists");
     await admin.put(`/api/billing/quickbooks/mapping/${clin.id}`, { quickbooksId: "58" });
+    // moving a tie: without `move` refused, with it the other client is untied first, never two on one customer
+    expect((await admin.put(`/api/billing/quickbooks/mapping/${other.id}`, { quickbooksId: "58" })).json.error).toBe("quickbooks_customer_taken");
+    const moved = await admin.put(`/api/billing/quickbooks/mapping/${other.id}`, { quickbooksId: "58", move: true });
+    expect(moved.status).toBe(200);
+    expect(moved.json.movedFrom).toBe("Clinique dentaire Joliette");
+    const rows = (await admin.get("/api/billing/quickbooks/mapping")).json.clients;
+    expect(rows.find((c: any) => c.id === other.id).quickbooksId).toBe("58");
+    expect(rows.find((c: any) => c.id === clin.id).quickbooksId).toBeNull();
+    expect(rows.filter((c: any) => c.quickbooksId === "58")).toHaveLength(1);
+    // put things back for the tests that follow
+    await admin.put(`/api/billing/quickbooks/mapping/${clin.id}`, { quickbooksId: "58", move: true });
+    await admin.put(`/api/billing/quickbooks/mapping/${other.id}`, { quickbooksId: "61" });
   });
 
   it("brings in the QuickBooks invoices from the chosen number with their status; vendors are mapped by hand", async () => {

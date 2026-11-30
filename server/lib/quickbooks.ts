@@ -105,9 +105,9 @@ export const norm = (s: string | null | undefined) =>
     .trim();
 
 // ── customers ↔ clients ──
-export type QbCustomer = { id: string; name: string; email: string | null; phone: string | null; active: boolean };
+export type QbCustomer = { id: string; name: string; email: string | null; phone: string | null; active: boolean; company: string | null };
 type RawCustomer = { Id: string; DisplayName: string; CompanyName?: string; PrimaryEmailAddr?: { Address?: string }; PrimaryPhone?: { FreeFormNumber?: string }; Active?: boolean };
-const customerOf = (c: RawCustomer): QbCustomer => ({ id: c.Id, name: c.DisplayName, email: c.PrimaryEmailAddr?.Address ?? null, phone: c.PrimaryPhone?.FreeFormNumber ?? null, active: c.Active !== false });
+const customerOf = (c: RawCustomer): QbCustomer => ({ id: c.Id, name: c.DisplayName, email: c.PrimaryEmailAddr?.Address ?? null, phone: c.PrimaryPhone?.FreeFormNumber ?? null, active: c.Active !== false, company: c.CompanyName && c.CompanyName !== c.DisplayName ? c.CompanyName : null });
 
 export async function quickbooksCustomers(): Promise<QbCustomer[]> {
   return (await query<RawCustomer>("Customer", "Active = true")).map(customerOf).sort((x, y) => x.name.localeCompare(y.name));

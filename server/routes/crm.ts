@@ -87,6 +87,7 @@ const view = (c: Client) => ({
   parentId: c.parentId,
   classKey: c.classKey,
   portalEnabled: c.portalEnabled,
+  quickbooksId: c.quickbooksId,
   syncedAt: c.syncedAt,
 });
 

@@ -496,16 +496,25 @@ export const billingRoutes = new Hono<AppEnv>()
   .put("/quickbooks/mapping/:clientId", requirePermission("admin.billing"), async (c) => {
     const a = auth(c);
     const clientId = zUuid.parse(c.req.param("clientId"));
-    const p = await body(c, z.object({ quickbooksId: z.string().trim().min(1).max(40).nullable() }));
-    if (p.quickbooksId) {
-      // one customer, one client: no doubles
-      const [other] = await db().select({ name: schema.clients.name }).from(schema.clients).where(and(eq(schema.clients.quickbooksId, p.quickbooksId), ne(schema.clients.id, clientId)));
-      if (other) throw new HTTPException(409, { message: "quickbooks_customer_taken", cause: [{ path: "quickbooks", message: other.name }] });
-    }
-    const [row] = await db().update(schema.clients).set({ quickbooksId: p.quickbooksId, qbSyncedAt: null, updatedAt: new Date() }).where(eq(schema.clients.id, clientId)).returning({ id: schema.clients.id });
-    if (!row) throw new HTTPException(404, { message: "not_found" });
-    await audit(a.user.id, "billing.quickbooks.mapped", clientId, { quickbooksId: p.quickbooksId });
-    return c.json({ ok: true });
+    const p = await body(c, z.object({ quickbooksId: z.string().trim().min(1).max(40).nullable(), move: z.boolean().optional() }));
+    // one customer, one client: no doubles. `move` unties the other client first (the owner confirmed it on screen).
+    const movedFrom = await db().transaction(async (tx) => {
+      let from: { id: string; name: string } | null = null;
+      if (p.quickbooksId) {
+        const [other] = await tx.select({ id: schema.clients.id, name: schema.clients.name }).from(schema.clients).where(and(eq(schema.clients.quickbooksId, p.quickbooksId), ne(schema.clients.id, clientId)));
+        if (other) {
+          if (!p.move) throw new HTTPException(409, { message: "quickbooks_customer_taken", cause: [{ path: "quickbooks", message: other.name }] });
+          await tx.update(schema.clients).set({ quickbooksId: null, qbSyncedAt: null, updatedAt: new Date() }).where(eq(schema.clients.id, other.id));
+          from = other;
+        }
+      }
+      const [row] = await tx.update(schema.clients).set({ quickbooksId: p.quickbooksId, qbSyncedAt: null, updatedAt: new Date() }).where(eq(schema.clients.id, clientId)).returning({ id: schema.clients.id });
+      if (!row) throw new HTTPException(404, { message: "not_found" });
+      return from;
+    });
+    await audit(a.user.id, "billing.quickbooks.mapped", clientId, { quickbooksId: p.quickbooksId, ...(movedFrom ? { movedFrom: movedFrom.id } : {}) });
+    if (movedFrom) await audit(a.user.id, "billing.quickbooks.unmapped_by_move", movedFrom.id, { quickbooksId: p.quickbooksId, to: clientId });
+    return c.json({ ok: true, movedFrom: movedFrom?.name ?? null });
   })
   /** The proposed matches the admin reviewed and accepted (still checked: never two clients on one customer). */
   .post("/quickbooks/mapping/accept", requirePermission("admin.billing"), async (c) => {

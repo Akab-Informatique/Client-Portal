@@ -21,6 +21,7 @@ export type CrmClient = {
   classKey: string | null;
   /** The client portal is open for the whole company */
   portalEnabled: boolean;
+  quickbooksId?: string | null;
   syncedAt: string | null;
 };
 export type CrmListItem = CrmClient & { parentName: string | null; children: number; contacts: number; contracts: number; billingEmail: string | null; openTickets: number };

@@ -70,7 +70,7 @@ export function QbErrorBadge({ invoice }: { invoice: { id: string; clientId?: st
             )}
             {ambiguous && (
               <Button asChild size="sm" variant="outline" className="h-7 text-xs">
-                <a href="/?admin=integrations&integration=quickbooks">{t("qbFix.chooseCustomer")}</a>
+                <a href={`/?admin=integrations&integration=quickbooks${invoice.clientId ? `&qbClient=${invoice.clientId}` : ""}`}>{t("qbFix.chooseCustomer")}</a>
               </Button>
             )}
             {canRenumber && (

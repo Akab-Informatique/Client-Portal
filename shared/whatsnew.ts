@@ -8,6 +8,20 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-11-30.6",
+    date: "2026-11-30",
+    sections: [
+      {
+        fr: "QuickBooks",
+        en: "QuickBooks",
+        items: [
+          { fr: "Appariement des clients : Admin › Intégrations › QuickBooks affiche maintenant la carte en haut, avec les filtres Non liés / Liés / Tous, une recherche, un sélecteur de client QuickBooks avec recherche (suggestion en premier) et les boutons Lier / Changer / Délier. Choisir un client QuickBooks déjà lié à un autre client déplace le lien après confirmation.", en: "Client matching: Admin › Integrations › QuickBooks now shows the card at the top, with Not tied / Tied / All filters, a search, a searchable QuickBooks customer picker (suggestion first) and Tie / Change / Untie buttons. Picking a customer already tied to another client moves the link after you confirm." },
+          { fr: "La fiche d'un client (Paramètres de facturation) indique le client QuickBooks associé et mène à l'appariement ; « Choisir le client QuickBooks » d'une facture en erreur ouvre directement ce client.", en: "A client's page (Invoice settings) shows the tied QuickBooks customer and links to the matching; \"Choose the QuickBooks customer\" on a failed invoice opens that client directly." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-11-30.5",
     date: "2026-11-30",
     sections: [

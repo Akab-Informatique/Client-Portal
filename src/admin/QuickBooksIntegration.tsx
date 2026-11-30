@@ -10,6 +10,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
@@ -46,7 +47,7 @@ type QuickBooks = {
   paymentsPulledAt: string | null;
 };
 type SyncRun = { at: string; pulled: number; pushed: number; created: number; linked: number; failed: number; errors: string[] };
-type QbCustomer = { id: string; name: string; email: string | null; phone: string | null; active: boolean };
+type QbCustomer = { id: string; name: string; email: string | null; phone: string | null; active: boolean; company?: string | null };
 type Mapping = { customers: QbCustomer[]; clients: { id: string; name: string; email: string | null; city: string | null; quickbooksId: string | null; suggestion: string | null; reason: "name" | "email" | null }[] };
 type InvoiceDefaults = { items: { id: string; name: string; sku: string | null; type: string }[]; taxCodes: { id: string; name: string; description: string | null }[]; chosen: QuickBooks["invoice"] };
 
@@ -228,6 +229,7 @@ function QuickBooksTab() {
         </form>
       </Card>
 
+      {q.connected && <MappingCard />}
       {q.connected && <TwoWayCard q={q} />}
       {q.connected && <QuickBooksData q={q} />}
       {q.connected && <VendorsCard />}
@@ -299,7 +301,6 @@ function QuickBooksData({ q }: { q: QuickBooks }) {
       </Card>
       {review === "accounts" && <AccountsReview onClose={() => setReview(null)} />}
       {review === "items" && <ItemsReview onClose={() => setReview(null)} />}
-      <MappingCard />
       <InvoicesInCard q={q} />
       <InvoiceDefaultsCard />
       <Card
@@ -787,17 +788,103 @@ function InvoiceDefaultsCard() {
   );
 }
 
+const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+
+/** A searchable list of the QuickBooks customers (name or email, accents and case ignored); the suggestion comes first. */
+function CustomerPicker({ customers, owners, suggestion, current, onPick, children }: { customers: QbCustomer[]; owners: Map<string, { id: string; name: string }>; suggestion: string | null; current: string | null; onPick: (c: QbCustomer) => void; children: ReactNode }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [idx, setIdx] = useState(0);
+  const needle = fold(text.trim());
+  const list = customers
+    .filter((c) => c.id !== current && (!needle || fold(`${c.name} ${c.email ?? ""} ${c.company ?? ""}`).includes(needle)))
+    .sort((a, b) => Number(b.id === suggestion) - Number(a.id === suggestion))
+    .slice(0, 100);
+  const pick = (c: QbCustomer) => {
+    setOpen(false);
+    onPick(c);
+  };
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        if (o) {
+          setText("");
+          setIdx(0);
+        }
+      }}
+    >
+      <PopoverTrigger asChild>{children}</PopoverTrigger>
+      <PopoverContent align="end" className="w-80 space-y-2 p-2">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            autoFocus
+            value={text}
+            placeholder={t("billing.qb.mapPickerSearch")}
+            className="h-8 pl-8"
+            onChange={(e) => {
+              setText(e.target.value);
+              setIdx(0);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setIdx((i) => Math.min(i + 1, list.length - 1));
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setIdx((i) => Math.max(i - 1, 0));
+              } else if (e.key === "Enter" && list[idx]) {
+                e.preventDefault();
+                pick(list[idx]);
+              }
+            }}
+          />
+        </div>
+        <ul className="max-h-64 overflow-y-auto scrollbar-thin" role="listbox">
+          {list.map((c, i) => {
+            const owner = owners.get(c.id);
+            return (
+              <li key={c.id} role="option" aria-selected={i === idx}>
+                <button type="button" onMouseEnter={() => setIdx(i)} onClick={() => pick(c)} className={cn("flex w-full flex-col rounded-md px-2 py-1.5 text-left text-sm", i === idx && "bg-accent")}>
+                  <span className="flex items-center gap-1.5">
+                    <span className="truncate">{c.name}</span>
+                    {c.id === suggestion && <span className="shrink-0 rounded border border-primary/40 px-1 text-[10px] text-primary">{t("billing.qb.mapSuggestedBadge")}</span>}
+                  </span>
+                  <span className="truncate text-[11px] text-muted-foreground">{[c.company, c.email].filter(Boolean).join(" · ")}</span>
+                  {owner && <span className="truncate text-[11px] text-amber-400">{t("billing.qb.mapTakenBy", { name: owner.name })}</span>}
+                </button>
+              </li>
+            );
+          })}
+          {list.length === 0 && <li className="px-2 py-4 text-center text-xs text-muted-foreground">{t("billing.qb.mapPickerNone")}</li>}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** Clients ↔ QuickBooks customers: who is tied to whom, with a searchable picker; `?qbClient=<id>` shows one client. */
 function MappingCard() {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const err = useBillingError();
+  const confirm = useConfirm();
+  const [params, setParams] = useSearchParams();
+  const focus = params.get("qbClient");
   const [q, setQ] = useState("");
-  const [onlyOpen, setOnlyOpen] = useState(true);
+  const [filter, setFilter] = useState<"untied" | "tied" | "all">("untied");
   const { data, isLoading, error } = useQuery({ queryKey: [...KEY, "qb-mapping"], queryFn: () => api.get<Mapping>("/billing/quickbooks/mapping"), retry: false });
   const refresh = () => void qc.invalidateQueries({ queryKey: [...KEY, "qb-mapping"] });
   const map = useMutation({
-    mutationFn: ({ clientId, quickbooksId }: { clientId: string; quickbooksId: string | null }) => api.put(`/billing/quickbooks/mapping/${clientId}`, { quickbooksId }),
-    onSuccess: refresh,
+    mutationFn: ({ clientId, quickbooksId, move }: { clientId: string; quickbooksId: string | null; move?: boolean }) => api.put<{ movedFrom: string | null }>(`/billing/quickbooks/mapping/${clientId}`, { quickbooksId, ...(move ? { move: true } : {}) }),
+    onSuccess: (r, v) => {
+      refresh();
+      void qc.invalidateQueries({ queryKey: ["crm"] });
+      toast.success(r.movedFrom ? t("billing.qb.mapMoved", { from: r.movedFrom }) : t(v.quickbooksId ? "billing.qb.mapLinked" : "billing.qb.mapUnlinked"));
+    },
     onError: (e) => toast.error(err(e)),
   });
   const [reviewing, setReviewing] = useState(false);
@@ -805,85 +892,153 @@ function MappingCard() {
     mutationFn: (clientId: string) => api.post<QbCustomer>(`/billing/quickbooks/mapping/${clientId}/create`),
     onSuccess: (c) => {
       refresh();
+      void qc.invalidateQueries({ queryKey: ["crm"] });
       toast.success(t("billing.qb.created", { name: c.name }));
     },
     onError: (e) => toast.error(err(e)),
   });
+  const top = (el: HTMLElement | null) => {
+    if (el && focus) el.scrollIntoView({ block: "start" });
+  };
+  const clients = data?.clients ?? [];
   const byId = new Map((data?.customers ?? []).map((c) => [c.id, c]));
-  const used = new Set((data?.clients ?? []).map((c) => c.quickbooksId).filter(Boolean));
-  const shown = (data?.clients ?? []).filter((c) => (!onlyOpen || !c.quickbooksId) && c.name.toLowerCase().includes(q.toLowerCase()));
-  const mapped = (data?.clients ?? []).filter((c) => c.quickbooksId).length;
-  const sure = (data?.clients ?? []).filter((c) => c.suggestion).length;
+  const owners = new Map(clients.filter((c) => c.quickbooksId).map((c) => [c.quickbooksId!, { id: c.id, name: c.name }]));
+  const tied = clients.filter((c) => c.quickbooksId).length;
+  const sure = clients.filter((c) => !c.quickbooksId && c.suggestion).length;
+  const needle = fold(q.trim());
+  const shown = clients.filter((c) => {
+    if (focus) return c.id === focus;
+    if (filter === "untied" && c.quickbooksId) return false;
+    if (filter === "tied" && !c.quickbooksId) return false;
+    if (!needle) return true;
+    const k = c.quickbooksId ? byId.get(c.quickbooksId) : undefined;
+    return fold(`${c.name} ${c.email ?? ""} ${k?.name ?? ""} ${k?.email ?? ""}`).includes(needle);
+  });
+  const link = async (c: Mapping["clients"][number], k: QbCustomer) => {
+    const holder = owners.get(k.id);
+    if (holder && holder.id !== c.id) {
+      const ok = await confirm({ title: t("billing.qb.mapMoveTitle"), description: t("billing.qb.mapMoveText", { customer: k.name, from: holder.name, to: c.name }), confirmLabel: t("billing.qb.mapMoveConfirm") });
+      if (!ok) return;
+      map.mutate({ clientId: c.id, quickbooksId: k.id, move: true });
+    } else map.mutate({ clientId: c.id, quickbooksId: k.id });
+  };
+  const chip = (k: typeof filter, label: string) => (
+    <button key={k} type="button" onClick={() => setFilter(k)} className={cn("rounded-full border px-2.5 py-1 text-xs", filter === k ? "border-primary/50 bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent/40")}>
+      {label}
+    </button>
+  );
   return (
-    <Card
-      title={t("billing.qb.mappingTitle")}
-      text={t("billing.qb.mappingText")}
-      aside={
-        <Button size="sm" disabled={!sure} onClick={() => setReviewing(true)} className={GOLD}>
-          <Sparkles className="size-3.5" /> {t("billing.qb.auto", { count: sure })}
-        </Button>
-      }
-    >
-      {isLoading && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
-      {error && <p className="text-xs text-destructive">{err(error)}</p>}
-      {data && (
-        <>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Users className="size-3.5" /> {t("billing.qb.mappedCount", { mapped, total: data.clients.length, customers: data.customers.length })}
-            </span>
-            <div className="relative ml-auto w-56">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
-              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("common.search")} className="h-8 pl-8" />
-            </div>
-            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <Switch checked={onlyOpen} onCheckedChange={setOnlyOpen} /> {t("billing.qb.onlyUnmapped")}
-            </label>
-          </div>
-          <ul className="max-h-[28rem] divide-y divide-border/60 overflow-y-auto rounded-xl border scrollbar-thin">
-            {shown.map((c) => (
-              <li key={c.id} className="grid items-center gap-2 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto]">
-                <span className="min-w-0">
-                  <span className="block truncate text-sm">{c.name}</span>
-                  {c.city && <span className="block truncate text-[11px] text-muted-foreground">{c.city}</span>}
-                </span>
-                <Select value={c.quickbooksId ?? "none"} onValueChange={(v) => map.mutate({ clientId: c.id, quickbooksId: v === "none" ? null : v })}>
-                  <SelectTrigger className="h-8 w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent position="popper" className="max-h-72">
-                    <SelectItem value="none">{t("billing.qb.notMapped")}</SelectItem>
-                    {data.customers
-                      .filter((x) => x.id === c.quickbooksId || !used.has(x.id))
-                      .map((x) => (
-                        <SelectItem key={x.id} value={x.id}>
-                          {x.name}
-                          {x.id === c.suggestion ? ` — ${t("billing.qb.suggested")}` : ""}
-                        </SelectItem>
-                      ))}
-                  </SelectContent>
-                </Select>
-                <span className="flex justify-end gap-1">
-                  {!c.quickbooksId && c.suggestion && (
-                    <Button size="sm" variant="ghost" className="h-8 text-xs text-primary" onClick={() => map.mutate({ clientId: c.id, quickbooksId: c.suggestion })} title={byId.get(c.suggestion)?.name}>
-                      <Sparkles className="size-3.5" /> {t("billing.qb.useSuggestion")}
-                    </Button>
-                  )}
-                  {!c.quickbooksId && !c.suggestion && (
-                    <Button size="sm" variant="ghost" className="h-8 text-xs" disabled={create.isPending} onClick={() => create.mutate(c.id)}>
-                      <Plus className="size-3.5" /> {t("billing.qb.createCustomer")}
-                    </Button>
-                  )}
-                  {c.quickbooksId && <CheckCircle2 className="size-4 text-emerald-400" />}
-                </span>
-              </li>
-            ))}
-            {shown.length === 0 && <li className="px-3 py-6 text-center text-xs text-muted-foreground">{t("billing.qb.allMapped")}</li>}
-          </ul>
-          {reviewing && <MappingReview data={data} onClose={() => setReviewing(false)} />}
-        </>
-      )}
-    </Card>
+    <div ref={top}>
+      <Card
+        title={t("billing.qb.mappingTitle")}
+        text={t("billing.qb.mappingText")}
+        aside={
+          <Button size="sm" disabled={!sure} onClick={() => setReviewing(true)} className={GOLD}>
+            <Sparkles className="size-3.5" /> {t("billing.qb.auto", { count: sure })}
+          </Button>
+        }
+      >
+        {isLoading && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
+        {error && <p className="text-xs text-destructive">{err(error)}</p>}
+        {data && (
+          <>
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Users className="size-3.5" /> {t("billing.qb.mapSummary", { tied, untied: clients.length - tied, suggestions: sure, customers: data.customers.length })}
+            </p>
+            {focus ? (
+              <div className="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-3 py-1.5 text-xs">
+                <span>{t("billing.qb.mapFocus")}</span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="ml-auto h-7 text-xs"
+                  onClick={() =>
+                    setParams(
+                      (p) => {
+                        p.delete("qbClient");
+                        return p;
+                      },
+                      { replace: true },
+                    )
+                  }
+                >
+                  {t("billing.qb.mapShowAll")}
+                </Button>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                {chip("untied", t("billing.qb.mapFilterUntied", { count: clients.length - tied }))}
+                {chip("tied", t("billing.qb.mapFilterTied", { count: tied }))}
+                {chip("all", t("billing.qb.mapFilterAll", { count: clients.length }))}
+                <div className="relative ml-auto w-full sm:w-72">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+                  <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("billing.qb.mapSearch")} className="h-8 pl-8" />
+                </div>
+              </div>
+            )}
+            <ul className="max-h-[32rem] divide-y divide-border/60 overflow-y-auto rounded-xl border scrollbar-thin">
+              {shown.map((c) => {
+                const k = c.quickbooksId ? byId.get(c.quickbooksId) : undefined;
+                const sug = !c.quickbooksId && c.suggestion ? byId.get(c.suggestion) : undefined;
+                return (
+                  <li key={c.id} className="grid items-center gap-2 px-3 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_auto]">
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm">{c.name}</span>
+                      {(c.city || c.email) && <span className="block truncate text-[11px] text-muted-foreground">{[c.city, c.email].filter(Boolean).join(" · ")}</span>}
+                    </span>
+                    <span className="min-w-0">
+                      {c.quickbooksId ? (
+                        <>
+                          <span className="flex items-center gap-1.5 text-sm text-emerald-300">
+                            <CheckCircle2 className="size-3.5 shrink-0" />
+                            <span className="truncate">{k?.name ?? `#${c.quickbooksId}`}</span>
+                          </span>
+                          {k && (k.company || k.email) && <span className="block truncate pl-5 text-[11px] text-muted-foreground">{[k.company, k.email].filter(Boolean).join(" · ")}</span>}
+                        </>
+                      ) : (
+                        <>
+                          <span className="block text-sm text-muted-foreground">{t("billing.qb.mapNotTied")}</span>
+                          {sug && (
+                            <span className="block truncate text-[11px] text-primary">
+                              {t("billing.qb.mapSuggestedBadge")} : {sug.name}
+                            </span>
+                          )}
+                        </>
+                      )}
+                    </span>
+                    <span className="flex flex-wrap justify-end gap-1">
+                      {sug && (
+                        <Button size="sm" variant="ghost" className="h-8 text-xs text-primary" disabled={map.isPending} onClick={() => map.mutate({ clientId: c.id, quickbooksId: sug.id })}>
+                          <Sparkles className="size-3.5" /> {t("billing.qb.mapLink")}
+                        </Button>
+                      )}
+                      <CustomerPicker customers={data.customers} owners={owners} suggestion={c.suggestion} current={c.quickbooksId} onPick={(x) => void link(c, x)}>
+                        <Button size="sm" variant="outline" className="h-8 text-xs">
+                          <Link2 className="size-3.5" /> {c.quickbooksId ? t("billing.qb.mapChange") : t("billing.qb.mapPick")}
+                        </Button>
+                      </CustomerPicker>
+                      {c.quickbooksId ? (
+                        <Button size="sm" variant="ghost" className="h-8 text-xs text-muted-foreground" disabled={map.isPending} onClick={() => map.mutate({ clientId: c.id, quickbooksId: null })}>
+                          <Unlink className="size-3.5" /> {t("billing.qb.mapUnlink")}
+                        </Button>
+                      ) : (
+                        !c.suggestion && (
+                          <Button size="sm" variant="ghost" className="h-8 text-xs" disabled={create.isPending} onClick={() => create.mutate(c.id)}>
+                            <Plus className="size-3.5" /> {t("billing.qb.createCustomer")}
+                          </Button>
+                        )
+                      )}
+                    </span>
+                  </li>
+                );
+              })}
+              {shown.length === 0 && <li className="px-3 py-6 text-center text-xs text-muted-foreground">{t("billing.qb.allMapped")}</li>}
+            </ul>
+            {reviewing && <MappingReview data={data} onClose={() => setReviewing(false)} />}
+          </>
+        )}
+      </Card>
+    </div>
   );
 }
 
