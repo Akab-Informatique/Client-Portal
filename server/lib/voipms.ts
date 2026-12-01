@@ -145,7 +145,7 @@ export async function smsReady(): Promise<boolean> {
   return s.enabled && Boolean(s.username && s.password && normalizePhone(s.did));
 }
 
-async function call<T extends { status: string }>(s: Pick<SmsSettings, "username" | "password">, method: string, params: Record<string, string>): Promise<T> {
+export async function call<T extends { status: string }>(s: Pick<SmsSettings, "username" | "password">, method: string, params: Record<string, string>): Promise<T> {
   if (!s.username || !s.password) throw new SmsError("not_configured");
   const q = new URLSearchParams({ api_username: s.username, api_password: s.password, method, ...params });
   let res: Response;

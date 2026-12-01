@@ -8,6 +8,19 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-11-30.13",
+    date: "2026-11-30",
+    sections: [
+      {
+        fr: "VoIP",
+        en: "VoIP",
+        items: [
+          { fr: "Nouvelle carte Admin › Intégrations › VoIP.ms (voix) : le compte VoIP.ms d'où viennent les lignes du FreePBX (courriel et mot de passe API, test avec le solde et le nombre de numéros), à part de la carte VoIP.ms (SMS). La carte UniFi affiche enfin sa description.", en: "New Admin › Integrations › VoIP.ms (voice) card: the VoIP.ms account the FreePBX lines come from (email and API password, test showing the balance and number count), separate from the VoIP.ms (SMS) card. The UniFi card finally shows its description." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-11-30.12",
     date: "2026-11-30",
     sections: [

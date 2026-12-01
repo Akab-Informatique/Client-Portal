@@ -1,7 +1,23 @@
 /** Texts of the VoIP page (src/pages/phone): the browser softphone, the call card and the FreePBX settings. Keys under `phone`, plus `nav.voip`. */
 export const fr = {
   nav: { voip: "VoIP" },
+  integrations: {
+    unifi: { description: "Console UniFi (Ubiquiti) : consoles, sites et appareils, en lecture seule." },
+    phone: { description: "Téléphone du portail : l'adresse du FreePBX (WSS), le domaine SIP et STUN / TURN pour les appels dans le navigateur." },
+    voipmsVoice: { description: "Compte VoIP.ms de la voix (les lignes du FreePBX) : solde et numéros, en lecture seule. Les textos ont leur propre carte." },
+  },
   phone: {
+    voice: {
+      title: "VoIP.ms (voix)",
+      subtitle: "Le compte VoIP.ms d'où viennent les lignes du FreePBX. Lecture seule : le portail ne change rien chez VoIP.ms. Les textos ont leur propre carte (VoIP.ms (SMS)).",
+      username: "Courriel du compte VoIP.ms",
+      password: "Mot de passe API",
+      passwordHelp: "Le mot de passe de l'API (pas celui du site), défini dans VoIP.ms › Main menu › SOAP and REST/JSON API.",
+      passwordSaved: "Un mot de passe est enregistré (non affiché). Écrivez-en un autre pour le remplacer.",
+      ipHelp: "VoIP.ms doit autoriser l'adresse IP du serveur du portail (SOAP and REST/JSON API › Enable IP Addresses) et l'API doit être activée.",
+      testOk: "VoIP.ms répond : solde {{balance}} $, {{count}} numéro(s).",
+      errors: { voipms_incomplete: "Il faut le courriel du compte et le mot de passe API.", not_configured: "Le courriel ou le mot de passe API manque.", network: "VoIP.ms ne répond pas.", api: "VoIP.ms a refusé la demande.", generic: "Quelque chose n'a pas fonctionné." },
+    },
     title: "VoIP",
     subtitle: "Téléphone du portail : appels dans le navigateur avec votre extension FreePBX",
     tabs: { phone: "Téléphone", freepbx: "FreePBX", voipms: "VoIP.ms" },
@@ -105,7 +121,23 @@ export const fr = {
 };
 export const en = {
   nav: { voip: "VoIP" },
+  integrations: {
+    unifi: { description: "UniFi (Ubiquiti) console: consoles, sites and devices, read only." },
+    phone: { description: "The portal's phone: the FreePBX address (WSS), SIP domain and STUN / TURN for calls in the browser." },
+    voipmsVoice: { description: "The voice VoIP.ms account (the FreePBX's lines): balance and numbers, read only. Texts have their own card." },
+  },
   phone: {
+    voice: {
+      title: "VoIP.ms (voice)",
+      subtitle: "The VoIP.ms account the FreePBX lines come from. Read only: the portal changes nothing at VoIP.ms. Texts have their own card (VoIP.ms (SMS)).",
+      username: "VoIP.ms account email",
+      password: "API password",
+      passwordHelp: "The API password (not the website one), set in VoIP.ms › Main menu › SOAP and REST/JSON API.",
+      passwordSaved: "A password is saved (not shown). Type another to replace it.",
+      ipHelp: "VoIP.ms must allow the portal server's IP address (SOAP and REST/JSON API › Enable IP Addresses) and the API must be enabled.",
+      testOk: "VoIP.ms answers: balance {{balance}} $, {{count}} number(s).",
+      errors: { voipms_incomplete: "The account email and the API password are required.", not_configured: "The email or the API password is missing.", network: "VoIP.ms does not answer.", api: "VoIP.ms refused the request.", generic: "Something went wrong." },
+    },
     title: "VoIP",
     subtitle: "The portal's phone: calls in the browser with your FreePBX extension",
     tabs: { phone: "Phone", freepbx: "FreePBX", voipms: "VoIP.ms" },

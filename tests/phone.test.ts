@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 process.env.NODE_ENV = "test";
 process.env.SEED_DEMO = "true";
@@ -163,5 +163,47 @@ describe("VoIP: the softphone's own credentials and the caller's card", () => {
     const unknown = await call("GET", "/api/phone/lookup?number=5559998888", { cookie: tech });
     expect(unknown.json).toEqual({ known: false, tickets: [], openCount: 0 });
     expect((await call("GET", "/api/phone/lookup?number=12", { cookie: tech })).json.known).toBe(false);
+  });
+});
+
+describe("VoIP.ms (voice) integration card", () => {
+  it("is separate from the texts, sealed, master-administrator only, read only, and tells what VoIP.ms refused", async () => {
+    const urls: string[] = [];
+    let mode: "ok" | "ip" = "ok";
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown) => {
+        const u = String(url);
+        urls.push(u);
+        if (mode === "ip") return new Response(JSON.stringify({ status: "ip_not_enabled" }), { status: 200 });
+        if (u.includes("method=getBalance")) return new Response(JSON.stringify({ status: "success", balance: { current_balance: "42.50" } }), { status: 200 });
+        if (u.includes("method=getDIDsInfo")) return new Response(JSON.stringify({ status: "success", dids: [{ did: "4508343344" }, { did: "5145550000" }] }), { status: 200 });
+        return new Response("{}", { status: 404 });
+      }),
+    );
+    try {
+      expect((await call("GET", "/api/admin/phone/voipms", { cookie: tech })).status).toBe(403);
+      expect((await call("PUT", "/api/admin/phone/voipms", { cookie: tech, body: { enabled: true, username: "a@b.ca", password: "x" } })).status).toBe(403);
+      expect((await call("PUT", "/api/admin/phone/voipms", { cookie: admin, body: { enabled: true, username: "", password: "x" } })).json.error).toBe("voipms_incomplete");
+      const saved = await call("PUT", "/api/admin/phone/voipms", { cookie: admin, body: { enabled: true, username: "compte@akab.ca", password: "API-SECRET-PASS" } });
+      expect(saved.json).toMatchObject({ enabled: true, ready: true, hasPassword: true, username: "compte@akab.ca" });
+      expect(saved.text).not.toContain("API-SECRET-PASS");
+      const [row] = await db().select().from(schema.integrations).where(eq(schema.integrations.provider, "voipms.voice"));
+      expect(row.secret).toBeTruthy();
+      expect(row.secret).not.toContain("API-SECRET-PASS");
+      expect(JSON.stringify(row.config)).not.toContain("API-SECRET-PASS");
+      // the text-message card is untouched
+      const [sms] = await db().select().from(schema.integrations).where(eq(schema.integrations.provider, "voipms"));
+      expect(sms?.secret ?? null).not.toBe(row.secret);
+      const ok = await call("POST", "/api/admin/phone/voipms/test", { cookie: admin, body: {} });
+      expect(ok.json).toMatchObject({ ok: true, balance: "42.50", dids: 2 });
+      // only reads: balance and numbers
+      expect(urls.every((u) => /method=(getBalance|getDIDsInfo)\b/.test(u))).toBe(true);
+      mode = "ip";
+      expect((await call("POST", "/api/admin/phone/voipms/test", { cookie: admin, body: {} })).json).toMatchObject({ ok: false, error: "api", detail: "ip_not_enabled" });
+      expect((await call("GET", "/api/admin/phone/voipms", { cookie: admin })).json.lastTest).toMatchObject({ ok: false, detail: "ip_not_enabled" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

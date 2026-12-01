@@ -11,6 +11,7 @@ import { rateLimit } from "../lib/http.ts";
 import { ticketScopeOf } from "../lib/selfManaged.ts";
 import { ticketSource } from "../lib/ticketSource.ts";
 import { lookup } from "./tickets.ts";
+import { saveVoiceSettings, testVoice, voiceReady, voiceSettings, type VoiceSettings } from "../lib/voipmsVoice.ts";
 import { extensionOf, lastTen, phoneReady, phoneSettings, savePhoneSettings, validDomain, validExtension, validIce, validWss, type PhoneSettings } from "../lib/phone.ts";
 
 const adminView = (s: PhoneSettings) => ({
@@ -25,6 +26,8 @@ const adminView = (s: PhoneSettings) => ({
   dialPrefix: s.dialPrefix,
   lastTest: s.lastTest ?? null,
 });
+
+const voiceView = (s: VoiceSettings) => ({ enabled: s.enabled, ready: voiceReady(s), username: s.username, hasPassword: Boolean(s.password), lastTest: s.lastTest ?? null });
 
 /** Admin › Intégrations › Téléphonie (admin.integrations): the WSS address, SIP domain, STUN / TURN; and each technician's extension (phone.manage, user sheet) */
 export const phoneAdminRoutes = new Hono<AppEnv>()
@@ -84,6 +87,28 @@ export const phoneAdminRoutes = new Hono<AppEnv>()
     await savePhoneSettings(a.user.id, { lastTest: { ok: result.ok, at: new Date().toISOString(), ...(result.error ? { error: result.error } : {}) } });
     await audit(a.user.id, "integration.phone.tested", null, { ok: result.ok });
     return c.json(result);
+  })
+  // ── VoIP.ms, the voice side: the account the PBX's trunks come from (apart from the text-message card)
+  .get("/voipms", requirePermission("admin.integrations"), async (c) => c.json(voiceView(await voiceSettings())))
+  .put("/voipms", requirePermission("admin.integrations"), async (c) => {
+    const a = auth(c);
+    const p = await body(c, z.object({ enabled: z.boolean(), username: z.string().trim().max(200), /** only sent when it changes */ password: z.string().min(1).max(200).optional() }));
+    const now = await voiceSettings();
+    const password = p.password ?? now.password;
+    if (p.enabled && (!p.username || !password)) throw new HTTPException(400, { message: "voipms_incomplete" });
+    await saveVoiceSettings(a.user.id, { enabled: p.enabled, username: p.username, password, ...(p.username !== now.username || p.password ? { lastTest: undefined } : {}) });
+    await audit(a.user.id, "integration.voipms_voice.updated", null, { enabled: p.enabled, username: p.username, passwordChanged: Boolean(p.password) });
+    return c.json(voiceView(await voiceSettings()));
+  })
+  .post("/voipms/test", requirePermission("admin.integrations"), async (c) => {
+    const a = auth(c);
+    if (!rateLimit(`voipms-voice-test:${a.user.id}`, 10, 60_000).ok) throw new HTTPException(429, { message: "rate_limited" });
+    const s = await voiceSettings();
+    if (!s.username || !s.password) throw new HTTPException(409, { message: "voipms_incomplete" });
+    const r = await testVoice(s);
+    await saveVoiceSettings(a.user.id, { lastTest: { ...r, at: new Date().toISOString() } });
+    await audit(a.user.id, "integration.voipms_voice.tested", null, { ok: r.ok });
+    return c.json(r);
   })
   /** Every active technician with the extension they have (the secret is never listed) */
   .get("/extensions", requirePermission("phone.manage"), async (c) => {
