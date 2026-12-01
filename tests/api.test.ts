@@ -9290,6 +9290,37 @@ describe("contracts: services when made, charges, activity, stop instead of dele
     expect(lines.find((l) => l.description === "Pièce")).toMatchObject({ qbItemId: "55", qbTaxCodeId: "7" });
   });
 
+  it("QuickBooks: an item is never made without the \"Service\" income account", async () => {
+    const admin = await signIn("admin@akab.local");
+    const { saveQuickBooksSettings } = await import("../server/lib/billing.ts");
+    const { forgetQuickBooksToken } = await import("../server/lib/quickbooks.ts");
+    forgetQuickBooksToken();
+    await saveQuickBooksSettings(null, { clientId: "ABqb", clientSecret: "qb-secret", environment: "sandbox" });
+    await saveQuickBooksSettings(null, { realmId: "9133", refreshToken: "qb-refresh", enabled: true, sync: { invoices: false, payments: false, customers: false, timesheets: false, expenses: false } });
+    await db().delete(schema.quickbooksItems);
+    const calls: string[] = [];
+    const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown) => {
+        const url = decodeURIComponent(String(input));
+        if (url.startsWith("https://oauth.platform.intuit.com/")) return json({ access_token: "qb-access", refresh_token: "qb-refresh" });
+        calls.push(url);
+        if (url.includes("select * from Account")) return json({ QueryResponse: { Account: [{ Id: "A1", Name: "Ventes", AccountType: "Income", Active: true }, { Id: "A2", Name: "Service", AccountType: "Income", Active: false }] } });
+        if (url.includes("select * from Item")) return json({ QueryResponse: {} });
+        return new Response(JSON.stringify({ Fault: { Error: [{ Message: `unexpected ${url}` }] } }), { status: 400 });
+      }),
+    );
+    try {
+      const r = await admin.post("/api/billables/quickbooks-items", { name: "Article sans compte Service" });
+      expect(r.status).toBeGreaterThanOrEqual(400);
+      expect(JSON.stringify(r.json)).toContain("quickbooks_no_service_account");
+      expect(calls.some((u) => u.includes("/item?"))).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("QuickBooks: a new item is made in both, each line is sent with its codes, a total that differs is shown", async () => {
     const admin = await signIn("admin@akab.local");
     const { saveQuickBooksSettings, billingSettings } = await import("../server/lib/billing.ts");
@@ -9313,6 +9344,7 @@ describe("contracts: services when made, charges, activity, stop instead of dele
         if (url.startsWith("https://oauth.platform.intuit.com/")) return json({ access_token: "qb-access", refresh_token: "qb-refresh" });
         const body = init.body ? JSON.parse(String(init.body)) : undefined;
         calls.push({ method: init.method ?? "GET", url, body });
+        if (url.includes("select * from Account")) return json({ QueryResponse: { Account: [{ Id: "SVC0", Name: "Services divers", AccountType: "Income", Active: true }, { Id: "SVC9", Name: "Service", AccountType: "Expense", Active: true }, { Id: "SVC1", Name: " service ", AccountType: "Income", Active: true }] } });
         if (url.includes("select * from Item where Name")) return json({ QueryResponse: {} });
         if (url.includes("select * from Item")) return json({ QueryResponse: { Item: [{ Id: "11", Name: "Services", Type: "Service", Active: true }] } });
         if (url.includes("select * from TaxCode")) return json({ QueryResponse: { TaxCode: [{ Id: "5", Name: "GST/QST" }] } });
@@ -9337,7 +9369,7 @@ describe("contracts: services when made, charges, activity, stop instead of dele
       const made = await admin.post("/api/billables/quickbooks-items", { name: "Hébergement courriel", sku: "HEB-1", priceCents: 1500 });
       expect(made.status).toBe(201);
       expect(made.json).toMatchObject({ id: "300", created: true });
-      expect(calls.find((c) => c.url.includes("/item?"))!.body).toMatchObject({ Name: "Hébergement courriel", Type: "Service", IncomeAccountRef: { value: "Q4100" }, Sku: "HEB-1", UnitPrice: 15 });
+      expect(calls.find((c) => c.url.includes("/item?"))!.body).toMatchObject({ Name: "Hébergement courriel", Type: "Service", IncomeAccountRef: { value: "SVC1" }, Sku: "HEB-1", UnitPrice: 15 });
       expect((await db().select().from(schema.services).where(eq(schema.services.name, "Hébergement courriel")))[0]).toMatchObject({ quickbooksItemId: "300", kind: "one_time", priceCents: 1500 });
       const again = await admin.post("/api/billables/quickbooks-items", { name: "hébergement courriel" });
       expect(again.json).toMatchObject({ id: "300", created: false });
@@ -9459,6 +9491,7 @@ describe("contracts: services when made, charges, activity, stop instead of dele
         if (url.startsWith("https://oauth.platform.intuit.com/")) return json({ access_token: "qb-access", refresh_token: "qb-refresh" });
         const body = init.body ? JSON.parse(String(init.body)) : undefined;
         calls.push({ method: init.method ?? "GET", url, body });
+        if (url.includes("select * from Account")) return json({ QueryResponse: { Account: [{ Id: "SVC1", Name: "Service", AccountType: "Income", Active: true }] } });
         if (url.includes("select * from Item where Name")) return json({ QueryResponse: {} });
         if (url.includes("select * from Item")) return json({ QueryResponse: { Item: [{ Id: "11", Name: "Services", Type: "Service", Active: itemActive }] } });
         if (url.includes("/item/11")) return json({ Item: { Id: "11", SyncToken: "3" } });
@@ -9950,6 +9983,7 @@ describe("contracts: services when made, charges, activity, stop instead of dele
         if (url.startsWith("https://oauth.platform.intuit.com/")) return json({ access_token: "qb-access", refresh_token: "qb-refresh" });
         const body = init.body ? JSON.parse(String(init.body)) : undefined;
         calls.push({ method: init.method ?? "GET", url, body });
+        if (url.includes("select * from Account")) return json({ QueryResponse: { Account: [{ Id: "SVC0", Name: "Services divers", AccountType: "Income", Active: true }, { Id: "SVC9", Name: "Service", AccountType: "Expense", Active: true }, { Id: "SVC1", Name: " service ", AccountType: "Income", Active: true }] } });
         if (url.includes("select * from Item where Name")) return json({ QueryResponse: {} });
         if (url.includes("select * from Item")) return json({ QueryResponse: { Item: [{ Id: "21", Name: "Surveillance serveur", Type: "Service", Active: true }] } });
         if (url.includes("select * from TaxCode")) return json({ QueryResponse: { TaxCode: [{ Id: "5", Name: "GST/QST" }] } });

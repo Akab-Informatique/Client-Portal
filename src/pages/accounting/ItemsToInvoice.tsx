@@ -698,7 +698,7 @@ function NewItemDialog({ onClose, onCreated }: { onClose: () => void; onCreated:
       toast.success(t(r.created ? "approvals.invoice.qbNewDone" : "approvals.invoice.qbNewExists", { name: r.name }));
       onCreated(r.id);
     },
-    onError: (e) => toast.error(e instanceof ApiError && e.code === "quickbooks_no_account" ? t("approvals.invoice.qbNewNoAccount") : t("common.error")),
+    onError: (e) => toast.error(e instanceof ApiError && (e.code === "quickbooks_no_service_account" || e.code === "quickbooks_no_account") ? t("approvals.invoice.qbNewNoAccount") : t("common.error")),
   });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>

@@ -8,6 +8,19 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-01.1",
+    date: "2026-12-01",
+    sections: [
+      {
+        fr: "QuickBooks",
+        en: "QuickBooks",
+        items: [
+          { fr: "Tout article créé par le portail dans QuickBooks utilise maintenant le compte de revenus « Service ». Sans ce compte actif dans QuickBooks, la création est refusée avec un message clair. Les articles existants ne changent pas.", en: "Every item the portal creates in QuickBooks now uses the \"Service\" income account. Without that active account in QuickBooks, creation is refused with a clear message. Existing items are unchanged." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-11-30.13",
     date: "2026-11-30",
     sections: [

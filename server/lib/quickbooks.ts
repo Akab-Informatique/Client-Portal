@@ -13,7 +13,7 @@ import { billingSettings, saveBillingSettings, ledger, qbApi, qbToken, quickbook
  */
 export class QuickBooksError extends Error {
   constructor(
-    public code: "not_connected" | "not_mapped" | "no_item" | "customer_exists" | "customer_ambiguous" | "name_taken" | "voided" | "no_tax_code" | "tax_code_invalid" | "api" | "no_employee" | "no_account",
+    public code: "not_connected" | "not_mapped" | "no_item" | "customer_exists" | "customer_ambiguous" | "name_taken" | "voided" | "no_tax_code" | "tax_code_invalid" | "api" | "no_employee" | "no_account" | "no_service_account",
     public detail?: string,
     /** The Fault QuickBooks answered: every error with its code, message, detail and element */
     public fault?: QbFaultError[],
@@ -490,6 +490,13 @@ export async function autoTaxCodes(): Promise<{ taxable: string | null; exempt: 
   return { taxable, exempt };
 }
 
+/** The active QuickBooks account with that name (accents, case and spaces ignored); the preferred types win when several share it. Read fresh. */
+async function namedAccount(name: string, types: string[]): Promise<string | null> {
+  const flat = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, "");
+  const rows = (await query<{ Id: string; Name: string; AccountType?: string; Active?: boolean }>("Account", "Active = true")).filter((a) => a.Active !== false && flat(a.Name) === flat(name));
+  return (rows.find((a) => a.AccountType && types.includes(a.AccountType)) ?? rows[0])?.Id ?? null;
+}
+
 /**
  * A new item for invoice lines: made as a service in the portal (Inventory › Services, one time) and in QuickBooks
  * (a Service item on the income account of the default charges account), and kept in our copy of the items.
@@ -504,13 +511,9 @@ export async function createQbItem(p: { name: string; sku?: string | null; price
   let qbId = have?.quickbooksId ?? null;
   let created = false;
   if (!qbId) {
-    await linkDefaultAccounts();
-    const bs = await billingSettings();
-    const accounts = await d.select().from(schema.ledgerAccounts);
-    // the income account: the default charges account, else labour, else any revenue account tied to QuickBooks
-    const income =
-      [bs.accounts.charges, bs.accounts.labour].map((id) => accounts.find((a) => a.id === id)?.quickbooksId).find(Boolean) ?? accounts.find((a) => a.type === "revenue" && a.active && a.quickbooksId)?.quickbooksId;
-    if (!income) throw new QuickBooksError("no_account", "income");
+    // the income account is always the QuickBooks account named "Service" (owner's rule), never a fallback
+    const income = await namedAccount("Service", ["Income", "Other Income"]);
+    if (!income) throw new QuickBooksError("no_service_account");
     // QuickBooks Canada: the item's default sales tax code is the taxable one (an item with none can make the tax calculation fail)
     const qs = await quickbooksSettings();
     const salesCode = qs.invoice.taxCodeId || (await autoTaxCodes().catch(() => ({ taxable: null }))).taxable;
