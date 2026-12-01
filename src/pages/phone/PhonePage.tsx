@@ -3,14 +3,12 @@ import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { Delete as DeleteKey, Phone, PhoneCall } from "lucide-react";
-import { VoipmsPage } from "@/admin/IntegrationsSection";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { usePhone } from "@/lib/phone/context";
 import { useCan } from "@/lib/session";
 import { cn } from "@/lib/utils";
-import { FreePbxSettings } from "./FreePbxSettings";
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"];
 type Tab = "phone" | "freepbx" | "voipms";
@@ -63,7 +61,7 @@ function Dialer() {
   );
 }
 
-/** Centre de commande › VoIP: the softphone, and (for those who manage them) the FreePBX and VoIP.ms settings */
+/** Centre de commande › VoIP: the softphone; the FreePBX and VoIP.ms tabs are empty for now (the connection settings are in Admin › Intégrations, each person's extension in their user sheet) */
 export function PhonePage() {
   const { t } = useTranslation();
   const can = useCan();
@@ -113,8 +111,10 @@ export function PhonePage() {
           )}
         </section>
       )}
-      {tab === "freepbx" && <FreePbxSettings />}
-      {tab === "voipms" && <VoipmsPage />}
+      {/* empty for now: these tabs will hold the PBX and VoIP.ms functions (the connection settings are in Admin › Intégrations) */}
+      {(tab === "freepbx" || tab === "voipms") && (
+        <section className="rounded-2xl border border-dashed bg-card/40 p-16 text-center text-sm text-muted-foreground">{t("phone.soon")}</section>
+      )}
     </div>
   );
 }

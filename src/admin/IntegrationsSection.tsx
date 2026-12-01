@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Users, Cloud, ArrowLeft, CalendarDays, CheckCircle2, ChevronRight, CreditCard, KeyRound, Loader2, MonitorPlay, Network, RefreshCw, Sparkles, XCircle, type LucideIcon, MessageSquareText } from "lucide-react";
+import { Phone, Users, Cloud, ArrowLeft, CalendarDays, CheckCircle2, ChevronRight, CreditCard, KeyRound, Loader2, MonitorPlay, Network, RefreshCw, Sparkles, XCircle, type LucideIcon, MessageSquareText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +23,7 @@ import { QuickBooksPage, QuickBooksStatus, useQuickBooksState } from "./QuickBoo
 import { ITCloudPage, ITCloudStatus, useITCloudState } from "./ITCloudIntegration";
 import { DattoPanel } from "./DattoRmm";
 import { UnifiPage, UnifiStatus, useUnifiState } from "./UnifiIntegration";
+import { PhonePage as FreePbxPage, PhoneStatus, usePhoneState } from "./PhoneIntegration";
 import { AI_USAGE_KEY, AiUsagePanel } from "./AiUsage";
 import { shortModel } from "@/components/AiModelPicker";
 
@@ -43,6 +44,8 @@ const INTEGRATIONS: Integration[] = [
   { key: "itcloud", useState: useITCloudState, name: "ITCloud", icon: Cloud, Status: ITCloudStatus, Page: ITCloudPage },
   { key: "passbolt", useState: usePassboltState, name: "Passbolt", icon: KeyRound, Status: PassboltStatus, Page: PassboltAdminPage },
   { key: "teams", useState: useTeamsState, name: "Microsoft Teams", icon: Users, Status: TeamsStatus, Page: TeamsPage },
+  // the softphone of the VoIP page: the PBX's WSS address, SIP domain and STUN / TURN (each person's extension is in their user sheet)
+  { key: "phone", useState: usePhoneState, name: "Téléphonie (FreePBX)", icon: Phone, Status: PhoneStatus, Page: FreePbxPage },
   { key: "unifi", useState: useUnifiState, name: "UniFi (Ubiquiti)", icon: Network, Status: UnifiStatus, Page: UnifiPage },
   { key: "rmm", useState: useRmmState, name: "RMM", icon: MonitorPlay, Status: RmmStatus, Page: RmmPage },
 ];
@@ -805,7 +808,7 @@ function VoipmsStatus() {
   );
 }
 
-export function VoipmsPage() {
+function VoipmsPage() {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const confirm = useConfirm();

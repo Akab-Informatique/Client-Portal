@@ -8,6 +8,19 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-11-30.12",
+    date: "2026-11-30",
+    sections: [
+      {
+        fr: "VoIP",
+        en: "VoIP",
+        items: [
+          { fr: "Les réglages de connexion au FreePBX (adresse WSS, domaine SIP, STUN / TURN, préfixe, test) ont leur propre carte dans Admin › Intégrations › Téléphonie (FreePBX). L'extension et le mot de passe SIP de chaque technicien se règlent dans sa fiche d'usager (onglet Téléphone). Les onglets FreePBX et VoIP.ms de la page VoIP sont vides pour l'instant : ils accueilleront des fonctions de gestion.", en: "The FreePBX connection settings (WSS address, SIP domain, STUN / TURN, prefix, test) now have their own card in Admin › Integrations › Telephony (FreePBX). Each technician's extension and SIP password are set in their user sheet (Phone tab). The FreePBX and VoIP.ms tabs of the VoIP page are empty for now: they will hold management functions." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-11-30.11",
     date: "2026-11-30",
     sections: [

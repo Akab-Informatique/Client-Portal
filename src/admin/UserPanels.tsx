@@ -25,6 +25,7 @@ import { useConfirm } from "@/components/ConfirmDialog";
 import { O365Panel } from "./CalendarLinks";
 import { HrFile } from "@/components/HrFile";
 import { ClientGrants } from "./ClientGrants";
+import { PhoneExtension } from "./PhoneExtension";
 
 function invalidateUsers(qc: ReturnType<typeof useQueryClient>) {
   void qc.invalidateQueries({ queryKey: ["admin"] });
@@ -299,6 +300,7 @@ export function UserSheet({ user, onClose }: { user: AdminUser | null; onClose: 
                 <TabsTrigger value="access">{t("admin.users.access")}</TabsTrigger>
                 <TabsTrigger value="security">{t("admin.users.security")}</TabsTrigger>
                 {user.kind === "staff" && can("hr.manage") && <TabsTrigger value="hr">{t("hr.tab")}</TabsTrigger>}
+                {user.kind === "staff" && can("phone.manage") && <TabsTrigger value="phone">{t("phone.userTab")}</TabsTrigger>}
               </TabsList>
               <TabsContent value="profile" className="pt-4">
                 <ProfileTab key={user.id} user={user} />
@@ -314,6 +316,11 @@ export function UserSheet({ user, onClose }: { user: AdminUser | null; onClose: 
               {user.kind === "staff" && can("hr.manage") && (
                 <TabsContent value="hr" className="pt-4">
                   <HrFile key={user.id} userId={user.id} />
+                </TabsContent>
+              )}
+              {user.kind === "staff" && can("phone.manage") && (
+                <TabsContent value="phone" className="pt-4">
+                  <PhoneExtension key={user.id} userId={user.id} name={user.name} />
                 </TabsContent>
               )}
               <TabsContent value="security" className="pt-4">

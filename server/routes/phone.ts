@@ -26,11 +26,11 @@ const adminView = (s: PhoneSettings) => ({
   lastTest: s.lastTest ?? null,
 });
 
-/** VoIP page › FreePBX tab (phone.manage): the WSS address, the SIP domain, STUN / TURN and each technician's extension */
+/** Admin › Intégrations › Téléphonie (admin.integrations): the WSS address, SIP domain, STUN / TURN; and each technician's extension (phone.manage, user sheet) */
 export const phoneAdminRoutes = new Hono<AppEnv>()
-  .use("*", requirePermission("phone.manage"))
-  .get("/", async (c) => c.json(adminView(await phoneSettings())))
-  .put("/", async (c) => {
+  // the connection settings: Admin › Intégrations (master administrators); each person's extension: phone.manage
+  .get("/", requirePermission("admin.integrations"), async (c) => c.json(adminView(await phoneSettings())))
+  .put("/", requirePermission("admin.integrations"), async (c) => {
     const a = auth(c);
     const p = await body(
       c,
@@ -57,7 +57,7 @@ export const phoneAdminRoutes = new Hono<AppEnv>()
     return c.json(adminView(await phoneSettings()));
   })
   /** Opens the secure WebSocket to the PBX (SIP subprotocol): says whether the address, the certificate and the port answer */
-  .post("/test", async (c) => {
+  .post("/test", requirePermission("admin.integrations"), async (c) => {
     const a = auth(c);
     if (!rateLimit(`phone-test:${a.user.id}`, 10, 60_000).ok) throw new HTTPException(429, { message: "rate_limited" });
     const s = await phoneSettings();
@@ -86,13 +86,17 @@ export const phoneAdminRoutes = new Hono<AppEnv>()
     return c.json(result);
   })
   /** Every active technician with the extension they have (the secret is never listed) */
-  .get("/extensions", async (c) => {
+  .get("/extensions", requirePermission("phone.manage"), async (c) => {
     const users = await db().select({ id: schema.users.id, name: schema.users.name, email: schema.users.email }).from(schema.users).where(and(eq(schema.users.kind, "staff"), eq(schema.users.active, true)));
     const rows = await db().select({ userId: schema.phoneExtensions.userId, extension: schema.phoneExtensions.extension }).from(schema.phoneExtensions);
     const by = new Map(rows.map((r) => [r.userId, r.extension]));
     return c.json(users.map((u) => ({ ...u, extension: by.get(u.id) ?? null })).sort((x, y) => x.name.localeCompare(y.name)));
   })
-  .put("/extensions/:userId", async (c) => {
+  .get("/extensions/:userId", requirePermission("phone.manage"), async (c) => {
+    const [row] = await db().select({ extension: schema.phoneExtensions.extension }).from(schema.phoneExtensions).where(eq(schema.phoneExtensions.userId, c.req.param("userId")));
+    return c.json({ extension: row?.extension ?? null });
+  })
+  .put("/extensions/:userId", requirePermission("phone.manage"), async (c) => {
     const a = auth(c);
     const userId = c.req.param("userId");
     const p = await body(c, z.object({ extension: z.string().trim(), /** only sent when it changes */ secret: z.string().min(1).max(200).optional() }));
@@ -110,7 +114,7 @@ export const phoneAdminRoutes = new Hono<AppEnv>()
     await audit(a.user.id, "phone.extension_set", userId, { extension: p.extension, secretChanged: Boolean(p.secret) });
     return c.json({ ok: true });
   })
-  .delete("/extensions/:userId", async (c) => {
+  .delete("/extensions/:userId", requirePermission("phone.manage"), async (c) => {
     const a = auth(c);
     const userId = c.req.param("userId");
     await db().delete(schema.phoneExtensions).where(eq(schema.phoneExtensions.userId, userId));

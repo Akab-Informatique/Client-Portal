@@ -2,8 +2,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Loader2, Trash2 } from "lucide-react";
-import { useConfirm } from "@/components/ConfirmDialog";
+import { Loader2, Phone } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,11 +15,30 @@ import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type View = { enabled: boolean; ready: boolean; wssUrl: string; domain: string; stun: string[]; turnUrl: string; turnUser: string; hasTurnCredential: boolean; dialPrefix: string; lastTest: { ok: boolean; at: string; error?: string } | null };
-type Person = { id: string; name: string; email: string; extension: string | null };
 const KEY = ["phone", "admin"];
 
-/** VoIP page › FreePBX: the connection (WSS address, SIP domain, STUN / TURN) and each technician's extension */
-export function FreePbxSettings() {
+/** The state of the integration (the same rules as its badge) */
+export function usePhoneState(): string | null {
+  const { data } = useQuery({ queryKey: KEY, queryFn: () => api.get<View>("/admin/phone") });
+  if (!data) return null;
+  if (data.ready) return data.lastTest && !data.lastTest.ok ? "error" : "connected";
+  return data.wssUrl && data.domain ? "disabled" : "notConfigured";
+}
+
+export function PhoneStatus() {
+  const { t } = useTranslation();
+  const state = usePhoneState();
+  if (!state) return null;
+  return (
+    <Badge variant="outline" className={cn("gap-1.5", state === "connected" ? "border-emerald-500/40 text-emerald-400" : state === "error" ? "border-red-500/40 text-red-400" : "text-muted-foreground")}>
+      <span className="size-1.5 rounded-full bg-current" />
+      {t(`integrations.status.${state}`)}
+    </Badge>
+  );
+}
+
+/** Admin › Intégrations › Téléphonie (FreePBX): the connection of the VoIP page's softphone (WSS address, SIP domain, STUN / TURN). Each person's extension is in their user sheet. */
+export function PhonePage() {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const { data: s, isLoading } = useQuery({ queryKey: KEY, queryFn: () => api.get<View>("/admin/phone") });
@@ -64,6 +83,9 @@ export function FreePbxSettings() {
     <div className="space-y-6">
       <section className="overflow-hidden rounded-2xl border bg-card/80">
         <div className="flex flex-wrap items-center gap-4 border-b px-6 py-5">
+          <span className="flex size-11 items-center justify-center rounded-xl bg-grad-gold text-[#1a1204]">
+            <Phone className="size-5" />
+          </span>
           <div className="min-w-0 flex-1">
             <h3 className="font-display text-lg font-semibold">{t("phone.admin.title")}</h3>
             <p className="text-xs text-muted-foreground">{t("phone.admin.subtitle")}</p>
@@ -143,70 +165,6 @@ export function FreePbxSettings() {
           </div>
         </form>
       </section>
-      <Extensions />
-    </div>
-  );
-}
-
-function Extensions() {
-  const { t } = useTranslation();
-  const qc = useQueryClient();
-  const confirm = useConfirm();
-  const { data = [], isLoading } = useQuery({ queryKey: [...KEY, "extensions"], queryFn: () => api.get<Person[]>("/admin/phone/extensions") });
-  const refresh = () => {
-    void qc.invalidateQueries({ queryKey: [...KEY, "extensions"] });
-    void qc.invalidateQueries({ queryKey: ["phone", "config"] });
-  };
-  const err = (e: unknown) => toast.error(e instanceof ApiError ? t(`phone.admin.errors.${e.code}`, { defaultValue: t("phone.admin.errors.generic") }) : t("common.error"));
-  const save = useMutation({
-    mutationFn: (p: { id: string; extension: string; secret?: string }) => api.put(`/admin/phone/extensions/${p.id}`, { extension: p.extension, ...(p.secret ? { secret: p.secret } : {}) }),
-    onSuccess: () => {
-      toast.success(t("phone.admin.saved"));
-      refresh();
-    },
-    onError: err,
-  });
-  const remove = useMutation({ mutationFn: (id: string) => api.del(`/admin/phone/extensions/${id}`), onSuccess: refresh, onError: err });
-  return (
-    <section className="overflow-hidden rounded-2xl border bg-card/80">
-      <div className="border-b px-6 py-5">
-        <h3 className="font-display text-lg font-semibold">{t("phone.admin.extensions")}</h3>
-        <p className="text-xs text-muted-foreground">{t("phone.admin.extensionsHelp")}</p>
-      </div>
-      <div className="divide-y">
-        {isLoading ? <Skeleton className="m-6 h-24" /> : data.map((p) => (
-          <Row key={p.id} p={p} saving={save.isPending} onSave={(extension, secret) => save.mutate({ id: p.id, extension, secret })} onRemove={async () => { if (await confirm({ title: t("phone.admin.remove"), description: t("phone.admin.removeConfirm", { name: p.name }), destructive: true })) remove.mutate(p.id); }} />
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function Row({ p, saving, onSave, onRemove }: { p: Person; saving: boolean; onSave: (extension: string, secret?: string) => void; onRemove: () => void }) {
-  const { t } = useTranslation();
-  const [ext, setExt] = useState(p.extension ?? "");
-  const [secret, setSecret] = useState("");
-  useEffect(() => {
-    setExt(p.extension ?? "");
-    setSecret("");
-  }, [p.extension]);
-  const changed = ext.trim() !== (p.extension ?? "") || secret !== "";
-  return (
-    <div className="flex flex-wrap items-center gap-3 px-6 py-3">
-      <div className="min-w-0 flex-1 basis-48">
-        <p className="truncate text-sm font-medium">{p.name}</p>
-        <p className="truncate text-xs text-muted-foreground">{p.email}</p>
-      </div>
-      <Input value={ext} onChange={(e) => setExt(e.target.value)} placeholder={t("phone.admin.extension")} aria-label={t("phone.admin.extension")} className="w-28 font-mono text-xs" />
-      <Input type="password" autoComplete="new-password" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder={p.extension ? t("phone.admin.secretSaved") : t("phone.admin.secret")} aria-label={t("phone.admin.secret")} className="w-44 font-mono text-xs" />
-      <Button type="button" size="sm" disabled={!changed || !ext.trim() || (!p.extension && !secret) || saving} onClick={() => onSave(ext.trim(), secret || undefined)}>
-        {t("phone.admin.save")}
-      </Button>
-      {p.extension && (
-        <Button type="button" size="icon" variant="ghost" className="text-muted-foreground hover:text-red-400" aria-label={t("phone.admin.remove")} title={t("phone.admin.remove")} onClick={onRemove}>
-          <Trash2 className="size-4" />
-        </Button>
-      )}
     </div>
   );
 }

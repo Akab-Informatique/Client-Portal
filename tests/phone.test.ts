@@ -112,6 +112,10 @@ describe("VoIP: settings and extensions", () => {
     const list = await call("GET", "/api/admin/phone/extensions", { cookie: admin });
     expect(list.json.find((p: any) => p.id === techId).extension).toBe("1042-W");
     expect(list.text).not.toContain("s3cret-SIP-pass");
+    // one person's extension (the user sheet's Téléphone tab)
+    expect((await call("GET", `/api/admin/phone/extensions/${techId}`, { cookie: admin })).json).toEqual({ extension: "1042-W" });
+    expect((await call("GET", `/api/admin/phone/extensions/${techId}`, { cookie: tech })).status).toBe(403);
+    expect((await call("GET", `/api/admin/phone/extensions/${adm.id}`, { cookie: admin })).json).toEqual({ extension: null });
     const [row] = await db().select().from(schema.phoneExtensions).where(eq(schema.phoneExtensions.userId, techId));
     expect(row.secret).not.toContain("s3cret-SIP-pass");
     // changing the number alone keeps the secret
