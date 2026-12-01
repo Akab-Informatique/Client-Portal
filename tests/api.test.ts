@@ -8084,6 +8084,65 @@ describe("QuickBooks: clients, chart of accounts and vendors kept in step both w
       forgetQuickBooksToken();
     }
   });
+
+  it("a credit note to a client (no invoice) is a CreditMemo of its QuickBooks customer, and a credit of its account used once", async () => {
+    resetRateLimit("login:ip:unknown");
+    vi.stubGlobal("fetch", mock);
+    const admin = await signIn("admin@akab.local");
+    const tech = await signIn("tech@akab.local");
+    const billing = await import("../server/lib/billing.ts");
+    const { forgetQuickBooksToken } = await import("../server/lib/quickbooks.ts");
+    const credits = await import("../server/lib/qbCredits.ts");
+    await billing.saveQuickBooksSettings(null, { clientId: "x", clientSecret: "y", environment: "sandbox" });
+    await billing.saveQuickBooksSettings(null, { enabled: true, realmId: "123", refreshToken: "r" });
+    await billing.saveQuickBooksSettings(null, { invoice: { itemId: "it1", taxCodeId: "5", exemptTaxCodeId: "6" } } as any);
+    forgetQuickBooksToken();
+    const [cl] = await db().insert(schema.clients).values({ name: "Client Credit Standalone" }).returning();
+    try {
+      const lines = [{ description: "Geste commercial", quantity: 2, unitPrice: 50, taxable: true }];
+      expect((await tech.post(`/api/crm/clients/${cl.id}/credit-notes`, { lines })).status).toBe(403);
+      const cn = await admin.post(`/api/crm/clients/${cl.id}/credit-notes`, { reason: "Geste", lines });
+      expect(cn.status).toBe(201);
+      // 2 x 50 $ + GST 5,00 + QST 9,98 (line by line); the number comes from the invoices' sequence
+      expect(cn.json).toMatchObject({ standalone: true, invoiceId: null, totalCents: 11498, remainingCents: 11498, appliedCents: 0 });
+      // the customer was made in QuickBooks and tied to the client; the CreditMemo is its own
+      const [tied] = await db().select().from(schema.clients).where(eq(schema.clients.id, cl.id));
+      expect(tied.quickbooksId).toBeTruthy();
+      const memo = store.CreditMemo.get(cn.json.quickbooks.id)!;
+      expect(memo).toMatchObject({ DocNumber: cn.json.number, CustomerRef: { value: tied.quickbooksId }, Line: [expect.objectContaining({ Amount: 100, SalesItemLineDetail: expect.objectContaining({ Qty: 2, UnitPrice: 50, ItemRef: { value: "it1" }, TaxCodeRef: { value: "5" } }) })] });
+      expect([...store.Payment.values()].some((p) => p.TotalAmt === 0)).toBe(false);
+      // a credit of the client's account, under the CreditMemo's id (no second row)
+      expect((await credits.creditOf(cl.id)).cents).toBe(11498);
+      expect((await db().select().from(schema.qbCredits).where(eq(schema.qbCredits.clientId, cl.id))).map((r) => r.qbId)).toEqual([cn.json.quickbooks.id]);
+      memo.TotalAmt = 114.98;
+      memo.Balance = 114.98;
+      await credits.pullCredits();
+      expect((await credits.creditOf(cl.id)).cents).toBe(11498);
+      // the next invoice takes it, once
+      const [inv] = await db().insert(schema.clientInvoices).values({ clientId: cl.id, number: "CS-1", issuedOn: "2026-03-01", dueOn: "2026-03-01", subtotalCents: 5000, taxCents: 0, totalCents: 5000, source: "portal", quickbooksId: "qbinvcs" } as any).returning();
+      expect(await credits.applyCreditsToInvoice(inv.id, cl.id, 5000, "2026-03-01")).toBe(5000);
+      await credits.pullCredits();
+      expect((await credits.creditOf(cl.id)).cents).toBe(6498);
+      expect(await credits.pushInvoiceCredits(inv.id)).toBe(1);
+      memo.Balance = 64.98; // QuickBooks now has it applied
+      await credits.pullCredits();
+      expect((await credits.creditOf(cl.id)).cents).toBe(6498);
+      const list = (await admin.get(`/api/crm/credit-notes?clientId=${cl.id}`)).json;
+      expect(list).toHaveLength(1);
+      expect(list[0]).toMatchObject({ standalone: true, remainingCents: 6498, appliedCents: 5000 });
+      await db().delete(schema.clientInvoices).where(eq(schema.clientInvoices.id, inv.id));
+    } finally {
+      await db().delete(schema.creditNotes).where(eq(schema.creditNotes.clientId, cl.id));
+      await db().delete(schema.qbCredits).where(eq(schema.qbCredits.clientId, cl.id));
+      await db().delete(schema.clients).where(eq(schema.clients.id, cl.id));
+      store.CreditMemo.clear();
+      store.Payment.clear();
+      store.Customer.clear();
+      vi.unstubAllGlobals();
+      await billing.saveQuickBooksSettings(null, { enabled: false, refreshToken: null, realmId: null, invoicesMode: "number" });
+      forgetQuickBooksToken();
+    }
+  });
 });
 
 describe("pipeline: pinned priorities in my day", () => {

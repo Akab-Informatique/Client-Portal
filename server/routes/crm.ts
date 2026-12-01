@@ -1480,6 +1480,39 @@ export const crmRoutes = new Hono<AppEnv>()
       throw e;
     }
   })
+  /** What the window of a credit note to a client needs: its tax rates, exemption and QuickBooks tie */
+  .get("/clients/:id/credit-defaults", requirePermission("accounting.view"), async (c) => {
+    const client = await clientOr404(c.req.param("id"));
+    const s = await billingSettings();
+    const { creditOf } = await import("../lib/qbCredits.ts");
+    return c.json({ client: { id: client.id, name: client.name }, exempt: client.invoice?.taxes === false, rates: { gstRate: s.taxes.gstRate, qstRate: s.taxes.qstRate }, quickbooksId: client.quickbooksId ?? null, onAccountCents: (await creditOf(client.id)).cents });
+  })
+  /** A credit note to a client, not tied to an invoice (or tied to one of its invoices): a credit of the client's account, a CreditMemo of its QuickBooks customer */
+  .post("/clients/:id/credit-notes", requirePermission("accounting.manage"), async (c) => {
+    const a = auth(c);
+    const clientId = zUuid.parse(c.req.param("id"));
+    const p = await body(
+      c,
+      z.object({
+        invoiceId: zUuid.nullable().optional(),
+        issuedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        reason: z.string().trim().max(1000).nullable().optional(),
+        lines: z
+          .array(z.object({ description: z.string().trim().min(1).max(2000), quantity: z.number().positive().max(100_000), unitPrice: z.number().positive().max(10_000_000), taxable: z.boolean().optional(), qbItemId: z.string().trim().max(40).nullable().optional() }))
+          .min(1)
+          .max(100),
+      }),
+    );
+    try {
+      const note = await createCreditNote(a.user.id, { clientId, invoiceId: p.invoiceId ?? null, issuedOn: p.issuedOn, reason: p.reason ?? null, lines: p.lines.map((l) => ({ ...l, unitPriceCents: Math.round(l.unitPrice * 100) })) });
+      await audit(a.user.id, "billing.credit_note_created", note.id, { number: note.number, clientId, invoiceId: p.invoiceId ?? null, totalCents: note.totalCents, appliedCents: note.appliedCents });
+      await autoSyncCreditNote(note.id);
+      return c.json((await creditNotesOf({ clientId })).find((x) => x.id === note.id), 201);
+    } catch (e) {
+      if (e instanceof CreditNoteError) throw new HTTPException(e.message === "not_found" ? 404 : 409, { message: e.message });
+      throw e;
+    }
+  })
   .post("/credit-notes/:id/quickbooks", requirePermission("accounting.manage"), async (c) => {
     const a = auth(c);
     const id = zUuid.parse(c.req.param("id"));

@@ -54,6 +54,7 @@ import { relativeTime } from "@/lib/format";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ClientStatementDialog, InvoiceMailButtons, InvoicePdfButton, InvoiceVoidButton } from "@/pages/accounting/Statements";
 import { InvoiceCreditButton } from "@/pages/accounting/CreditNote";
+import { CreditNotesList, NewCreditNoteButton } from "@/pages/accounting/ClientCreditNote";
 import { api, ApiError } from "@/lib/api";
 import { useCan } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -578,6 +579,7 @@ function InvoicesTab({ client }: { client: CrmDetail }) {
                 <Switch checked={withChildren} onCheckedChange={setWithChildren} /> {t("crm.tickets.withChildren")}
               </label>
             )}
+            <NewCreditNoteButton clientId={client.id} />
             <Button type="button" size="sm" variant="outline" onClick={() => setStatement(true)}>
               <FileText className="size-3.5" /> {t("statements.title")}
             </Button>
@@ -665,6 +667,7 @@ function InvoicesTab({ client }: { client: CrmDetail }) {
           </div>
         )}
       </Card>
+      <CreditNotesList clientId={client.id} />
       {statement && <ClientStatementDialog clientId={client.id} onClose={() => setStatement(false)} />}
     </div>
   );

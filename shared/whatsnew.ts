@@ -8,6 +8,26 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-01.2",
+    date: "2026-12-01",
+    sections: [
+      {
+        fr: "Facturation",
+        en: "Invoicing",
+        items: [
+          {
+            fr: "Nouveau bouton « Note de crédit » dans Comptabilité › Factures et sur l'onglet Factures d'un client : créditez un client sans facture. Le crédit reste au compte du client (déduit de sa prochaine facture) et est créé dans QuickBooks comme note de crédit du client (le client QuickBooks est associé ou créé au besoin). Vous pouvez aussi la lier à une facture du client.",
+            en: "New \"Credit note\" button in Accounting › Invoices and on a client's Invoices tab: credit a client without an invoice. The credit stays on the client's account (taken off its next invoice) and is created in QuickBooks as the client's credit memo (the QuickBooks customer is matched or created when needed). You can also tie it to one of the client's invoices.",
+          },
+          {
+            fr: "Une liste des notes de crédit (numéro, client, montant, utilisé / restant, état QuickBooks avec « Renvoyer ») s'affiche sous les factures.",
+            en: "A list of credit notes (number, client, amount, used / left, QuickBooks state with \"Send again\") shows under the invoices.",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-01.1",
     date: "2026-12-01",
     sections: [

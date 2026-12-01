@@ -653,7 +653,7 @@ export async function fallbackItemId(): Promise<string | null> {
  */
 type RawTaxCode = { Id: string; Name: string; Active?: boolean; Taxable?: boolean; SalesTaxRateList?: { TaxRateDetail?: { TaxRateRef?: { value?: string } }[] } };
 const ids = (xs: string[]) => xs.map((x) => `'${x.replace(/[^A-Za-z0-9]/g, "")}'`).join(",");
-async function preflight(codeIds: string[], itemIds: string[], defaultIds: string[] = []): Promise<{ codes: Map<string, string>; items: Map<string, string>; replaced: Map<string, string>; taxReplaced: Map<string, string> }> {
+export async function preflight(codeIds: string[], itemIds: string[], defaultIds: string[] = []): Promise<{ codes: Map<string, string>; items: Map<string, string>; replaced: Map<string, string>; taxReplaced: Map<string, string> }> {
   const names = { codes: new Map<string, string>(), items: new Map<string, string>(), replaced: new Map<string, string>(), taxReplaced: new Map<string, string>() };
   if (codeIds.length || defaultIds.length) {
     const all = await query<RawTaxCode>("TaxCode", "Active in (true,false)").catch(() => [] as RawTaxCode[]);

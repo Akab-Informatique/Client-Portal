@@ -11,6 +11,8 @@ import { QuickBooksError, qb, query, requestId } from "./quickbooks.ts";
  */
 type RawPayment = { Id: string; TxnDate: string; PaymentRefNum?: string; TotalAmt?: number; UnappliedAmt?: number; CustomerRef?: { value: string }; SyncToken?: string; Line?: { Amount: number; LinkedTxn?: { TxnId: string; TxnType: string }[] }[] };
 type RawMemo = { Id: string; TxnDate: string; DocNumber?: string; TotalAmt?: number; Balance?: number; CustomerRef?: { value: string } };
+/** A credit note made here for a client (not on an invoice) is a credit of the account from the start, under `local:<credit note id>` until QuickBooks has its CreditMemo */
+export const LOCAL = "local:";
 const cents = (v: number | undefined) => Math.round((v ?? 0) * 100);
 const dollars = (c: number) => Math.round(c) / 100;
 
@@ -43,10 +45,33 @@ export async function pullCredits(): Promise<{ clients: number; credits: number;
     else await d.insert(schema.qbCredits).values(values);
   }
   // no longer open in QuickBooks: nothing left here either
-  const all = await d.select({ id: schema.qbCredits.id, kind: schema.qbCredits.kind, qbId: schema.qbCredits.qbId, remaining: schema.qbCredits.remainingCents }).from(schema.qbCredits);
-  const gone = all.filter((c) => c.remaining > 0 && !seen.has(`${c.kind}:${c.qbId}`)).map((c) => c.id);
+  const all = await d.select({ id: schema.qbCredits.id, qbId: schema.qbCredits.qbId, kind: schema.qbCredits.kind, remaining: schema.qbCredits.remainingCents }).from(schema.qbCredits);
+  // a credit note made here that QuickBooks does not have yet (`local:<id>`) is not "gone"
+  const gone = all.filter((c) => c.remaining > 0 && !c.qbId.startsWith(LOCAL) && !seen.has(`${c.kind}:${c.qbId}`)).map((c) => c.id);
   if (gone.length) await d.update(schema.qbCredits).set({ remainingCents: 0, syncedAt: new Date() }).where(inArray(schema.qbCredits.id, gone));
   return { clients: new Set(rows.map((r) => clients.get(r.customer)).filter(Boolean)).size, credits: seen.size, cents: total };
+}
+
+/** A standalone credit note: a credit of the client's account at once (usable by the next invoice) */
+export async function addLocalCredit(ex: Pick<ReturnType<typeof db>, "insert">, creditNoteId: string, clientId: string, ref: string, txnDate: string, totalCents: number) {
+  await ex.insert(schema.qbCredits).values({ clientId, kind: "creditmemo", qbId: `${LOCAL}${creditNoteId}`, ref, txnDate, totalCents, remainingCents: totalCents });
+}
+
+/**
+ * The CreditMemo exists in QuickBooks now: the local credit takes its id (the applications made meanwhile follow), so the
+ * next pull updates this very row and never counts the memo twice. A row the pull already made for it wins; the local one goes.
+ */
+export async function promoteLocalCredit(creditNoteId: string, memoId: string) {
+  const d = db();
+  const local = `${LOCAL}${creditNoteId}`;
+  await d.update(schema.invoiceCreditApplications).set({ qbId: memoId }).where(and(eq(schema.invoiceCreditApplications.kind, "creditmemo"), eq(schema.invoiceCreditApplications.qbId, local)));
+  const [mine] = await d.select().from(schema.qbCredits).where(and(eq(schema.qbCredits.kind, "creditmemo"), eq(schema.qbCredits.qbId, local)));
+  if (!mine) return;
+  const [theirs] = await d.select({ id: schema.qbCredits.id }).from(schema.qbCredits).where(and(eq(schema.qbCredits.kind, "creditmemo"), eq(schema.qbCredits.qbId, memoId)));
+  if (theirs) {
+    await d.update(schema.invoiceCreditApplications).set({ creditId: theirs.id }).where(eq(schema.invoiceCreditApplications.creditId, mine.id));
+    await d.delete(schema.qbCredits).where(eq(schema.qbCredits.id, mine.id));
+  } else await d.update(schema.qbCredits).set({ qbId: memoId }).where(eq(schema.qbCredits.id, mine.id));
 }
 
 /** What a client has on account (cents) and where it comes from */
@@ -100,6 +125,8 @@ export async function pushInvoiceCredits(invoiceId: string): Promise<number> {
   const [client] = await d.select({ qb: schema.clients.quickbooksId }).from(schema.clients).where(eq(schema.clients.id, inv.clientId));
   let done = 0;
   for (const a of todo) {
+    // the credit note behind it is not in QuickBooks yet: it waits for the next run
+    if (a.qbId.startsWith(LOCAL)) continue;
     try {
       if (!client?.qb) throw new QuickBooksError("not_mapped");
       let applyId: string;
@@ -143,6 +170,6 @@ export async function creditsToPush(): Promise<string[]> {
     .selectDistinct({ id: schema.invoiceCreditApplications.invoiceId })
     .from(schema.invoiceCreditApplications)
     .innerJoin(schema.clientInvoices, eq(schema.clientInvoices.id, schema.invoiceCreditApplications.invoiceId))
-    .where(and(isNull(schema.invoiceCreditApplications.quickbooksApplyId), isNotNull(schema.clientInvoices.quickbooksId)));
+    .where(and(isNull(schema.invoiceCreditApplications.quickbooksApplyId), sql`${schema.invoiceCreditApplications.qbId} not like 'local:%'`, isNotNull(schema.clientInvoices.quickbooksId)));
   return rows.map((r) => r.id);
 }

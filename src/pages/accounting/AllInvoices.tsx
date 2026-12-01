@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { Pager, pageSizeOf } from "@/components/Pager";
 import { InvoiceMailButtons, InvoicePayButton, InvoicePdfButton, InvoiceVoidButton, StatementsDialog } from "./Statements";
 import { InvoiceCreditButton } from "./CreditNote";
+import { CreditNotesList, NewCreditNoteButton } from "./ClientCreditNote";
 import { QbErrorBadge } from "./QbFix";
 import { money } from "@/pages/crm/shared";
 import { shortDate } from "@/pages/tickets/shared";
@@ -309,6 +310,7 @@ export function AllInvoices() {
             <FilePlus2 className="size-3.5" /> {t("quickInvoice.open")}
           </Button>
         )}
+        <NewCreditNoteButton />
         <Button type="button" size="sm" variant="outline" onClick={() => setStatements(true)}>
           <FileText className="size-3.5" /> {t("statements.bulkTitle")}
         </Button>
@@ -427,6 +429,7 @@ export function AllInvoices() {
           {data.items.length >= 2000 && <p className="border-t px-4 py-2 text-center text-xs text-muted-foreground">{t("allInvoices.capped")}</p>}
         </div>
       )}
+      <CreditNotesList />
     </div>
   );
 }
