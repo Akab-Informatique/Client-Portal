@@ -51,6 +51,7 @@
     "react-i18next": "^17.0.16",
     "react-router-dom": "^7.18.4",
     "sanitize-html": "^2.18.0",
+    "sip.js": "^0.21.2",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.0",
     "tsx": "^4.23.15",
@@ -75,5 +76,10 @@
     "typescript": "^7.0.2",
     "vite": "^8.3.3",
     "vitest": "^5.0.3"
+  },
+  "allowScripts": {
+    "esbuild@0.18.20": true,
+    "esbuild@0.25.12": true,
+    "esbuild@0.28.2": true
   }
 }

@@ -805,7 +805,7 @@ function VoipmsStatus() {
   );
 }
 
-function VoipmsPage() {
+export function VoipmsPage() {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const confirm = useConfirm();

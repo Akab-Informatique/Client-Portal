@@ -1,4 +1,5 @@
 import { serve } from "@hono/node-server";
+import { loadPhoneCsp } from "./lib/phone.ts";
 import { config } from "./config.ts";
 import { initDb, closeDb } from "./db/index.ts";
 import { seed } from "./db/seed.ts";
@@ -24,6 +25,7 @@ import { reportsTick } from "./lib/reports.ts";
 
 await initDb();
 await seed();
+await loadPhoneCsp();
 // the archive projects become projects of the new format (once each), so they show in the Tickets list
 await (await import("./lib/projBilling.ts")).importArchiveAtStart();
 // every contact with an email has a client account (dormant until its company's portal is switched on)

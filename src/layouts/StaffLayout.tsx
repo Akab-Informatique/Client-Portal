@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { Fragment, lazy, Suspense, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { motion } from "motion/react";
@@ -25,6 +25,8 @@ import { CommandPalette } from "@/components/CommandPalette";
 import { AssistantButton } from "@/components/assistant/AssistantButton";
 import { WhatsNewButton } from "@/components/WhatsNew";
 import { TodoBar } from "@/pages/pipeline/TodoBar";
+import { PhoneProvider } from "@/lib/phone/context";
+import { CallCard } from "@/pages/phone/CallCard";
 import { ViewClientPicker, ViewMenuItems } from "@/components/ViewSwitcher";
 import { NotificationBell } from "@/components/NotificationBell";
 import { QuickAdd } from "@/components/QuickAdd";
@@ -120,10 +122,14 @@ export function StaffLayout() {
 
   const adminSection = params.get("admin");
 
+  // the softphone lives for the whole session (a call goes on while the person works elsewhere); only for those who have the right
+  const Phone = me.permissions.includes("phone.use") ? PhoneProvider : Fragment;
   return (
     <TicketWorkspaceProvider enabled={me.permissions.includes("tickets.view")}>
     <ProjectWorkspaceProvider enabled={me.permissions.includes("projects.view")}>
+    <Phone>
     {me.permissions.includes("pipeline.view") && <TodoDock />}
+    {me.permissions.includes("phone.use") && <CallCard />}
     <div className="flex min-h-dvh bg-background">
       <motion.aside
         animate={{ width: collapsed ? 76 : 256 }}
@@ -167,6 +173,7 @@ export function StaffLayout() {
         </Suspense>
       )}
     </div>
+    </Phone>
     </ProjectWorkspaceProvider>
     </TicketWorkspaceProvider>
   );

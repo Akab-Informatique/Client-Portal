@@ -52,6 +52,8 @@ import { kbRoutes } from "./routes/kb.ts";
 import { searchRoutes } from "./routes/search.ts";
 import { dattoAdminRoutes, rmmDeviceRoutes } from "./routes/rmmDatto.ts";
 import { unifiAdminRoutes, unifiRoutes } from "./routes/unifi.ts";
+import { phoneAdminRoutes, phoneRoutes } from "./routes/phone.ts";
+import { phoneCspOrigin } from "./lib/phone.ts";
 import { projectsRoutes } from "./routes/projects.ts";
 import { projRoutes } from "./routes/proj.ts";
 import { myNotesRoutes } from "./routes/myNotes.ts";
@@ -99,7 +101,8 @@ export function createApp() {
         styleSrc: ["'self'", "'unsafe-inline'"],
         imgSrc: ["'self'", "data:", "https://i.ytimg.com"],
         fontSrc: ["'self'", "data:"],
-        connectSrc: ["'self'"],
+        // the PBX's secure WebSocket (Admin › Intégrations › Téléphonie) once it is set; the browser softphone registers there
+        connectSrc: ["'self'", () => phoneCspOrigin() ?? "'self'"],
         // only our own pages frame our pages (the invoice PDF preview window) — and the sites listed in EMBED_ORIGINS, if any
         frameAncestors: ["'self'", ...config.embedOrigins],
         // the coffee break videos (youtube-nocookie: no tracking cookie until played)
@@ -160,6 +163,8 @@ export function createApp() {
   api.route("/rmm", rmmDeviceRoutes);
   api.route("/admin/unifi", unifiAdminRoutes);
   api.route("/unifi", unifiRoutes);
+  api.route("/admin/phone", phoneAdminRoutes);
+  api.route("/phone", phoneRoutes);
   api.route("/admin/client-classes", classRoutes);
   api.route("/admin/ticket-setup", ticketSetupRoutes);
   api.route("/admin/mail-intake", mailIntakeAdminRoutes);

@@ -1,8 +1,9 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
-import { CalendarCheck, ListChecks, Loader2, Ticket, Workflow } from "lucide-react";
+import { CalendarCheck, FolderKanban, ListChecks, Loader2, Ticket, Workflow } from "lucide-react";
 import { GlassBackdrop } from "@/components/brand/GlassBackdrop";
+import { useCan } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { MyDay } from "./MyDay";
 import { TaskDialog } from "./TaskDialog";
@@ -11,8 +12,10 @@ import { TeamList } from "./TeamList";
 // the Tickets page, shown here as a tab too (its own page and links keep working)
 const TicketsPage = lazy(() => import("@/pages/tickets/TicketsPage").then((m) => ({ default: m.TicketsPage })));
 
-type Tab = "day" | "tickets" | "tasks";
-const TABS: Tab[] = ["day", "tickets", "tasks"];
+// Gestion de projet, shown here as a tab too (the old /project-management address lands on it)
+const ProjectManagementPage = lazy(() => import("@/pages/proj/ProjectManagementPage").then((m) => ({ default: m.ProjectManagementPage })));
+
+type Tab = "day" | "tickets" | "projects" | "tasks";
 
 /**
  * Mon travail (was "Pipeline"): everything a technician works on, in one place. "Ma journée" is the dashboard (the AI's
@@ -22,7 +25,10 @@ const TABS: Tab[] = ["day", "tickets", "tasks"];
  */
 export function PipelinePage() {
   const { t } = useTranslation();
+  const can = useCan();
   const [params, setParams] = useSearchParams();
+  // order: the day, tickets, project management (with proj.view), tasks
+  const TABS: Tab[] = ["day", "tickets", ...(can("proj.view") ? (["projects"] as const) : []), "tasks"];
   // (`?tab=team` was the old link to the team list)
   // (`?tab=team` and the old `?section=todo` were the team's list: it is now the Tasks tab)
   const asked = params.get("section") ?? (params.get("tab") === "team" ? "tasks" : null);
@@ -57,6 +63,7 @@ export function PipelinePage() {
           [
             ["day", CalendarCheck, t("pipeline.tabs.day")],
             ["tickets", Ticket, t("pipeline.tabs.tickets")],
+            ...(can("proj.view") ? ([["projects", FolderKanban, t("pipeline.tabs.projects")]] as const) : []),
             ["tasks", ListChecks, t("pipeline.tabs.tasks")],
           ] as const
         ).map(([k, Icon, label]) => (
@@ -71,6 +78,12 @@ export function PipelinePage() {
       {tab === "tickets" && (
         <Suspense fallback={<Loader2 className="mx-auto mt-12 size-6 animate-spin text-muted-foreground" />}>
           <TicketsPage />
+        </Suspense>
+      )}
+
+      {tab === "projects" && (
+        <Suspense fallback={<Loader2 className="mx-auto mt-12 size-6 animate-spin text-muted-foreground" />}>
+          <ProjectManagementPage embedded />
         </Suspense>
       )}
 

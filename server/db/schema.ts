@@ -4031,3 +4031,15 @@ export const oppNotes = pgTable(
   },
   (t) => [index("opp_notes_opp_idx").on(t.oppId, t.createdAt)],
 );
+
+// ── Phone (FreePBX, browser softphone) ──
+/** The WebRTC extension of a technician on the PBX (Admin › Intégrations › Téléphonie); the secret is sealed and only given back to its owner */
+export const phoneExtensions = pgTable("phone_extensions", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  extension: text("extension").notNull(),
+  secret: text("secret").notNull(),
+  updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+  updatedAt: updated(),
+});

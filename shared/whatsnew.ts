@@ -8,6 +8,27 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-11-30.11",
+    date: "2026-11-30",
+    sections: [
+      {
+        fr: "Opérations",
+        en: "Operations",
+        items: [
+          { fr: "« Gestion de projet » n'est plus dans le menu : c'est maintenant un onglet d'Opérations, après Billets et avant Tâches. Les anciens liens continuent de fonctionner.", en: "\"Project management\" is no longer in the menu: it is now a tab of Operations, after Tickets and before Tasks. Old links still work." },
+        ],
+      },
+      {
+        fr: "VoIP",
+        en: "VoIP",
+        items: [
+          { fr: "Nouvelle page VoIP dans le Centre de commande : un téléphone dans le navigateur avec votre propre extension FreePBX. Quand un appel arrive, une fiche s'ouvre sur n'importe quelle page avec le client et le contact qui appellent, leurs derniers billets et les billets ouverts; vous répondez, raccrochez, coupez le micro et créez un billet déjà rempli (client, contact, source téléphone) sans quitter l'appel. Vous pouvez aussi appeler un numéro ou une extension au clavier.", en: "New VoIP page in the Command center: a phone in the browser with your own FreePBX extension. When a call comes in, a card opens on any page with the client and contact who are calling, their latest tickets and the open ones; you answer, hang up, mute and create a ticket already filled in (client, contact, phone source) without leaving the call. You can also dial a number or an extension on the keypad." },
+          { fr: "Pour les administrateurs, les onglets FreePBX (adresse WSS, domaine SIP, STUN / TURN, préfixe de ligne extérieure, extension et mot de passe SIP de chaque technicien, avec un test de connexion) et VoIP.ms (textos) sont dans la même page.", en: "For administrators, the FreePBX tab (WSS address, SIP domain, STUN / TURN, outside line prefix, each technician's extension and SIP password, with a connection test) and the VoIP.ms tab (texts) are on the same page." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-11-30.10",
     date: "2026-11-30",
     sections: [

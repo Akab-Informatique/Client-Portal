@@ -26,7 +26,7 @@ const BILL_TONE: Record<string, string> = {
 const money = (n: number) => n.toLocaleString("fr-CA", { maximumFractionDigits: 2 });
 
 /** Project management: every new-format project, with open / delivered / complete views. A project opens in its usual window (?pj=). */
-export function ProjectManagementPage() {
+export function ProjectManagementPage({ embedded = false }: { embedded?: boolean }) {
   const { t } = useTranslation();
   const can = useCan();
   const [params, setParams] = useSearchParams();
@@ -59,11 +59,14 @@ export function ProjectManagementPage() {
   return (
     <div className="space-y-5">
       <header className="flex flex-wrap items-center gap-3">
-        <div className="flex size-10 items-center justify-center rounded-xl bg-violet-500/15 text-violet-300">
-          <FolderKanban className="size-5" aria-hidden />
-        </div>
+        {!embedded && (
+          <div className="flex size-10 items-center justify-center rounded-xl bg-violet-500/15 text-violet-300">
+            <FolderKanban className="size-5" aria-hidden />
+          </div>
+        )}
         <div className="min-w-0 flex-1">
-          <h1 className="font-display text-2xl font-semibold">{t("projMgmt.title")}</h1>
+          {/* inside Opérations the tab already says it */}
+          {!embedded && <h1 className="font-display text-2xl font-semibold">{t("projMgmt.title")}</h1>}
           <p className="text-sm text-muted-foreground">{t("projMgmt.subtitle")}</p>
         </div>
         {can("proj.edit") && (

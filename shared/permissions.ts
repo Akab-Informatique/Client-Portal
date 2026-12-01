@@ -217,6 +217,15 @@ export const MODULES = [
     ],
   },
   {
+    key: "phone",
+    audience: "staff",
+    label: { fr: "Téléphone (FreePBX)", en: "Phone (FreePBX)" },
+    permissions: [
+      { key: "phone.use", label: { fr: "Utiliser le téléphone du portail", en: "Use the portal phone" }, description: { fr: "Page VoIP : recevoir et passer des appels dans le navigateur avec sa propre extension FreePBX, voir la fiche du client qui appelle", en: "VoIP page: receive and make calls in the browser with one's own FreePBX extension, see the calling client's card" } },
+      { key: "phone.manage", label: { fr: "Gérer la téléphonie (FreePBX)", en: "Manage telephony (FreePBX)" }, description: { fr: "Régler la connexion au FreePBX (adresse WSS, domaine SIP, STUN / TURN) et donner une extension à chaque technicien", en: "Set the FreePBX connection (WSS address, SIP domain, STUN / TURN) and give each technician an extension" } },
+    ],
+  },
+  {
     key: "vault",
     audience: "staff",
     label: { fr: "Coffre-fort (Vault)", en: "Vault" },
@@ -761,7 +770,7 @@ export const ACCESS_LAYOUT: { key: string; audience: Audience; label: Localized;
   { key: "team", audience: "staff", label: { fr: "Équipe", en: "Team" }, modules: ["dashboard", "meetings", "breakroom", "tv"] },
   { key: "tools", audience: "staff", label: { fr: "Utilitaires", en: "Utilities" }, modules: ["outlook", "timesheets", "chat", "sops", "kb", "assistant"] },
   { key: "ittools", audience: "staff", label: { fr: "Consoles TI", en: "IT consoles" }, modules: ["unifi", "vault"] },
-  { key: "command", audience: "staff", label: { fr: "Centre de commande", en: "Command center" }, modules: ["messages", "tickets", "pipeline", "projects", "proj", "sms", "passbolt"] },
+  { key: "command", audience: "staff", label: { fr: "Centre de commande", en: "Command center" }, modules: ["messages", "tickets", "pipeline", "projects", "proj", "sms", "phone", "passbolt"] },
   { key: "management", audience: "staff", label: { fr: "Gestion", en: "Management" }, modules: ["crm", "clientview", "store", "services", "reports", "hr"] },
   { key: "sales", audience: "staff", label: { fr: "Vente", en: "Sales" }, modules: ["opps", "opportunities", "quotes"] },
   { key: "marketing", audience: "staff", label: { fr: "Marketing", en: "Marketing" }, modules: ["newsletter"] },
@@ -836,6 +845,7 @@ export const SYSTEM_ROLES: Array<{
       "dashboard.view",
       "tv.view",
       "unifi.view",
+      "phone.use",
       "vault.use",
       "tickets.view",
       "tickets.edit",

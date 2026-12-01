@@ -32,6 +32,7 @@ export const fr = {
     error: "Impossible de charger les projets.",
   },
   nav: { projManagement: "Gestion de projet" },
+  pipeline: { tabs: { projects: "Gestion de projet" } },
 };
 export const en = {
   projMgmt: {
@@ -66,4 +67,5 @@ export const en = {
     error: "Could not load the projects.",
   },
   nav: { projManagement: "Project management" },
+  pipeline: { tabs: { projects: "Project management" } },
 };

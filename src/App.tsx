@@ -35,6 +35,7 @@ const StorePage = lazy(() => pageLoaders.store().then((m) => ({ default: m.Store
 const OutlookPage = lazy(() => pageLoaders.outlook().then((m) => ({ default: m.OutlookPage })));
 const VaultPage = lazy(() => pageLoaders.vault().then((m) => ({ default: m.VaultPage })));
 const UnifiPage = lazy(() => pageLoaders.unifi().then((m) => ({ default: m.UnifiPage })));
+const PhonePage = lazy(() => pageLoaders.voip().then((m) => ({ default: m.PhonePage })));
 const TvPage = lazy(() => pageLoaders.tv().then((m) => ({ default: m.TvPage })));
 const MeetingsPage = lazy(() => pageLoaders.meetings().then((m) => ({ default: m.MeetingsPage })));
 const BreakroomPage = lazy(() => pageLoaders.breakroom().then((m) => ({ default: m.BreakroomPage })));
@@ -87,7 +88,7 @@ function ServerDown({ onRetry, retrying }: { onRetry: () => void; retrying: bool
 }
 
 /** Tickets live inside Opérations: an old address (/tickets?…) lands on its tab, with the same filters and links. */
-function InOperations({ section, children }: { section: "tickets"; children: React.ReactNode }) {
+function InOperations({ section, children }: { section: "tickets" | "projects"; children: React.ReactNode }) {
   const can = useCan();
   const { search } = useLocation();
   if (!can("pipeline.view")) return <>{children}</>;
@@ -144,6 +145,7 @@ function StaffApp() {
         <Route path="outlook" element={<Guard permission="outlook.view"><OutlookPage /></Guard>} />
         <Route path="meetings" element={<Guard permission="meetings.view"><MeetingsPage /></Guard>} />
         <Route path="it/unifi" element={<Guard permission="unifi.view"><UnifiPage /></Guard>} />
+        <Route path="voip" element={<Guard permission="phone.use"><PhonePage /></Guard>} />
         <Route path="it/vault" element={<Guard permission="vault.use"><VaultPage /></Guard>} />
         <Route path="tv" element={<Guard permission="tv.view"><TvPage /></Guard>} />
         <Route path="breakroom" element={<Guard permission="breakroom.use"><BreakroomPage /></Guard>} />
@@ -157,7 +159,7 @@ function StaffApp() {
         <Route path="accounting/vendor-payments" element={<Guard permission="accounting.view"><VendorPaymentsPage /></Guard>} />
         <Route path="accounting/payments" element={<Guard permission="accounting.view"><PaymentsPage /></Guard>} />
         <Route path="sales" element={<Guard permission="opportunities.view"><SalesPage /></Guard>} />
-        <Route path="project-management" element={<Guard permission="proj.view"><ProjectManagementPage /></Guard>} />
+        <Route path="project-management" element={<Guard permission="proj.view"><InOperations section="projects"><ProjectManagementPage /></InOperations></Guard>} />
         <Route path="opps" element={<Guard permission="opps.view"><OppsPage /></Guard>} />
         <Route path="accounting/quotes" element={<Guard permission="quotes.view"><QuotesPage /></Guard>} />
         <Route path="accounting/quotes/:id" element={<Guard permission="quotes.view"><QuoteEditor /></Guard>} />

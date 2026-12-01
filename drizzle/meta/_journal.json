@@ -1415,6 +1415,13 @@
       "when": 1796064342871,
       "tag": "0201_clever_elektra",
       "breakpoints": true
+    },
+    {
+      "idx": 202,
+      "version": "7",
+      "when": 1796095558028,
+      "tag": "0202_lethal_ego",
+      "breakpoints": true
     }
   ]
 }
