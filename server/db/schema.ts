@@ -3757,6 +3757,44 @@ export const personalNotes = pgTable(
   (t) => [index("personal_notes_user_idx").on(t.userId, t.kind)],
 );
 
+/**
+ * A planned ticket: written now, but it only becomes a real ticket on its day (`show_on`, YYYY-MM-DD Québec). Until then it is in
+ * no list, gauge, report or day plan; the only place it shows is Opérations › Planifiés. Fields are kept as typed (names are
+ * snapshots, like on a ticket); `ticket_id` / `ticket_number` say which ticket it became.
+ */
+export const plannedTickets = pgTable(
+  "planned_tickets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    showOn: text("show_on").notNull(),
+    status: text("status", { enum: ["pending", "released", "canceled"] }).notNull().default("pending"),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    companyId: integer("company_id").notNull(),
+    companyName: text("company_name").notNull().default(""),
+    contactId: text("contact_id"),
+    contactName: text("contact_name").notNull().default(""),
+    priority: text("priority").notNull(),
+    queue: text("queue").notNull().default(""),
+    source: text("source").notNull().default("phone"),
+    assigneeId: text("assignee_id"),
+    assigneeName: text("assignee_name"),
+    contractId: text("contract_id"),
+    term: text("term", { enum: ["short", "long"] }).notNull().default("short"),
+    /** The ticket's due day (YYYY-MM-DD), never before `show_on` */
+    dueOn: text("due_on").notNull(),
+    checklist: jsonb("checklist").$type<{ text: string; dependsOn?: number | null }[]>().notNull().default([]),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    ticketId: bigint("ticket_id", { mode: "number" }),
+    ticketNumber: text("ticket_number"),
+    releasedAt: timestamp("released_at", { withTimezone: true }),
+    error: text("error"),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [index("planned_tickets_status_idx").on(t.status, t.showOn)],
+);
+
 /** Snapshot of the quote a new-format project was made from (plain data, kept as it was sold) */
 export type ProjQuoteSnapshot = {
   number: string;

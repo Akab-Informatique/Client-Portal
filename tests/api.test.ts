@@ -13301,6 +13301,58 @@ describe("private notes and quick reminders (the To do panel)", () => {
   });
 });
 
+describe("planned tickets (Opérations › Planifiés)", () => {
+  it("exist only as plans until their day, then become real tickets once", async () => {
+    resetRateLimit("login:ip:unknown");
+    const tech = await signIn("tech@akab.local");
+    const me = (await tech.get("/api/me")).json.id as string;
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
+    const base = { title: "Remplacer le routeur de la clinique", description: "Prévu avec le client", companyId: 300, priority: "medium", queue: "support", assigneeId: me, checklist: [{ text: "Apporter le routeur" }, { text: "Tester", dependsOn: 0 }] };
+    // it must be a day after today, and the due day cannot come before it
+    expect((await tech.post("/api/planned-tickets", { ...base, showOn: day(0), dueOn: day(3) })).json.error).toBe("planned_not_future");
+    expect((await tech.post("/api/planned-tickets", { ...base, showOn: day(5), dueOn: day(4) })).json.error).toBe("planned_due_before");
+    expect((await tech.post("/api/planned-tickets", { ...base, showOn: day(5), dueOn: day(7), companyId: 999 })).status).toBe(400);
+    const made = await tech.post("/api/planned-tickets", { ...base, showOn: day(5), dueOn: day(7) });
+    expect(made.status).toBe(201);
+    expect(made.json).toMatchObject({ status: "pending", showOn: day(5), dueOn: day(7), assigneeId: me, ticketId: null });
+    const id = made.json.id as string;
+    // nothing exists yet: in no ticket list
+    const inList = async () => ((await tech.get("/api/tickets?view=all")).json.items as any[]).some((x) => x.title === "Remplacer le routeur de la clinique");
+    expect(await inList()).toBe(false);
+    expect((await tech.get("/api/planned-tickets")).json.counts.pending).toBeGreaterThanOrEqual(1);
+    expect((await tech.get("/api/planned-tickets/count")).json.pending).toBeGreaterThanOrEqual(1);
+    // can be changed while pending
+    expect((await tech.put(`/api/planned-tickets/${id}`, { ...base, title: "Remplacer le routeur et le commutateur", showOn: day(5), dueOn: day(7) })).json.title).toBe("Remplacer le routeur et le commutateur");
+    // the day has not come: nothing is made
+    const { plannedTick } = await import("../server/lib/plannedTickets.ts");
+    expect(await plannedTick(day(4))).toBe(0);
+    expect(await inList()).toBe(false);
+    // its day: the ticket is made, once, with the checklist, and the technician is told
+    expect(await plannedTick(day(5))).toBe(1);
+    expect(await plannedTick(day(5))).toBe(0);
+    const row = ((await tech.get("/api/planned-tickets?status=released")).json.items as any[]).find((x) => x.id === id);
+    expect(row).toMatchObject({ status: "released" });
+    expect(row.ticketId).toBeGreaterThan(0);
+    const tk = (await tech.get(`/api/tickets/${row.ticketId}`)).json;
+    expect(tk).toMatchObject({ title: "Remplacer le routeur et le commutateur" });
+    expect((await tech.get(`/api/tickets/${row.ticketId}/checklist`)).json.items?.length ?? (await tech.get(`/api/tickets/${row.ticketId}/checklist`)).json.length).toBe(2);
+    expect((await tech.get("/api/notifications")).json.items.some((n: any) => n.type === "ticket.planned" && n.data.number === row.ticketNumber)).toBe(true);
+    // a made one can no longer be changed, canceled or made again
+    expect((await tech.put(`/api/planned-tickets/${id}`, { ...base, showOn: day(6), dueOn: day(7) })).json.error).toBe("planned_not_pending");
+    expect((await tech.del(`/api/planned-tickets/${id}`)).status).toBe(409);
+    expect((await tech.post(`/api/planned-tickets/${id}/release`, {})).status).toBe(409);
+
+    // canceled: never made; put back; or made right away
+    const other = (await tech.post("/api/planned-tickets", { ...base, title: "Annulé puis créé", showOn: day(9), dueOn: day(9) })).json.id as string;
+    expect((await tech.del(`/api/planned-tickets/${other}`)).json.status).toBe("canceled");
+    expect(await plannedTick(day(9))).toBe(0);
+    expect((await tech.post(`/api/planned-tickets/${other}/restore`, {})).json).toMatchObject({ status: "pending", showOn: day(9) });
+    const now = await tech.post(`/api/planned-tickets/${other}/release`, {});
+    expect(now.status).toBe(200);
+    expect(now.json.id).toBeGreaterThan(0);
+  });
+});
+
 describe("projects archive: administrators only, nothing for clients", () => {
   it("only administrators keep the project rights, clients have none, and the transfer routes are gone", async () => {
     const { lockProjectsToAdmins } = await import("../server/db/seed.ts");

@@ -8,6 +8,26 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-02.3",
+    date: "2026-12-02",
+    sections: [
+      {
+        fr: "Billets planifiés",
+        en: "Planned tickets",
+        items: [
+          {
+            fr: "Nouvel onglet « Planifiés » dans Opérations : un billet écrit maintenant qui n'apparaîtra que plus tard. Il n'existe dans aucune liste, jauge ni rapport tant que sa date n'est pas venue ; au début de cette journée (heure du Québec) il devient un vrai billet et la personne assignée est avisée.",
+            en: "New \"Planned\" tab in Operations: a ticket written now that only shows up later. It is in no list, gauge or report until its day; at the start of that day (Québec time) it becomes a real ticket and the person it is assigned to is told.",
+          },
+          {
+            fr: "On en crée un avec le bouton + en haut à droite (« Nouveau billet planifié »). Dans l'onglet, vous pouvez le modifier, le créer tout de suite, l'annuler (et le remettre).",
+            en: "Create one with the + button at the top right (\"New planned ticket\"). In the tab you can change it, create it right away, cancel it (and put it back).",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-02.2",
     date: "2026-12-02",
     sections: [

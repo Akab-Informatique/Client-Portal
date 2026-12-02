@@ -57,6 +57,7 @@ import { phoneCspOrigin } from "./lib/phone.ts";
 import { projectsRoutes } from "./routes/projects.ts";
 import { projRoutes } from "./routes/proj.ts";
 import { myNotesRoutes } from "./routes/myNotes.ts";
+import { plannedTicketRoutes } from "./routes/plannedTickets.ts";
 import { planningRoutes } from "./routes/planning.ts";
 import { smsHookRoutes, smsRoutes } from "./routes/sms.ts";
 import { outlookRoutes } from "./routes/outlook.ts";
@@ -184,6 +185,7 @@ export function createApp() {
   api.route("/projects", projectsRoutes);
   api.route("/proj", projRoutes);
   api.route("/my-notes", myNotesRoutes);
+  api.route("/planned-tickets", plannedTicketRoutes);
   api.route("/services", serviceRoutes);
   api.route("/passbolt", passboltRoutes);
   api.route("/planning", planningRoutes);
