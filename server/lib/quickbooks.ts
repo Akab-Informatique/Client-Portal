@@ -13,7 +13,7 @@ import { billingSettings, saveBillingSettings, ledger, qbApi, qbToken, quickbook
  */
 export class QuickBooksError extends Error {
   constructor(
-    public code: "not_connected" | "not_mapped" | "no_item" | "customer_exists" | "customer_ambiguous" | "name_taken" | "voided" | "no_tax_code" | "tax_code_invalid" | "api" | "no_employee" | "no_account" | "no_service_account",
+    public code: "not_connected" | "not_mapped" | "no_item" | "customer_exists" | "customer_ambiguous" | "name_taken" | "voided" | "no_tax_code" | "tax_code_invalid" | "api" | "no_employee" | "no_account" | "no_service_account" | "deposit_account_invalid",
     public detail?: string,
     /** The Fault QuickBooks answered: every error with its code, message, detail and element */
     public fault?: QbFaultError[],
@@ -497,6 +497,28 @@ async function namedAccount(name: string, types: string[]): Promise<string | nul
   return (rows.find((a) => a.AccountType && types.includes(a.AccountType)) ?? rows[0])?.Id ?? null;
 }
 
+type RawBank = { Id: string; Name: string; AccountType?: string; Active?: boolean };
+const bankKey = (s: string) => norm(s).replace(/[^a-z0-9]/g, "");
+const AUTO_DEPOSIT = new Set(["nouveaucomptescheque akab", "nouveaucomptechequeakab", "nouveaucompteschequeakab"].map((x) => x.replace(/ /g, "")));
+
+/** The QuickBooks bank accounts (active or not) with the one the portal picks by itself ("Nouveau comptes chèque AKAB", only when exactly one) and the one saved. */
+export async function depositAccounts(): Promise<{ accounts: { id: string; name: string; active: boolean }[]; selectedId: string | null; autoId: string | null }> {
+  const rows = (await query<RawBank>("Account", "AccountType = 'Bank'")).filter((a) => a.AccountType === "Bank");
+  const accounts = rows.map((a) => ({ id: a.Id, name: a.Name, active: a.Active !== false })).sort((a, b) => a.name.localeCompare(b.name));
+  const autos = accounts.filter((a) => a.active && AUTO_DEPOSIT.has(bankKey(a.name)));
+  return { accounts, selectedId: (await quickbooksSettings()).stripeDepositAccountId, autoId: autos.length === 1 ? autos[0]!.id : null };
+}
+
+/** Where a Stripe payment is deposited: the saved account, else the auto-picked one, else QuickBooks' default (null). A saved or picked account that is gone, inactive or not a bank refuses the push. */
+async function stripeDepositRef(): Promise<string | null> {
+  const { accounts, selectedId, autoId } = await depositAccounts();
+  const id = selectedId ?? autoId;
+  if (!id) return null;
+  const a = accounts.find((x) => x.id === id);
+  if (!a || !a.active) throw new QuickBooksError("deposit_account_invalid", a ? `${a.name} (inactif)` : `${id} (introuvable ou ce n'est pas un compte de banque)`);
+  return id;
+}
+
 /**
  * A new item for invoice lines: made as a service in the portal (Inventory › Services, one time) and in QuickBooks
  * (a Service item on the income account of the default charges account), and kept in our copy of the items.
@@ -912,8 +934,10 @@ export async function pushPayment(paymentId: string): Promise<{ quickbooksId: st
       // the invoice as the portal has it now (a portal invoice: sent, or sent again with a card fee line added since)
       const qbInvoice = inv.source === "portal" ? (await pushInvoice(inv.id)).quickbooksId : inv.quickbooksId;
       if (!qbInvoice) throw new QuickBooksError("api", "invoice_not_in_quickbooks");
+      const depositTo = await stripeDepositRef();
       const body = {
         CustomerRef: { value: client.quickbooksId },
+        ...(depositTo ? { DepositToAccountRef: { value: depositTo } } : {}),
         TotalAmt: p.amountCents / 100,
         TxnDate: p.paidOn,
         PaymentRefNum: (p.reference ?? "").slice(-21) || undefined,

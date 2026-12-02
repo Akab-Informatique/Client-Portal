@@ -202,6 +202,8 @@ export type QuickBooksSettings = {
   invoice: { itemId: string | null; taxCodeId: string | null; exemptTaxCodeId: string | null };
   /** Payments brought back from QuickBooks up to this time */
   paymentsPulledAt: string | null;
+  /** QuickBooks bank account Id where Stripe card payments are deposited (null = the auto-picked "Nouveau comptes chèque AKAB", else QuickBooks' default) */
+  stripeDepositAccountId: string | null;
   /** Last imports from QuickBooks (accounts, items) */
   imports: {
     accounts?: { at: string; matched: number; created: number };
@@ -238,6 +240,7 @@ export async function quickbooksSettings(): Promise<QuickBooksSettings> {
     invoicesMode: c.invoicesMode === "date" ? "date" : "number",
     invoice: { itemId: null, taxCodeId: null, exemptTaxCodeId: null, ...c.invoice },
     paymentsPulledAt: c.paymentsPulledAt ?? null,
+    stripeDepositAccountId: c.stripeDepositAccountId ?? null,
     imports: c.imports ?? {},
     runs: c.runs ?? {},
     clientSecret: secrets.clientSecret ?? null,
@@ -266,6 +269,7 @@ export async function saveQuickBooksSettings(actorId: string | null, p: Partial<
       lastTest: n.lastTest,
       invoice: n.invoice,
       paymentsPulledAt: n.paymentsPulledAt,
+      stripeDepositAccountId: n.stripeDepositAccountId,
       imports: n.imports,
       runs: n.runs,
     },

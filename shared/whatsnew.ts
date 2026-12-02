@@ -8,6 +8,22 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-02.2",
+    date: "2026-12-02",
+    sections: [
+      {
+        fr: "Facturation",
+        en: "Invoicing",
+        items: [
+          {
+            fr: "Les paiements reçus par Stripe (lien de paiement, portail client, carte enregistrée d'un contrat) sont maintenant déposés dans le compte « Nouveau comptes chèque AKAB » dans QuickBooks au lieu de Fonds non déposés. Le compte se change dans Admin › Intégrations › QuickBooks › Compte de dépôt des paiements Stripe. Les paiements déjà envoyés ne sont pas changés.",
+            en: "Payments received through Stripe (pay link, client portal, a contract's saved card) are now deposited into the \"Nouveau comptes chèque AKAB\" account in QuickBooks instead of Undeposited Funds. Change the account in Admin › Integrations › QuickBooks › Deposit account for Stripe payments. Payments already sent are not changed.",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-02.1",
     date: "2026-12-02",
     sections: [

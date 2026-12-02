@@ -5654,6 +5654,7 @@ describe("Stripe card payments (Accounting › Paiements)", () => {
         if (url.startsWith("https://api.stripe.com/v1/payment_intents/")) return json({ id: url.split("/").pop()!.split("?")[0], payment_method: { card: { funding } } });
         if (url === "https://api.stripe.com/v1/refunds") return json({ id: "re_1" });
         if (url.startsWith("https://oauth.platform.intuit.com/")) return json({ access_token: "qb-access", refresh_token: "qb-refresh" });
+        if (url.includes("from Account")) return json({ QueryResponse: {} });
         if (url.includes("/v3/company/9130/payment")) return json({ Payment: { Id: "QP-9" } });
         return new Response("{}", { status: 500 });
       }),
@@ -5697,6 +5698,62 @@ describe("Stripe card payments (Accounting › Paiements)", () => {
       await saveBillingSettings(adminRow!.id, { cardFee: { enabled: false } });
       await saveQuickBooksSettings(null, { enabled: false, refreshToken: null, realmId: null });
       await db().delete(schema.integrations).where(eq(schema.integrations.provider, "stripe"));
+    }
+  });
+
+  it("Stripe payments are deposited into the bank account chosen (or the auto-picked one) in QuickBooks", async () => {
+    const admin = await signIn("admin@akab.local");
+    const { saveQuickBooksSettings } = await import("../server/lib/billing.ts");
+    const { forgetQuickBooksToken, pushPayment } = await import("../server/lib/quickbooks.ts");
+    const [c] = await db().insert(schema.clients).values({ name: "Dépôt Stripe inc.", quickbooksId: "778" }).returning();
+    const [inv] = await db().insert(schema.clientInvoices).values({ clientId: c.id, number: "DP-1", issuedOn: "2026-10-01", dueOn: "2026-10-31", totalCents: 100000, taxCents: 0, source: "quickbooks", quickbooksId: "Q-601" }).returning();
+    const mk = async (source: string, ref: string) => (await db().insert(schema.invoicePayments).values({ invoiceId: inv.id, amountCents: 1000, paidOn: "2026-10-05", method: source === "stripe" ? "stripe" : "transfer", source, reference: ref }).returning())[0]!;
+    let accounts: { Id: string; Name: string; AccountType: string; Active?: boolean }[] = [
+      { Id: "B1", Name: "Nouveau comptes chèque AKAB", AccountType: "Bank" },
+      { Id: "B2", Name: "Épargne", AccountType: "Bank" },
+      { Id: "X9", Name: "Nouveau comptes chèque AKAB", AccountType: "Income" },
+    ];
+    const bodies: any[] = [];
+    const json = (o: unknown) => new Response(JSON.stringify(o), { headers: { "content-type": "application/json" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown, init: RequestInit = {}) => {
+        const url = decodeURIComponent(String(input));
+        if (url.startsWith("https://oauth.platform.intuit.com/")) return json({ access_token: "qb-access", refresh_token: "qb-refresh" });
+        if (url.includes("from Account")) return json({ QueryResponse: { Account: accounts.filter((a) => a.AccountType === "Bank") } });
+        if (url.includes("/v3/company/9131/payment")) {
+          bodies.push(JSON.parse(String(init.body)));
+          return json({ Payment: { Id: `QP-${bodies.length}` } });
+        }
+        return new Response("{}", { status: 500 });
+      }),
+    );
+    await saveQuickBooksSettings(null, { clientId: "ABqb", clientSecret: "qb-secret", environment: "sandbox" });
+    await saveQuickBooksSettings(null, { realmId: "9131", refreshToken: "qb-refresh", enabled: true, sync: { payments: true } as never });
+    forgetQuickBooksToken();
+    try {
+      // auto-picked: the only active Bank account with that name
+      expect((await admin.get("/api/billing/quickbooks/deposit-accounts")).json).toMatchObject({ autoId: "B1", selectedId: null });
+      await pushPayment((await mk("stripe", "pi_dep_1")).id);
+      expect(bodies[0].DepositToAccountRef).toEqual({ value: "B1" });
+      // a saved account wins; one that is not a bank is refused
+      expect((await admin.put("/api/billing/quickbooks/deposit-accounts", { accountId: "X9" })).status).toBe(409);
+      expect((await admin.put("/api/billing/quickbooks/deposit-accounts", { accountId: "B2" })).status).toBe(200);
+      await pushPayment((await mk("stripe", "pi_dep_2")).id);
+      expect(bodies[1].DepositToAccountRef).toEqual({ value: "B2" });
+      // not a Stripe payment: no deposit account (and nothing sent)
+      const manual = await mk("manual", "m1");
+      await pushPayment(manual.id);
+      expect(bodies).toHaveLength(2);
+      // the saved account went inactive: the push is refused, never deposited elsewhere
+      accounts = accounts.map((a) => (a.Id === "B2" ? { ...a, Active: false } : a));
+      const bad = await mk("stripe", "pi_dep_3");
+      await expect(pushPayment(bad.id)).rejects.toThrow(/deposit_account_invalid/);
+      expect(bodies).toHaveLength(2);
+      expect((await db().select().from(schema.invoicePayments).where(eq(schema.invoicePayments.id, bad.id)))[0]!.quickbooksError).toContain("deposit_account_invalid");
+    } finally {
+      vi.unstubAllGlobals();
+      await saveQuickBooksSettings(null, { stripeDepositAccountId: null, enabled: false, refreshToken: null, realmId: null });
     }
   });
 });

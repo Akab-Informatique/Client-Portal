@@ -28,7 +28,7 @@ import {
 } from "../lib/billing.ts";
 import { createCheckout, expireCheckout, handleEvent, MIN_CENTS, StripeError, verifySignature } from "../lib/stripe.ts";
 import { createVendorInQb, pushSoon, selectVendors, syncAll, syncVendors, vendorChoices, type SyncPart } from "../lib/qbSync.ts";
-import { alignNumbering, numberingStatus, previewInvoices } from "../lib/quickbooks.ts";
+import { alignNumbering, depositAccounts, numberingStatus, previewInvoices } from "../lib/quickbooks.ts";
 import { applyAccounts, applyItems, createCustomer, forgetQuickBooksToken, invoiceChoices, matchReason, planAccounts, planItems, pullInvoices, pullPayments, quickbooksCustomers, QuickBooksError, suggestions } from "../lib/quickbooks.ts";
 
 /** QuickBooks errors as API errors (quickbooks_not_mapped, quickbooks_api…). */
@@ -576,6 +576,19 @@ export const billingRoutes = new Hono<AppEnv>()
     await saveQuickBooksSettings(a.user.id, { invoice: { ...s.invoice, ...p } });
     await audit(a.user.id, "billing.quickbooks.invoice_defaults", null, p);
     return c.json((await quickbooksSettings()).invoice);
+  })
+  /** The bank account where Stripe card payments are deposited in QuickBooks */
+  .get("/quickbooks/deposit-accounts", requirePermission("admin.billing"), requirePermission("admin.integrations"), async (c) => c.json(await qbRun(() => depositAccounts())))
+  .put("/quickbooks/deposit-accounts", requirePermission("admin.billing"), requirePermission("admin.integrations"), async (c) => {
+    const a = auth(c);
+    const p = await body(c, z.object({ accountId: z.string().max(40).nullable() }));
+    if (p.accountId) {
+      const list = await qbRun(() => depositAccounts());
+      if (!list.accounts.some((x) => x.id === p.accountId && x.active)) throw new HTTPException(409, { message: "quickbooks_deposit_account_invalid" });
+    }
+    await saveQuickBooksSettings(a.user.id, { stripeDepositAccountId: p.accountId });
+    await audit(a.user.id, "billing.quickbooks.deposit_account", null, { accountId: p.accountId });
+    return c.json(await qbRun(() => depositAccounts()));
   })
   /** What the chosen start would bring in, and the next invoice number here and in QuickBooks */
   .get("/quickbooks/invoices/preview", requirePermission("admin.billing"), requirePermission("admin.integrations"), async (c) => c.json(await qbRun(() => previewInvoices())))

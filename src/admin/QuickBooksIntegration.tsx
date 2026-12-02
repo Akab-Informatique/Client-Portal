@@ -303,6 +303,7 @@ function QuickBooksData({ q }: { q: QuickBooks }) {
       {review === "items" && <ItemsReview onClose={() => setReview(null)} />}
       <InvoicesInCard q={q} />
       <InvoiceDefaultsCard />
+      <DepositAccountCard />
       <Card
         title={t("billing.qb.paymentsTitle")}
         text={t("billing.qb.paymentsText")}
@@ -740,6 +741,46 @@ function MappingReview({ data, onClose }: { data: Mapping; onClose: () => void }
         })}
       </ul>
     </ReviewDialog>
+  );
+}
+
+function DepositAccountCard() {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const err = useBillingError();
+  const { data, isLoading, error } = useQuery({ queryKey: [...KEY, "qb-deposit"], queryFn: () => api.get<{ accounts: { id: string; name: string; active: boolean }[]; selectedId: string | null; autoId: string | null }>("/billing/quickbooks/deposit-accounts"), retry: false });
+  const save = useMutation({
+    mutationFn: (accountId: string | null) => api.put("/billing/quickbooks/deposit-accounts", { accountId }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: [...KEY, "qb-deposit"] });
+      toast.success(t("billing.saved"));
+    },
+    onError: (e) => toast.error(err(e)),
+  });
+  return (
+    <Card title={t("billing.qb.depositTitle")} text={t("billing.qb.depositText")}>
+      {isLoading && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
+      {error && <p className="text-xs text-destructive">{err(error)}</p>}
+      {data && (
+        <Field label={t("billing.qb.depositAccount")}>
+          <Select value={data.selectedId ?? "auto"} onValueChange={(v) => save.mutate(v === "auto" ? null : v)}>
+            <SelectTrigger className="w-full sm:max-w-sm">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper" className="max-h-72">
+              <SelectItem value="auto">{data.autoId ? `${data.accounts.find((a) => a.id === data.autoId)?.name ?? ""} (${t("billing.qb.depositAuto")})` : t("billing.qb.depositDefault")}</SelectItem>
+              {data.accounts
+                .filter((a) => a.active)
+                .map((a) => (
+                  <SelectItem key={a.id} value={a.id}>
+                    {a.name}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
+        </Field>
+      )}
+    </Card>
   );
 }
 
