@@ -52,6 +52,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { useConfirm } from "@/components/ConfirmDialog";
 import { relativeTime } from "@/lib/format";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ChangeClientButton } from "@/pages/accounting/ChangeInvoiceClient";
 import { ClientStatementDialog, InvoiceMailButtons, InvoicePdfButton, InvoiceVoidButton } from "@/pages/accounting/Statements";
 import { InvoiceCreditButton } from "@/pages/accounting/CreditNote";
 import { CreditNotesList, NewCreditNoteButton } from "@/pages/accounting/ClientCreditNote";
@@ -656,6 +657,7 @@ function InvoicesTab({ client }: { client: CrmDetail }) {
                         <InvoiceMailButtons invoice={v} />
                         <FixTaxesButton invoice={v} />
                         <InvoiceCreditButton invoice={v} />
+                        <ChangeClientButton invoice={v} clientId={client.id} clientName={client.name} />
                         <InvoiceVoidButton invoice={v} />
                       </div>
                     )}

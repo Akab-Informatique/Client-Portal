@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { Pager, pageSizeOf } from "@/components/Pager";
 import { InvoiceMailButtons, InvoicePayButton, InvoicePdfButton, InvoiceVoidButton, StatementsDialog } from "./Statements";
 import { InvoiceCreditButton } from "./CreditNote";
+import { ChangeClientButton } from "./ChangeInvoiceClient";
 import { CreditNotesList, NewCreditNoteButton } from "./ClientCreditNote";
 import { QbErrorBadge } from "./QbFix";
 import { money } from "@/pages/crm/shared";
@@ -38,6 +39,8 @@ type Invoice = {
   source: "portal" | "autotask" | "quickbooks";
   poNumber: string | null;
   emailedAt: string | null;
+  replacesNumber?: string | null;
+  replacedByNumber?: string | null;
   payOnline?: boolean;
   payOwn?: boolean | null;
   payReady?: boolean;
@@ -380,6 +383,7 @@ export function AllInvoices() {
                         <Icon className="size-3" />
                         {v.status === "paid" && v.paidOn ? t("crm.invoices.paidOn", { date: shortDate(v.paidOn) }) : t(`crm.invoices.state.${v.status}`)}
                       </span>
+                      {(v.replacedByNumber || v.replacesNumber) && <div className="mt-0.5 text-[10px] text-muted-foreground">{v.replacedByNumber ? t("invChange.replacedBy", { number: v.replacedByNumber }) : t("invChange.replaces", { number: v.replacesNumber })}</div>}
                     </td>
                     <td className="px-3 py-2 text-center">
                       <Tooltip>
@@ -418,6 +422,7 @@ export function AllInvoices() {
                       <InvoiceMailButtons invoice={v} compact />
                       <InvoicePdfButton invoice={v} compact />
                       <InvoiceCreditButton invoice={v} compact />
+                      <ChangeClientButton invoice={v} compact />
                       <InvoiceVoidButton invoice={v} compact />
                     </td>
                   </tr>

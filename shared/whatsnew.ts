@@ -8,6 +8,22 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-02.1",
+    date: "2026-12-02",
+    sections: [
+      {
+        fr: "Facturation",
+        en: "Invoicing",
+        items: [
+          {
+            fr: "Nouveau bouton « Changer le client » sur chaque facture (Comptabilité › Factures et onglet Factures d'un client) : la facture est annulée (aussi dans QuickBooks) et refaite avec les mêmes lignes pour le bon client, sous un nouveau numéro. Vous pouvez choisir ou créer le client, et envoyer la nouvelle facture par courriel. Refusé si un paiement ou une note de crédit existe déjà sur la facture.",
+            en: "New \"Change client\" button on each invoice (Accounting › Invoices and a client's Invoices tab): the invoice is voided (in QuickBooks too) and made again with the same lines for the right client, under a new number. You can pick or create the client, and email the new invoice. Refused when a payment or a credit note already exists on the invoice.",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-01.2",
     date: "2026-12-01",
     sections: [

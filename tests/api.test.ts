@@ -10209,6 +10209,88 @@ describe("contracts: services when made, charges, activity, stop instead of dele
   });
 });
 
+describe("changing the client of an invoice", () => {
+  it("voids it (QuickBooks too) and makes the same lines again for the right client; refused with payments, a credit note, the same client or a voided one", async () => {
+    resetRateLimit("login:ip:unknown");
+    const admin = await signIn("admin@akab.local");
+    const tech = await signIn("tech@akab.local");
+    const { saveQuickBooksSettings } = await import("../server/lib/billing.ts");
+    const { forgetQuickBooksToken } = await import("../server/lib/quickbooks.ts");
+    forgetQuickBooksToken();
+    await saveQuickBooksSettings(null, { clientId: "ABqb", clientSecret: "qb-secret", environment: "sandbox" });
+    await saveQuickBooksSettings(null, { realmId: "9134", refreshToken: "qb-refresh", enabled: true, sync: { invoices: false, payments: false, customers: false, timesheets: false, expenses: false } });
+    const [a] = await db().insert(schema.clients).values({ name: "FKL Construction test", autotaskId: 987654501 }).returning();
+    const [b] = await db().insert(schema.clients).values({ name: "FKL Toiture test", autotaskId: 987654502 }).returning();
+    const [off] = await db().insert(schema.clients).values({ name: "FKL Inactive test", autotaskId: 987654503, active: false }).returning();
+    const mk = async (n: number, qb: string | null) => {
+      const [i1] = await db().insert(schema.billingItems).values({ clientId: a!.id, kind: "charge", source: "portal", sourceId: `test:chg:${n}:1`, date: "2026-10-01", description: "Piece A", quantityX100: 200, unitPriceCents: 5000, amountCents: 10000, taxable: true, status: "posted", postedAt: new Date() }).returning();
+      const [i2] = await db().insert(schema.billingItems).values({ clientId: a!.id, kind: "charge", source: "portal", sourceId: `test:chg:${n}:2`, date: "2026-10-01", description: "Piece B", quantityX100: 100, unitPriceCents: 2000, amountCents: 2000, taxable: false, status: "posted", postedAt: new Date() }).returning();
+      const [inv] = await db().insert(schema.clientInvoices).values({ clientId: a!.id, number: `CHG-${n}`, issuedOn: "2026-10-01", dueOn: "2026-11-01", totalCents: 14000, taxCents: 2000, source: "portal", quickbooksId: qb, notes: "Note", poNumber: "PO-9" }).returning();
+      await db().insert(schema.invoiceLines).values([
+        { invoiceId: inv!.id, billingItemId: i1!.id, kind: "charge", description: "Piece A", quantityX100: 200, unitPriceCents: 5000, amountCents: 10000, taxable: true, position: 0 },
+        { invoiceId: inv!.id, billingItemId: i2!.id, kind: "charge", description: "Piece B", quantityX100: 100, unitPriceCents: 2000, amountCents: 2000, taxable: false, position: 1 },
+      ]);
+      await db().update(schema.billingItems).set({ invoiceId: inv!.id }).where(inArray(schema.billingItems.id, [i1!.id, i2!.id]));
+      return { inv: inv!, items: [i1!, i2!] };
+    };
+    const calls: { url: string; body: any }[] = [];
+    const json = (x: unknown) => new Response(JSON.stringify(x), { status: 200, headers: { "content-type": "application/json" } });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown, init: RequestInit = {}) => {
+        const url = decodeURIComponent(String(input));
+        if (url.startsWith("https://oauth.platform.intuit.com/")) return json({ access_token: "qb-access", refresh_token: "qb-refresh" });
+        calls.push({ url, body: init.body ? JSON.parse(String(init.body)) : undefined });
+        if (url.includes("/invoice/812")) return json({ Invoice: { Id: "812", SyncToken: "1" } });
+        if (url.includes("/invoice?operation=void")) return json({ Invoice: { Id: "812", PrivateNote: "Voided" } });
+        return new Response(JSON.stringify({ Fault: { Error: [{ Message: `unexpected ${url}` }] } }), { status: 400 });
+      }),
+    );
+    try {
+      const x = await mk(1, "812");
+      expect((await tech.post(`/api/crm/invoices/${x.inv.id}/change-client`, { clientId: b!.id })).status).toBe(403);
+      expect((await admin.post(`/api/crm/invoices/${x.inv.id}/change-client`, { clientId: a!.id })).json.error).toBe("same_client");
+      expect((await admin.post(`/api/crm/invoices/${x.inv.id}/change-client`, { clientId: off!.id })).json.error).toBe("client_invalid");
+      // a payment (or a credit): refused, nothing touched
+      await db().insert(schema.invoicePayments).values({ invoiceId: x.inv.id, amountCents: 100, paidOn: "2026-10-12", method: "cheque" });
+      expect((await admin.post(`/api/crm/invoices/${x.inv.id}/change-client`, { clientId: b!.id })).json.error).toBe("invoice_has_payments");
+      await db().delete(schema.invoicePayments).where(eq(schema.invoicePayments.invoiceId, x.inv.id));
+      // a credit note on it: refused
+      const [cn] = await db().insert(schema.creditNotes).values({ number: "CHG-CN-1", clientId: a!.id, invoiceId: x.inv.id, issuedOn: "2026-10-05", subtotalCents: 100, totalCents: 100 }).returning();
+      expect((await admin.post(`/api/crm/invoices/${x.inv.id}/change-client`, { clientId: b!.id })).json.error).toBe("invoice_has_credit_notes");
+      await db().delete(schema.creditNotes).where(eq(schema.creditNotes.id, cn!.id));
+      expect((await db().select().from(schema.clientInvoices).where(eq(schema.clientInvoices.id, x.inv.id)))[0]!.voided).toBe(false);
+      // the change: voided in QuickBooks, then a new invoice for the new client
+      calls.length = 0;
+      const r = await admin.post(`/api/crm/invoices/${x.inv.id}/change-client`, { clientId: b!.id });
+      expect(r.status).toBe(200);
+      expect(r.json).toMatchObject({ oldInvoiceId: x.inv.id, quickbooks: { voided: true }, emailed: false });
+      expect(calls.find((c) => c.url.includes("operation=void"))!.body).toEqual({ Id: "812", SyncToken: "1" });
+      const [old] = await db().select().from(schema.clientInvoices).where(eq(schema.clientInvoices.id, x.inv.id));
+      expect(old).toMatchObject({ voided: true, replacedByInvoiceId: r.json.newInvoiceId });
+      const [neu] = await db().select().from(schema.clientInvoices).where(eq(schema.clientInvoices.id, r.json.newInvoiceId));
+      expect(neu).toMatchObject({ clientId: b!.id, source: "portal", replacesInvoiceId: x.inv.id, poNumber: "PO-9", number: r.json.newNumber });
+      expect(neu!.number).not.toBe("CHG-1");
+      expect(neu!.notes).toContain("CHG-1");
+      expect(neu!.totalCents).toBe(neu!.taxCents + 12000);
+      const lines = await db().select().from(schema.invoiceLines).where(eq(schema.invoiceLines.invoiceId, neu!.id)).orderBy(schema.invoiceLines.position);
+      expect(lines.map((l) => [l.description, l.amountCents])).toEqual([["Piece A", 10000], ["Piece B", 2000]]);
+      // the work to bill follows, still posted
+      for (const it of x.items) expect((await db().select().from(schema.billingItems).where(eq(schema.billingItems.id, it.id)))[0]).toMatchObject({ status: "posted", invoiceId: neu!.id, clientId: b!.id });
+      // the list says which replaced which
+      const list = [...(await admin.get(`/api/crm/clients/${a!.id}/invoices`)).json.items, ...(await admin.get(`/api/crm/clients/${b!.id}/invoices`)).json.items];
+      expect(list.find((i: any) => i.id === x.inv.id)).toMatchObject({ replacedByNumber: neu!.number });
+      expect(list.find((i: any) => i.id === neu!.id)).toMatchObject({ replacesNumber: "CHG-1" });
+      // already voided: refused
+      expect((await admin.post(`/api/crm/invoices/${x.inv.id}/change-client`, { clientId: b!.id })).json.error).toBe("invoice_voided");
+    } finally {
+      vi.unstubAllGlobals();
+      await db().delete(schema.billingItems).where(inArray(schema.billingItems.clientId, [a!.id, b!.id]));
+      await db().delete(schema.clients).where(inArray(schema.clients.id, [a!.id, b!.id, off!.id]));
+    }
+  });
+});
+
 describe("changing time entries and expenses: the owner, and a manager over everything", () => {
   it("an owner changes an entry only until the week is sent; a manager changes and removes anything", async () => {
     resetRateLimit("login:ip:unknown");

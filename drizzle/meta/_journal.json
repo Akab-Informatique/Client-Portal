@@ -1422,6 +1422,13 @@
       "when": 1796095558028,
       "tag": "0202_lethal_ego",
       "breakpoints": true
+    },
+    {
+      "idx": 203,
+      "version": "7",
+      "when": 1796224410965,
+      "tag": "0203_bouncy_exiles",
+      "breakpoints": true
     }
   ]
 }

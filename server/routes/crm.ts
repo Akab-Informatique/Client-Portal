@@ -21,6 +21,7 @@ import { clearSelfManagedCache, effectiveIn, flipsWith, hiddenTickets } from "..
 import { unsyncBlock, unsyncPin } from "../lib/planning.ts";
 import { notify } from "../lib/notify.ts";
 import { ensureCustomer, pushInvoice } from "../lib/quickbooks.ts";
+import { changeInvoiceClient } from "../lib/invoiceClientChange.ts";
 import { DraftError, recalcInvoiceTaxes, renumberInvoice, taxesByLine } from "../lib/billables.ts";
 import { applyToLines, contractsIn, runningLinesOf } from "../lib/servicePrices.ts";
 import { InvoiceMailError, invoicePdfFor, sendInvoiceMail, sendStatement, sendStatements, statementOf, statementTargets } from "../lib/invoiceMail.ts";
@@ -1537,6 +1538,19 @@ export const crmRoutes = new Hono<AppEnv>()
       throw e;
     }
   })
+  /** The invoice was made for the wrong client: voided (QuickBooks too) and made again for the right one */
+  .post("/invoices/:iid/change-client", requirePermission("accounting.manage"), async (c) => {
+    const a = auth(c);
+    const id = zUuid.parse(c.req.param("iid"));
+    const p = await body(c, z.object({ clientId: zUuid, issuedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), sendEmail: z.boolean().optional() }));
+    if (!rateLimit(`invoice-client-change:${a.user.id}`, 20, 10 * 60_000).ok) throw new HTTPException(429, { message: "rate_limited" });
+    try {
+      return c.json(await changeInvoiceClient(a.user.id, id, p));
+    } catch (e) {
+      if (e instanceof DraftError) throw new HTTPException(e.message === "not_found" ? 404 : 409, { message: e.message });
+      throw e;
+    }
+  })
   .delete("/invoices/:iid/payments/:pid", requirePermission("accounting.manage"), async (c) => {
     const a = auth(c);
     const [row] = await db()
@@ -1734,6 +1748,10 @@ async function invoiceViews(rows: (typeof schema.clientInvoices.$inferSelect)[],
     }
   }
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
+  // the invoice a changed-client invoice replaced, and the one that replaced it (their numbers)
+  const linked = [...new Set(rows.flatMap((r) => [r.replacesInvoiceId, r.replacedByInvoiceId]).filter((x): x is string => Boolean(x)))];
+  const linkNumber = new Map<string, string>();
+  if (linked.length) for (const x of await d.select({ id: schema.clientInvoices.id, number: schema.clientInvoices.number }).from(schema.clientInvoices).where(inArray(schema.clientInvoices.id, linked))) linkNumber.set(x.id, x.number);
   // clients with no address to send invoices to (billing email, else the client's own)
   const cids = [...new Set(rows.map((r) => r.clientId))];
   const noEmail = new Set<string>();
@@ -1781,6 +1799,8 @@ async function invoiceViews(rows: (typeof schema.clientInvoices.$inferSelect)[],
       source: v.source,
       notes: v.notes,
       poNumber: v.poNumber,
+      replacesNumber: v.replacesInvoiceId ? (linkNumber.get(v.replacesInvoiceId) ?? null) : null,
+      replacedByNumber: v.replacedByInvoiceId ? (linkNumber.get(v.replacedByInvoiceId) ?? null) : null,
       emailedAt: v.emailedAt,
       noEmail: noEmail.has(v.clientId),
       payOnline: v.payOnline ?? clientPay.get(v.clientId) ?? templatePay,

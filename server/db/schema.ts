@@ -309,6 +309,9 @@ export const clientInvoices = pgTable(
     autopayId: uuid("autopay_id"),
     cardChargeStatus: text("card_charge_status"),
     cardChargeError: text("card_charge_error"),
+    /** Client changed: the invoice this one replaces (voided), and the one that replaced this (voided) invoice */
+    replacesInvoiceId: uuid("replaces_invoice_id"),
+    replacedByInvoiceId: uuid("replaced_by_invoice_id"),
     syncedAt: timestamp("synced_at", { withTimezone: true }),
     createdAt: created(),
     updatedAt: updated(),
