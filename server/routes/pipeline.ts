@@ -304,7 +304,8 @@ async function dayAddPut(c: Context<AppEnv>, col: AddCol) {
         );
   if (!pr) throw new HTTPException(404, { message: "not_found" });
   if (pr.done) throw new HTTPException(409, { message: "task_done" });
-  if (pr.project !== "planning" && pr.project !== "active") throw new HTTPException(409, { message: "project_closed" });
+  // closed = finished or cancelled only; every other status (waiting, delivered, on hold…) can still be worked on
+  if (pr.project === "done" || pr.project === "cancelled") throw new HTTPException(409, { message: "project_closed" });
   const forDate = todayQc();
   const target = col === "milestoneId" ? schema.ticketDayAdds.milestoneId : schema.ticketDayAdds.projectId;
   await db()
