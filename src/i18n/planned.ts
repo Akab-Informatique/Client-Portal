@@ -1,7 +1,7 @@
 /** Texts of the planned tickets (Opérations › Planifiés). Keys under `planned`. */
 export const fr = {
   planned: {
-    tab: "Planifiés",
+    tab: "Billets planifiés",
     new: "Nouveau billet planifié",
     edit: "Modifier le billet planifié",
     newText: "Le billet est écrit maintenant, mais il n'existera et n'apparaîtra dans les listes qu'à la date choisie.",
@@ -42,7 +42,7 @@ export const fr = {
 };
 export const en = {
   planned: {
-    tab: "Planned",
+    tab: "Planned tickets",
     new: "New planned ticket",
     edit: "Change planned ticket",
     newText: "The ticket is written now, but it only exists, and shows in the lists, on the day you choose.",

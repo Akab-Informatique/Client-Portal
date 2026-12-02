@@ -29,9 +29,9 @@ export function PipelinePage() {
   const { t } = useTranslation();
   const can = useCan();
   const [params, setParams] = useSearchParams();
-  // order: the day, tickets, planned tickets (with tickets.view), project management (with proj.view), tasks
+  // order: the day, tickets, project management (with proj.view), tasks, planned tickets (with tickets.view)
   const planned = usePlannedCount();
-  const TABS: Tab[] = ["day", "tickets", ...(can("tickets.view") ? (["planned"] as const) : []), ...(can("proj.view") ? (["projects"] as const) : []), "tasks"];
+  const TABS: Tab[] = ["day", "tickets", ...(can("proj.view") ? (["projects"] as const) : []), "tasks", ...(can("tickets.view") ? (["planned"] as const) : [])];
   // (`?tab=team` was the old link to the team list)
   // (`?tab=team` and the old `?section=todo` were the team's list: it is now the Tasks tab)
   const asked = params.get("section") ?? (params.get("tab") === "team" ? "tasks" : null);
@@ -66,9 +66,9 @@ export function PipelinePage() {
           [
             ["day", CalendarCheck, t("pipeline.tabs.day")],
             ["tickets", Ticket, t("pipeline.tabs.tickets")],
-            ...(can("tickets.view") ? ([["planned", CalendarClock, t("planned.tab")]] as const) : []),
             ...(can("proj.view") ? ([["projects", FolderKanban, t("pipeline.tabs.projects")]] as const) : []),
             ["tasks", ListChecks, t("pipeline.tabs.tasks")],
+            ...(can("tickets.view") ? ([["planned", CalendarClock, t("planned.tab")]] as const) : []),
           ] as const
         ).map(([k, Icon, label]) => (
           <button key={k} type="button" onClick={() => setTab(k)} className={cn("flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-sm font-medium transition-colors", tab === k ? "bg-[color:var(--gold)]/15 text-primary" : "text-muted-foreground hover:text-foreground")}>
