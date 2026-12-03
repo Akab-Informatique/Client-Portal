@@ -206,6 +206,7 @@ export const google = {
   /** How many licenses are assigned, product by product (the products a customer admin can list); a product that is not in the account is skipped */
   async licenses(c: GoogleCreds, domain: string) {
     const out: { product: string; sku: string; assigned: number }[] = [];
+    let blocked: GoogleError | null = null;
     for (const product of ["Google-Apps", "Google-Drive-storage", "Google-Vault", "101001", "101005", "101031", "101033", "101034"]) {
       let page: string | undefined;
       const per = new Map<string, number>();
@@ -219,11 +220,16 @@ export const google = {
           if (!page) break;
         }
       } catch (e) {
-        if (e instanceof GoogleError && (e.code === "not_found" || e.code === "forbidden" || e.code === "rejected")) continue;
+        if (e instanceof GoogleError && (e.code === "not_found" || e.code === "forbidden" || e.code === "rejected")) {
+          if (e.code !== "not_found") blocked = e;
+          continue;
+        }
         throw e;
       }
       for (const [sku, assigned] of per) out.push({ product, sku, assigned });
     }
+    // nothing found AND Google refused the questions (wrong domain, missing delegation): say so instead of "no license"
+    if (!out.length && blocked) throw blocked;
     return out;
   },
   async sharedDrives(c: GoogleCreds) {

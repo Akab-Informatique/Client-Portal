@@ -487,6 +487,13 @@ describe("Google Workspace: manage a user and the shared drives", () => {
     }
   });
 
+  it("a stray value in the optional domain field never replaces the real domain", async () => {
+    const { domainOf } = await import("../server/routes/clientGoogle.ts");
+    expect(domainOf("]fhds*37k6aza[", "admin@A.example")).toBe("a.example");
+    expect(domainOf("", "admin@a.example")).toBe("a.example");
+    expect(domainOf(" Exemple.COM ", "admin@a.example")).toBe("exemple.com");
+  });
+
   it("a viewer can read the drive's members but not change them", async () => {
     const { hashPassword } = await import("../server/lib/crypto.ts");
     const [role] = await db().insert(schema.roles).values({ name: "Drive lecture", slug: "drive-read", audience: "client", clientId: clientA, permissions: ["clientGoogle.view", "clientGoogle.drive"] } as any).returning();

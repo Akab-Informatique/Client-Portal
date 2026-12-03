@@ -12,6 +12,11 @@ import { GoogleError, google, tempPassword, validKey, type GoogleCreds } from ".
  * Client portal › Google Workspace: the signed-in company manages ITS OWN Workspace (users, groups, licenses, shared drives) through the
  * service account it entered in Intégrations. Always the company of the session; every right is granular and given by hand.
  */
+/** The typed domain when it really is one, else the delegated admin's own domain (a stray value in that optional field used to break the licenses and the domain checks) */
+export function domainOf(typed: string | undefined, adminEmail: string): string {
+  const d = (typed ?? "").trim().toLowerCase();
+  return /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/.test(d) ? d : (adminEmail.split("@")[1] ?? "").toLowerCase();
+}
 async function workspace(c: Context<AppEnv>): Promise<{ creds: GoogleCreds; clientId: string; domain: string; adminEmail: string; actor: string }> {
   const a = auth(c);
   if (a.user.kind !== "client" || !a.user.clientId || a.viewAs) throw new HTTPException(403, { message: "Forbidden" });
@@ -20,7 +25,7 @@ async function workspace(c: Context<AppEnv>): Promise<{ creds: GoogleCreds; clie
   if (!def || !row?.assigned || !row.enabled || (await offTypes()).includes("google")) throw new HTTPException(404, { message: "not_found" });
   const v = valuesOf(row);
   if (!v.serviceAccountKey || !v.adminEmail) throw new HTTPException(409, { message: "not_connected" });
-  return { creds: { serviceAccountKey: v.serviceAccountKey, adminEmail: v.adminEmail }, clientId: a.user.clientId, domain: (v.domain || v.adminEmail.split("@")[1] || "").toLowerCase(), adminEmail: v.adminEmail.toLowerCase(), actor: a.user.id };
+  return { creds: { serviceAccountKey: v.serviceAccountKey, adminEmail: v.adminEmail }, clientId: a.user.clientId, domain: domainOf(v.domain, v.adminEmail), adminEmail: v.adminEmail.toLowerCase(), actor: a.user.id };
 }
 /** Google's errors become short codes for the screen */
 async function run<T>(fn: () => Promise<T>): Promise<T> {
