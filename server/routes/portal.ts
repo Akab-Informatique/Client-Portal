@@ -5,7 +5,7 @@ import { z } from "zod";
 import { db, schema } from "../db/index.ts";
 import { auth, permissionsOf, revokeUserSessions, permissionsOfRole, requirePermission, type AppEnv, type AuthContext } from "../lib/auth.ts";
 import { companiesOf, usableGrant } from "../lib/clientGrants.ts";
-import { createUser, emailTaken, linkContactOf } from "./admin.ts";
+import { createUser, linkContactOf } from "./admin.ts";
 import { forgetPasswordLinks } from "../lib/passwordLinks.ts";
 import { zEmail, zName, zOptText } from "../lib/validate.ts";
 import { SYSTEM_ROLES } from "../../shared/permissions.ts";
