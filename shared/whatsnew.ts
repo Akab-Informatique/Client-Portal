@@ -8,6 +8,26 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-03.1",
+    date: "2026-12-03",
+    sections: [
+      {
+        fr: "Google Workspace (portail client)",
+        en: "Google Workspace (client portal)",
+        items: [
+          {
+            fr: "Un clic sur un utilisateur ouvre sa fiche : modifier ses informations, ses alias et ses groupes, réinitialiser le mot de passe, le déconnecter partout, désactiver sa double validation ou lui créer des codes de secours.",
+            en: "A click on a user opens their profile: edit their information, aliases and groups, reset the password, sign them out everywhere, turn off two-step verification or create backup codes.",
+          },
+          {
+            fr: "Disques partagés : créer un disque, le renommer, ajouter ou retirer des membres (personnes ou groupes) et changer leur accès. Important : l'autorisation Google (délégation à l'échelle du domaine) doit maintenant inclure les portées « drive » et « admin.directory.user.security ».",
+            en: "Shared drives: create a drive, rename it, add or remove members (people or groups) and change their access. Important: the Google authorization (domain-wide delegation) must now include the \"drive\" and \"admin.directory.user.security\" scopes.",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-02.15",
     date: "2026-12-02",
     sections: [

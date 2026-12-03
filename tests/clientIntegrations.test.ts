@@ -302,6 +302,10 @@ describe("Google Workspace in the client portal", () => {
         if (u.startsWith("https://oauth2.googleapis.com/token")) return json({ access_token: "g-token", expires_in: 3600 });
         if (u.includes("/product/Google-Apps/users")) return json({ items: [{ skuId: "1010020020" }, { skuId: "1010020020" }, { skuId: "1010020027" }] });
         if (u.includes("/product/")) return json({ error: { message: "Not found" } }, 404);
+        if (u.includes("/verificationCodes") && method === "GET") return json({ items: [{ verificationCode: "11112222" }, { verificationCode: "33334444" }] });
+        if (u.includes("projection=full")) return json({ id: "u1", primaryEmail: u.includes("admin%40a.example") ? "admin@a.example" : "marie@a.example", name: { fullName: "Marie T", givenName: "Marie", familyName: "T" }, aliases: ["m@a.example"], recoveryEmail: "r@x.com", isEnrolledIn2Sv: true, organizations: [{ title: "Comptable" }], phones: [{ type: "work", value: "514" }] });
+        if (u.includes("/drives?requestId=") && method === "POST") return json({ id: "d9", name: JSON.parse(String(init?.body)).name, createdTime: "2026-12-03T00:00:00Z" });
+        if (u.includes("/permissions") && method === "GET") return json({ permissions: [{ id: "p1", emailAddress: "marie@a.example", displayName: "Marie T", role: "writer", type: "user" }] });
         if (u.includes("/users/") && method === "GET") return json({ primaryEmail: u.includes("admin%40a.example") ? "admin@a.example" : "marie@a.example" });
         if (u.includes("/users?") && method === "GET") return json({ users: [{ id: "u1", primaryEmail: "marie@a.example", name: { fullName: "Marie T" }, suspended: false, isAdmin: false, lastLoginTime: "2026-11-30T10:00:00Z", orgUnitPath: "/" }] });
         if (u.endsWith("/users") && method === "POST") return json({ id: "u2", primaryEmail: (init?.body ? JSON.parse(String(init.body)).primaryEmail : ""), name: { fullName: "Nouveau Compte" } });
@@ -383,6 +387,114 @@ describe("Google Workspace in the client portal", () => {
     expect(logs.map((l) => l.action)).toEqual(expect.arrayContaining(["client_google.user_created", "client_google.password_reset", "client_google.user_suspended", "client_google.group_created", "client_google.member_added"]));
     // the temporary password is never in the audit log
     expect(JSON.stringify(logs.filter((l) => String(l.action).startsWith("client_google")))).not.toMatch(/temporaryPassword/);
+  });
+});
+
+describe("Google Workspace: manage a user and the shared drives", () => {
+  it("a user's details, edits, security and the shared drives' members", async () => {
+    const calls: { method: string; url: string; body: any }[] = [];
+    const real = globalThis.fetch;
+    const user = { id: "u1", primaryEmail: "marie@a.example", name: { fullName: "Marie T", givenName: "Marie", familyName: "T" }, aliases: ["m@a.example"], recoveryEmail: "r@x.com", isEnrolledIn2Sv: true, organizations: [{ title: "Comptable" }], phones: [{ type: "work", value: "514" }] };
+    vi.stubGlobal("fetch", vi.fn(async (url: unknown, init?: { method?: string; body?: unknown }) => {
+      const u = String(url);
+      const method = init?.method ?? "GET";
+      let body: any = init?.body;
+      try { body = typeof body === "string" ? JSON.parse(body) : body instanceof URLSearchParams ? Object.fromEntries(body) : body; } catch { /* form */ }
+      calls.push({ method, url: u, body });
+      const json = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status });
+      if (u.startsWith("https://oauth2.googleapis.com/token")) return json({ access_token: "g-token", expires_in: 3600 });
+      if (u.includes("/verificationCodes") && method === "GET") return json({ items: [{ verificationCode: "11112222" }] });
+      if (u.includes("projection=full")) return json({ ...user, primaryEmail: u.includes("admin%40a.example") ? "admin@a.example" : user.primaryEmail });
+      if (u.includes("/users/") && method === "GET") return json({ primaryEmail: u.includes("admin%40a.example") ? "admin@a.example" : "marie@a.example" });
+      if (u.includes("/groups?")) return json({ groups: [{ id: "g1", email: "ventes@a.example", name: "Ventes" }] });
+      if (u.includes("/drives?requestId=") && method === "POST") return json({ id: "d9", name: body.name, createdTime: "2026-12-03T00:00:00Z" });
+      if (u.includes("/permissions") && method === "GET") return json({ permissions: [{ id: "p1", emailAddress: "marie@a.example", displayName: "Marie T", role: "writer", type: "user" }] });
+      return json({});
+    }));
+    try {
+      const user1 = await call("GET", "/api/client-google/users/u1", { cookie: a1 });
+      expect(user1.json.user).toMatchObject({ email: "marie@a.example", givenName: "Marie", aliases: ["m@a.example"], twoStep: true, title: "Comptable", workPhone: "514", recoveryEmail: "r@x.com" });
+      expect(user1.json.groups).toEqual([{ id: "g1", email: "ventes@a.example", name: "Ventes" }]);
+      expect(user1.json.protectedAccount).toBe(false);
+      expect((await call("GET", "/api/client-google/users/admin%40a.example", { cookie: a1 })).json.protectedAccount).toBe(true);
+
+      // edits are a patch with only what was sent; a bad phone is refused
+      expect((await call("PATCH", "/api/client-google/users/u1", { cookie: a1, body: { givenName: "Marie-Ève", title: "Directrice", recoveryPhone: "+15145551234" } })).status).toBe(200);
+      expect(calls.filter((c) => c.method === "PATCH").pop()!.body).toEqual({ name: { givenName: "Marie-Ève" }, recoveryPhone: "+15145551234", organizations: [{ primary: true, title: "Directrice" }] });
+      expect((await call("PATCH", "/api/client-google/users/u1", { cookie: a1, body: { recoveryPhone: "514-555" } })).status).toBe(400);
+      // aliases stay in the company's domain
+      expect((await call("POST", "/api/client-google/users/u1/aliases", { cookie: a1, body: { alias: "x@other.com" } })).json.error).toBe("google_wrong_domain");
+      expect((await call("POST", "/api/client-google/users/u1/aliases", { cookie: a1, body: { alias: "Marie.T@a.example" } })).status).toBe(201);
+      expect(calls.filter((c) => c.url.endsWith("/aliases") && c.method === "POST").pop()!.body).toEqual({ alias: "marie.t@a.example" });
+      expect((await call("DELETE", "/api/client-google/users/u1/aliases/m%40a.example", { cookie: a1 })).status).toBe(200);
+
+      // security: sign out, two-step off, backup codes (shown once, never in the audit log); never for the delegated admin
+      expect((await call("POST", "/api/client-google/users/u1/sign-out", { cookie: a1, body: {} })).status).toBe(200);
+      expect(calls.some((c) => c.method === "POST" && c.url.endsWith("/users/u1/signOut"))).toBe(true);
+      expect((await call("POST", "/api/client-google/users/u1/two-step/off", { cookie: a1, body: {} })).status).toBe(200);
+      expect(calls.some((c) => c.url.endsWith("/twoStepVerification/turnOff"))).toBe(true);
+      expect((await call("POST", "/api/client-google/users/u1/backup-codes", { cookie: a1, body: {} })).json).toEqual({ email: "marie@a.example", codes: ["11112222"] });
+      for (const p of ["sign-out", "two-step/off", "backup-codes"]) expect((await call("POST", `/api/client-google/users/admin%40a.example/${p}`, { cookie: a1, body: {} })).json.error).toBe("google_protected_account");
+
+      // shared drives: create, rename, members and their role
+      const made = await call("POST", "/api/client-google/drives", { cookie: a1, body: { name: "Projets" } });
+      expect(made.status).toBe(201);
+      expect(made.json).toEqual({ id: "d9", name: "Projets", created: "2026-12-03" });
+      expect((await call("PUT", "/api/client-google/drives/d9", { cookie: a1, body: { name: "Projets 2027" } })).status).toBe(200);
+      expect(calls.filter((c) => c.method === "PATCH" && c.url.includes("/drives/d9")).pop()!.body).toEqual({ name: "Projets 2027" });
+      expect((await call("GET", "/api/client-google/drives/d9/members", { cookie: a1 })).json).toEqual([{ id: "p1", email: "marie@a.example", name: "Marie T", role: "writer", type: "user" }]);
+      expect((await call("POST", "/api/client-google/drives/d9/members", { cookie: a1, body: { email: "Paul@a.example", role: "organizer" } })).status).toBe(201);
+      const add = calls.filter((c) => c.method === "POST" && c.url.includes("/files/d9/permissions")).pop()!;
+      expect(add.body).toEqual({ type: "user", role: "organizer", emailAddress: "paul@a.example" });
+      expect(add.url).toContain("supportsAllDrives=true");
+      expect(add.url).toContain("sendNotificationEmail=false");
+      expect((await call("POST", "/api/client-google/drives/d9/members", { cookie: a1, body: { email: "paul@a.example", role: "owner" } })).status).toBe(400);
+      expect((await call("PUT", "/api/client-google/drives/d9/members/p1", { cookie: a1, body: { role: "reader" } })).status).toBe(200);
+      expect(calls.filter((c) => c.method === "PATCH" && c.url.includes("/permissions/p1")).pop()!.body).toEqual({ role: "reader" });
+      expect((await call("DELETE", "/api/client-google/drives/d9/members/p1", { cookie: a1 })).status).toBe(200);
+      expect(calls.some((c) => c.method === "DELETE" && c.url.includes("/files/d9/permissions/p1"))).toBe(true);
+      // an id that could carry a path is refused before any call
+      expect((await call("GET", "/api/client-google/drives/..%2Fx/members", { cookie: a1 })).status).toBe(400);
+    } finally {
+      vi.unstubAllGlobals();
+      globalThis.fetch = real;
+    }
+    const logs = await db().select().from(schema.auditLog);
+    expect(logs.map((l) => l.action)).toEqual(expect.arrayContaining(["client_google.user_updated", "client_google.user_signed_out", "client_google.two_step_off", "client_google.backup_codes", "client_google.drive_created", "client_google.drive_member_added", "client_google.drive_member_removed"]));
+    expect(JSON.stringify(logs.filter((l) => String(l.action) === "client_google.backup_codes"))).not.toMatch(/11112222/);
+  });
+
+  it("a company that only authorized the older scopes keeps working (read), until it adds the new ones", async () => {
+    const { tokenFor, forgetToken } = await import("../server/lib/googleWorkspace.ts");
+    const scopes: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_u: unknown, init?: { body?: unknown }) => {
+      const b = init?.body instanceof URLSearchParams ? init.body : new URLSearchParams(String(init?.body));
+      const claims = JSON.parse(Buffer.from(String(b.get("assertion")).split(".")[1], "base64url").toString());
+      scopes.push(claims.scope);
+      return claims.scope.includes("user.security") ? new Response(JSON.stringify({ error: "unauthorized_client" }), { status: 401 }) : new Response(JSON.stringify({ access_token: "old", expires_in: 3600 }), { status: 200 });
+    }));
+    try {
+      forgetToken();
+      const creds = { serviceAccountKey: JSON.stringify({ client_email: "legacy@proj.iam.gserviceaccount.com", private_key: PEM }), adminEmail: "admin@legacy.example" };
+      expect(await tokenFor(creds)).toBe("old");
+      expect(scopes).toHaveLength(2);
+      expect(scopes[0]).toContain("auth/drive");
+      expect(scopes[1]).toContain("drive.readonly");
+      expect(scopes[1]).not.toContain("user.security");
+    } finally {
+      forgetToken();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("a viewer can read the drive's members but not change them", async () => {
+    const { hashPassword } = await import("../server/lib/crypto.ts");
+    const [role] = await db().insert(schema.roles).values({ name: "Drive lecture", slug: "drive-read", audience: "client", clientId: clientA, permissions: ["clientGoogle.view", "clientGoogle.drive"] } as any).returning();
+    await db().insert(schema.users).values({ email: "drive@a.example", name: "Lecteur drive", kind: "client", clientId: clientA, roleId: role.id, passwordHash: await hashPassword(PASSWORD), mustChangePassword: false } as any);
+    const c = await signIn("drive@a.example");
+    for (const [m, p, b] of [["POST", "/api/client-google/drives", { name: "X" }], ["PUT", "/api/client-google/drives/d1", { name: "X" }], ["POST", "/api/client-google/drives/d1/members", { email: "x@a.example" }], ["DELETE", "/api/client-google/drives/d1/members/p1", undefined], ["PATCH", "/api/client-google/users/u1", { title: "x" }], ["POST", "/api/client-google/users/u1/sign-out", {}]] as const) {
+      expect((await call(m, p, { cookie: c, body: b as any })).status).toBe(403);
+    }
   });
 });
 

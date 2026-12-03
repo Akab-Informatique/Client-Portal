@@ -40,6 +40,14 @@ const key = (c: Context<AppEnv>, name = "id") => {
   return k;
 };
 const inDomain = (email: string, domain: string) => email.toLowerCase().endsWith(`@${domain}`);
+/** The delegated admin is the account the portal works through: it is never locked out, signed out or stripped of its security from here */
+async function notTheAdmin(w: { creds: GoogleCreds; adminEmail: string }, k: string) {
+  const email = await run(() => google.userEmail(w.creds, k));
+  if (email === w.adminEmail) throw new HTTPException(409, { message: "google_protected_account" });
+  return email;
+}
+const optText = (max: number) => z.string().trim().max(max).optional();
+const DRIVE_ROLES = z.enum(["organizer", "fileOrganizer", "writer", "commenter", "reader"]);
 
 export const clientGoogleRoutes = new Hono<AppEnv>()
   .get("/status", requirePermission("clientGoogle.view"), async (c) => {
@@ -146,4 +154,131 @@ export const clientGoogleRoutes = new Hono<AppEnv>()
     const w = await workspace(c);
     limit(c, "read", 120);
     return c.json(await run(() => google.sharedDrives(w.creds)));
+  })
+  .post("/drives", requirePermission("clientGoogle.manageDrives"), async (c) => {
+    const w = await workspace(c);
+    limit(c, "write", 30);
+    const p = await body(c, z.object({ name: zName }));
+    const d = await run(() => google.createDrive(w.creds, p.name));
+    await audit(w.actor, "client_google.drive_created", w.clientId, { drive: d.id, name: d.name });
+    return c.json(d, 201);
+  })
+  .put("/drives/:id", requirePermission("clientGoogle.manageDrives"), async (c) => {
+    const w = await workspace(c);
+    limit(c, "write", 60);
+    const k = key(c);
+    const p = await body(c, z.object({ name: zName }));
+    await run(() => google.renameDrive(w.creds, k, p.name));
+    await audit(w.actor, "client_google.drive_renamed", w.clientId, { drive: k, name: p.name });
+    return c.json({ ok: true });
+  })
+  .get("/drives/:id/members", requirePermission("clientGoogle.drive"), async (c) => {
+    const w = await workspace(c);
+    limit(c, "read", 300);
+    return c.json(await run(() => google.driveMembers(w.creds, key(c))));
+  })
+  .post("/drives/:id/members", requirePermission("clientGoogle.manageDrives"), async (c) => {
+    const w = await workspace(c);
+    limit(c, "write", 120);
+    const k = key(c);
+    const p = await body(c, z.object({ email: zEmail, role: DRIVE_ROLES.default("writer"), type: z.enum(["user", "group"]).default("user") }));
+    await run(() => google.addDriveMember(w.creds, k, { email: p.email.toLowerCase(), role: p.role, type: p.type }));
+    await audit(w.actor, "client_google.drive_member_added", w.clientId, { drive: k, email: p.email, role: p.role });
+    return c.json({ ok: true }, 201);
+  })
+  .put("/drives/:id/members/:member", requirePermission("clientGoogle.manageDrives"), async (c) => {
+    const w = await workspace(c);
+    limit(c, "write", 120);
+    const k = key(c);
+    const m = key(c, "member");
+    const p = await body(c, z.object({ role: DRIVE_ROLES }));
+    await run(() => google.setDriveMemberRole(w.creds, k, m, p.role));
+    await audit(w.actor, "client_google.drive_member_role", w.clientId, { drive: k, member: m, role: p.role });
+    return c.json({ ok: true });
+  })
+  .delete("/drives/:id/members/:member", requirePermission("clientGoogle.manageDrives"), async (c) => {
+    const w = await workspace(c);
+    limit(c, "write", 120);
+    const k = key(c);
+    const m = key(c, "member");
+    await run(() => google.removeDriveMember(w.creds, k, m));
+    await audit(w.actor, "client_google.drive_member_removed", w.clientId, { drive: k, member: m });
+    return c.json({ ok: true });
+  })
+
+  // ── one user, in detail: information, aliases, groups, security
+  .get("/users/:id", requirePermission("clientGoogle.view"), async (c) => {
+    const w = await workspace(c);
+    limit(c, "read", 600);
+    const k = key(c);
+    const [user, groups] = await Promise.all([run(() => google.user(w.creds, k)), run(() => google.userGroups(w.creds, k))]);
+    return c.json({ user, groups, protectedAccount: user.email.toLowerCase() === w.adminEmail });
+  })
+  .patch("/users/:id", requirePermission("clientGoogle.manageUsers"), async (c) => {
+    const w = await workspace(c);
+    limit(c, "write", 120);
+    const k = key(c);
+    const p = await body(
+      c,
+      z.object({
+        givenName: z.string().trim().min(1).max(60).optional(),
+        familyName: z.string().trim().min(1).max(60).optional(),
+        recoveryEmail: z.union([zEmail, z.literal("")]).optional(),
+        recoveryPhone: z.string().trim().regex(/^(\+\d{7,15})?$/, "phone").optional(),
+        title: optText(120),
+        department: optText(120),
+        workPhone: optText(40),
+        mustChangePassword: z.boolean().optional(),
+      }),
+    );
+    await run(() => google.updateUser(w.creds, k, p));
+    await audit(w.actor, "client_google.user_updated", w.clientId, { user: k, fields: Object.keys(p) });
+    return c.json({ ok: true });
+  })
+  .post("/users/:id/aliases", requirePermission("clientGoogle.manageUsers"), async (c) => {
+    const w = await workspace(c);
+    limit(c, "write", 60);
+    const k = key(c);
+    const p = await body(c, z.object({ alias: zEmail }));
+    if (!inDomain(p.alias, w.domain)) throw new HTTPException(400, { message: "google_wrong_domain" });
+    await run(() => google.addAlias(w.creds, k, p.alias.toLowerCase()));
+    await audit(w.actor, "client_google.alias_added", w.clientId, { user: k, alias: p.alias });
+    return c.json({ ok: true }, 201);
+  })
+  .delete("/users/:id/aliases/:alias", requirePermission("clientGoogle.manageUsers"), async (c) => {
+    const w = await workspace(c);
+    limit(c, "write", 60);
+    const k = key(c);
+    const a = key(c, "alias");
+    await run(() => google.removeAlias(w.creds, k, a));
+    await audit(w.actor, "client_google.alias_removed", w.clientId, { user: k, alias: a });
+    return c.json({ ok: true });
+  })
+  .post("/users/:id/sign-out", requirePermission("clientGoogle.manageUsers"), async (c) => {
+    const w = await workspace(c);
+    limit(c, "write", 60);
+    const k = key(c);
+    const email = await notTheAdmin(w, k);
+    await run(() => google.signOut(w.creds, k));
+    await audit(w.actor, "client_google.user_signed_out", w.clientId, { email });
+    return c.json({ ok: true });
+  })
+  .post("/users/:id/two-step/off", requirePermission("clientGoogle.manageUsers"), async (c) => {
+    const w = await workspace(c);
+    limit(c, "write", 30);
+    const k = key(c);
+    const email = await notTheAdmin(w, k);
+    await run(() => google.turnOffTwoStep(w.creds, k));
+    await audit(w.actor, "client_google.two_step_off", w.clientId, { email });
+    return c.json({ ok: true });
+  })
+  .post("/users/:id/backup-codes", requirePermission("clientGoogle.manageUsers"), async (c) => {
+    const w = await workspace(c);
+    limit(c, "write", 30);
+    const k = key(c);
+    const email = await notTheAdmin(w, k);
+    const codes = await run(() => google.backupCodes(w.creds, k));
+    await audit(w.actor, "client_google.backup_codes", w.clientId, { email });
+    // shown once to the person who asked; never stored
+    return c.json({ email, codes });
   });

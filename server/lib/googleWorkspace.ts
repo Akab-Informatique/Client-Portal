@@ -1,4 +1,4 @@
-import { createSign, randomInt } from "node:crypto";
+import { createSign, randomInt, randomUUID } from "node:crypto";
 
 /**
  * A company's own Google Workspace, reached with ITS service account (domain-wide delegation, impersonating a delegated admin of its own).
@@ -6,6 +6,14 @@ import { createSign, randomInt } from "node:crypto";
  * browser nor from the key file).
  */
 export const GOOGLE_SCOPES = [
+  "https://www.googleapis.com/auth/admin.directory.user",
+  "https://www.googleapis.com/auth/admin.directory.user.security",
+  "https://www.googleapis.com/auth/admin.directory.group",
+  "https://www.googleapis.com/auth/apps.licensing",
+  "https://www.googleapis.com/auth/drive",
+];
+/** What a company authorized before shared drives and security could be managed: still works (read the drives, users and groups) until it adds the two new scopes */
+export const LEGACY_SCOPES = [
   "https://www.googleapis.com/auth/admin.directory.user",
   "https://www.googleapis.com/auth/admin.directory.group",
   "https://www.googleapis.com/auth/apps.licensing",
@@ -39,6 +47,7 @@ export function parseKey(raw: string | undefined): Key {
 
 const b64 = (x: string | Buffer) => Buffer.from(x).toString("base64url");
 const tokens = new Map<string, { token: string; until: number }>();
+const legacy = new Set<string>();
 
 /** An access token for the delegated admin, kept in memory until a few minutes before it ends */
 export async function tokenFor(c: GoogleCreds): Promise<string> {
@@ -48,9 +57,22 @@ export async function tokenFor(c: GoogleCreds): Promise<string> {
   const cacheKey = `${key.client_email}|${admin}`;
   const hit = tokens.get(cacheKey);
   if (hit && hit.until > Date.now()) return hit.token;
+  // the full set of scopes first; a company that only authorized the older four keeps working with those
+  try {
+    return await tokenWith(key, admin, cacheKey, legacy.has(cacheKey) ? LEGACY_SCOPES : GOOGLE_SCOPES);
+  } catch (e) {
+    if (e instanceof GoogleError && e.code === "not_delegated" && !legacy.has(cacheKey)) {
+      const t = await tokenWith(key, admin, cacheKey, LEGACY_SCOPES);
+      legacy.add(cacheKey);
+      return t;
+    }
+    throw e;
+  }
+}
+async function tokenWith(key: Key, admin: string, cacheKey: string, scopes: string[]): Promise<string> {
   const iat = Math.floor(Date.now() / 1000);
   const head = b64(JSON.stringify({ alg: "RS256", typ: "JWT" }));
-  const claims = b64(JSON.stringify({ iss: key.client_email, sub: admin, scope: GOOGLE_SCOPES.join(" "), aud: TOKEN_URL, iat, exp: iat + 3600 }));
+  const claims = b64(JSON.stringify({ iss: key.client_email, sub: admin, scope: scopes.join(" "), aud: TOKEN_URL, iat, exp: iat + 3600 }));
   let sig: string;
   try {
     const signer = createSign("RSA-SHA256");
@@ -75,7 +97,10 @@ export async function tokenFor(c: GoogleCreds): Promise<string> {
   tokens.set(cacheKey, { token: j.access_token, until: Date.now() + Math.max(60, (j.expires_in ?? 3600) - 300) * 1000 });
   return j.access_token;
 }
-export const forgetToken = () => tokens.clear();
+export const forgetToken = () => {
+  tokens.clear();
+  legacy.clear();
+};
 
 async function call(c: GoogleCreds, method: string, url: string, body?: unknown): Promise<any> {
   const token = await tokenFor(c);
@@ -202,7 +227,107 @@ export const google = {
     return out;
   },
   async sharedDrives(c: GoogleCreds) {
-    const j = await call(c, "GET", `${DRIVE}/drives?useDomainAdminAccess=true&pageSize=100&fields=drives(id,name,createdTime)`);
-    return ((j?.drives as any[]) ?? []).map((d) => ({ id: String(d.id), name: String(d.name), created: d.createdTime ? String(d.createdTime).slice(0, 10) : null }));
+    const out: { id: string; name: string; created: string | null }[] = [];
+    let page: string | undefined;
+    for (let i = 0; i < 10; i++) {
+      const p = new URLSearchParams({ useDomainAdminAccess: "true", pageSize: "100", fields: "nextPageToken,drives(id,name,createdTime)" });
+      if (page) p.set("pageToken", page);
+      const j = await call(c, "GET", `${DRIVE}/drives?${p}`);
+      for (const d of (j?.drives as any[]) ?? []) out.push({ id: String(d.id), name: String(d.name), created: d.createdTime ? String(d.createdTime).slice(0, 10) : null });
+      page = j?.nextPageToken;
+      if (!page) break;
+    }
+    return out;
+  },
+  async createDrive(c: GoogleCreds, name: string) {
+    const j = await call(c, "POST", `${DRIVE}/drives?requestId=${enc(randomUUID())}&fields=id,name,createdTime`, { name });
+    return { id: String(j.id), name: String(j.name), created: j.createdTime ? String(j.createdTime).slice(0, 10) : null };
+  },
+  async renameDrive(c: GoogleCreds, id: string, name: string) {
+    await call(c, "PATCH", `${DRIVE}/drives/${enc(id)}?useDomainAdminAccess=true`, { name });
+  },
+  async driveMembers(c: GoogleCreds, id: string): Promise<DriveMember[]> {
+    const out: DriveMember[] = [];
+    let page: string | undefined;
+    for (let i = 0; i < 10; i++) {
+      const p = new URLSearchParams({ supportsAllDrives: "true", useDomainAdminAccess: "true", pageSize: "100", fields: "nextPageToken,permissions(id,emailAddress,role,type,displayName)" });
+      if (page) p.set("pageToken", page);
+      const j = await call(c, "GET", `${DRIVE}/files/${enc(id)}/permissions?${p}`);
+      for (const m of (j?.permissions as any[]) ?? []) out.push({ id: String(m.id), email: String(m.emailAddress ?? ""), name: String(m.displayName ?? m.emailAddress ?? ""), role: String(m.role ?? "reader"), type: String(m.type ?? "user") });
+      page = j?.nextPageToken;
+      if (!page) break;
+    }
+    return out;
+  },
+  async addDriveMember(c: GoogleCreds, id: string, m: { email: string; role: DriveRole; type: "user" | "group" }) {
+    await call(c, "POST", `${DRIVE}/files/${enc(id)}/permissions?supportsAllDrives=true&useDomainAdminAccess=true&sendNotificationEmail=false`, { type: m.type, role: m.role, emailAddress: m.email });
+  },
+  async setDriveMemberRole(c: GoogleCreds, id: string, permission: string, role: DriveRole) {
+    await call(c, "PATCH", `${DRIVE}/files/${enc(id)}/permissions/${enc(permission)}?supportsAllDrives=true&useDomainAdminAccess=true`, { role });
+  },
+  async removeDriveMember(c: GoogleCreds, id: string, permission: string) {
+    await call(c, "DELETE", `${DRIVE}/files/${enc(id)}/permissions/${enc(permission)}?supportsAllDrives=true&useDomainAdminAccess=true`);
+  },
+
+  // one user, in detail
+  async user(c: GoogleCreds, key: string): Promise<GUserDetail> {
+    const fields = "id,primaryEmail,name,suspended,isAdmin,isDelegatedAdmin,lastLoginTime,orgUnitPath,creationTime,aliases,recoveryEmail,recoveryPhone,isEnrolledIn2Sv,isEnforcedIn2Sv,changePasswordAtNextLogin,archived,organizations,phones";
+    const j = await call(c, "GET", `${DIRECTORY}/users/${enc(key)}?projection=full&fields=${enc(fields)}`);
+    const org = ((j?.organizations as any[]) ?? [])[0] ?? {};
+    const phones = (j?.phones as any[]) ?? [];
+    const phone = phones.find((p) => p?.type === "work") ?? phones[0] ?? {};
+    return {
+      ...mapUser(j),
+      givenName: String(j?.name?.givenName ?? ""),
+      familyName: String(j?.name?.familyName ?? ""),
+      aliases: ((j?.aliases as string[]) ?? []).map(String),
+      recoveryEmail: String(j?.recoveryEmail ?? ""),
+      recoveryPhone: String(j?.recoveryPhone ?? ""),
+      twoStep: Boolean(j?.isEnrolledIn2Sv),
+      twoStepEnforced: Boolean(j?.isEnforcedIn2Sv),
+      mustChangePassword: Boolean(j?.changePasswordAtNextLogin),
+      archived: Boolean(j?.archived),
+      title: String(org.title ?? ""),
+      department: String(org.department ?? ""),
+      workPhone: String(phone.value ?? ""),
+    };
+  },
+  async updateUser(c: GoogleCreds, key: string, u: UserEdit) {
+    const b: Record<string, unknown> = {};
+    if (u.givenName !== undefined || u.familyName !== undefined) b.name = { ...(u.givenName !== undefined ? { givenName: u.givenName } : {}), ...(u.familyName !== undefined ? { familyName: u.familyName } : {}) };
+    if (u.recoveryEmail !== undefined) b.recoveryEmail = u.recoveryEmail;
+    if (u.recoveryPhone !== undefined) b.recoveryPhone = u.recoveryPhone;
+    if (u.title !== undefined || u.department !== undefined) b.organizations = [{ primary: true, ...(u.title !== undefined ? { title: u.title } : {}), ...(u.department !== undefined ? { department: u.department } : {}) }];
+    if (u.workPhone !== undefined) b.phones = u.workPhone ? [{ type: "work", value: u.workPhone }] : [];
+    if (u.mustChangePassword !== undefined) b.changePasswordAtNextLogin = u.mustChangePassword;
+    await call(c, "PATCH", `${DIRECTORY}/users/${enc(key)}`, b);
+  },
+  async addAlias(c: GoogleCreds, key: string, alias: string) {
+    await call(c, "POST", `${DIRECTORY}/users/${enc(key)}/aliases`, { alias });
+  },
+  async removeAlias(c: GoogleCreds, key: string, alias: string) {
+    await call(c, "DELETE", `${DIRECTORY}/users/${enc(key)}/aliases/${enc(alias)}`);
+  },
+  async userGroups(c: GoogleCreds, key: string) {
+    const j = await call(c, "GET", `${DIRECTORY}/groups?userKey=${enc(key)}&maxResults=200&fields=groups(id,email,name)`);
+    return ((j?.groups as any[]) ?? []).map((g) => ({ id: String(g.id), email: String(g.email), name: String(g.name ?? g.email) }));
+  },
+  /** Signs the person out of every session and device (needs the security scope) */
+  async signOut(c: GoogleCreds, key: string) {
+    await call(c, "POST", `${DIRECTORY}/users/${enc(key)}/signOut`);
+  },
+  /** Turns off their two-step verification so they can set it up again (needs the security scope) */
+  async turnOffTwoStep(c: GoogleCreds, key: string) {
+    await call(c, "POST", `${DIRECTORY}/users/${enc(key)}/twoStepVerification/turnOff`);
+  },
+  /** New backup codes (the old ones stop working); shown once */
+  async backupCodes(c: GoogleCreds, key: string): Promise<string[]> {
+    await call(c, "POST", `${DIRECTORY}/users/${enc(key)}/verificationCodes/generate`);
+    const j = await call(c, "GET", `${DIRECTORY}/users/${enc(key)}/verificationCodes`);
+    return ((j?.items as any[]) ?? []).map((i) => String(i.verificationCode));
   },
 };
+export type DriveRole = "organizer" | "fileOrganizer" | "writer" | "commenter" | "reader";
+export type DriveMember = { id: string; email: string; name: string; role: string; type: string };
+export type UserEdit = { givenName?: string; familyName?: string; recoveryEmail?: string; recoveryPhone?: string; title?: string; department?: string; workPhone?: string; mustChangePassword?: boolean };
+export type GUserDetail = GUser & { givenName: string; familyName: string; aliases: string[]; recoveryEmail: string; recoveryPhone: string; twoStep: boolean; twoStepEnforced: boolean; mustChangePassword: boolean; archived: boolean; title: string; department: string; workPhone: string };

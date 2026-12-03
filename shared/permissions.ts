@@ -733,9 +733,10 @@ export const MODULES = [
     permissions: [
       { key: "clientGoogle.view", label: { fr: "Voir Google Workspace", en: "See Google Workspace" }, description: { fr: "Voir la section, la liste des utilisateurs et des groupes (lecture seule)", en: "See the section, the user and group lists (read only)" } },
       { key: "clientGoogle.licenses", label: { fr: "Voir les licences", en: "See licenses" }, description: { fr: "Voir combien de licences sont attribuées par produit", en: "See how many licenses are assigned per product" } },
-      { key: "clientGoogle.manageUsers", label: { fr: "Gérer les utilisateurs", en: "Manage users" }, description: { fr: "Créer un utilisateur, réinitialiser un mot de passe, suspendre ou réactiver un compte", en: "Create a user, reset a password, suspend or reactivate an account" } },
+      { key: "clientGoogle.manageUsers", label: { fr: "Gérer les utilisateurs", en: "Manage users" }, description: { fr: "Créer un utilisateur, modifier ses informations, réinitialiser le mot de passe, la sécurité (déconnexion, double authentification), suspendre ou réactiver un compte", en: "Create a user, edit their information, reset the password, security (sign-out, two-step verification), suspend or reactivate an account" } },
       { key: "clientGoogle.manageGroups", label: { fr: "Gérer les groupes et listes de distribution", en: "Manage groups and distribution lists" }, description: { fr: "Créer ou supprimer un groupe, ajouter ou retirer des membres", en: "Create or delete a group, add or remove members" } },
       { key: "clientGoogle.drive", label: { fr: "Voir les disques partagés", en: "See shared drives" }, description: { fr: "Voir les disques partagés Google Drive de l'organisation", en: "See the organization's shared Google Drives" } },
+      { key: "clientGoogle.manageDrives", label: { fr: "Gérer les disques partagés", en: "Manage shared drives" }, description: { fr: "Créer un disque partagé, le renommer, ajouter ou retirer des membres et changer leur accès", en: "Create a shared drive, rename it, add or remove members and change their access" } },
     ],
   },
   // Client portal › Gestion O365: every right is granular and given by hand (never in the default group)

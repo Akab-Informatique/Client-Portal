@@ -24,7 +24,7 @@ const common = {
     noItems: "Rien à afficher pour l'instant.",
     help: {
       microsoft365: "Dans le portail Entra de votre entreprise, créez une inscription d'application, ajoutez-lui un secret client et donnez-lui ces autorisations d'application (puis « Accorder le consentement administrateur ») : User.ReadWrite.All, Organization.Read.All et LicenseAssignment.ReadWrite.All.",
-      google: "Dans Google Cloud, créez un compte de service et téléchargez sa clé JSON, activez les API Admin SDK, Enterprise License Manager et Drive, puis dans la console d'administration Google (Sécurité › Contrôle des accès et des données › Contrôles des API › Délégation à l'échelle du domaine) autorisez l'ID client du compte de service pour ces portées : admin.directory.user, admin.directory.group, apps.licensing, drive.readonly. Le courriel ci-dessous est celui d'un super administrateur au nom duquel le portail agit.",
+      google: "Dans Google Cloud, créez un compte de service et téléchargez sa clé JSON, activez les API Admin SDK, Enterprise License Manager et Drive, puis dans la console d'administration Google (Sécurité › Contrôle des accès et des données › Contrôles des API › Délégation à l'échelle du domaine) autorisez l'ID client du compte de service pour ces portées : admin.directory.user, admin.directory.user.security, admin.directory.group, apps.licensing, drive. Le courriel ci-dessous est celui d'un super administrateur au nom duquel le portail agit.",
     },
     items: { zones: "Vos zones", domains: "Vos noms de domaine", organization: "Votre organisation" },
     dataError: "Impossible de lire les données du service pour l'instant.",
@@ -97,7 +97,7 @@ const common = {
     noItems: "Nothing to show yet.",
     help: {
       microsoft365: "In your company's Entra portal, create an app registration, add a client secret to it and give it these application permissions (then \"Grant admin consent\"): User.ReadWrite.All, Organization.Read.All and LicenseAssignment.ReadWrite.All.",
-      google: "In Google Cloud, create a service account and download its JSON key, turn on the Admin SDK, Enterprise License Manager and Drive APIs, then in the Google Admin console (Security › Access and data control › API controls › Domain-wide delegation) authorize the service account's client ID for these scopes: admin.directory.user, admin.directory.group, apps.licensing, drive.readonly. The email below is a super administrator the portal acts as.",
+      google: "In Google Cloud, create a service account and download its JSON key, turn on the Admin SDK, Enterprise License Manager and Drive APIs, then in the Google Admin console (Security › Access and data control › API controls › Domain-wide delegation) authorize the service account's client ID for these scopes: admin.directory.user, admin.directory.user.security, admin.directory.group, apps.licensing, drive. The email below is a super administrator the portal acts as.",
     },
     items: { zones: "Your zones", domains: "Your domains", organization: "Your organization" },
     dataError: "The service's data cannot be read right now.",
