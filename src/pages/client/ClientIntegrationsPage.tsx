@@ -65,7 +65,8 @@ export function IntegrationCard({ view, base, queryKey = KEY, showData = true }:
   const confirm = useConfirm();
   const can = useCan();
   // a company using its parent's setup cannot change it from here
-  const manage = can("clientIntegrations.manage") && !view.inheritedFrom;
+  // AKAB sets it up on a client's behalf through the admin routes (base), which check their own right; a client needs the right in its portal
+  const manage = (Boolean(base) || can("clientIntegrations.manage")) && !view.inheritedFrom;
   const lang = i18n.language === "en" ? "en" : "fr";
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(view.fields.filter((f) => !f.secret).map((f) => [f.key, f.value ?? ""])));
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
