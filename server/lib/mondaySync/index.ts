@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { db, schema } from "../../db/index.ts";
 import { audit } from "../audit.ts";
 import type { AuthContext } from "../auth.ts";
-import { rowOf, valuesOf } from "../clientIntegrations.ts";
+import { effectiveRow, valuesOf } from "../clientIntegrations.ts";
 import { ticketSource } from "../ticketSource.ts";
 import { addUpdate, boardItems, changeColumns, itemUpdatedAt } from "./api.ts";
 import { HANDLERS } from "./handlers/index.ts";
@@ -42,7 +42,8 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
   const handler = handlers.find((h) => h.match({ id: client.id, name: client.name }));
   if (!handler) throw new Error("no_handler");
   if (client.companyId == null) throw new Error("client_no_company");
-  const row = await rowOf(clientId, "monday");
+  // its own Monday, or the one its parent company shares with its children
+  const { row } = await effectiveRow(clientId, "monday");
   const values = valuesOf(row);
   if (!row?.assigned || !row.enabled || !values.apiToken) throw new Error("not_connected");
   const token = values.apiToken;
@@ -129,14 +130,14 @@ export async function mondayTick(): Promise<void> {
   if (ticking || handlers.length === 0) return;
   ticking = true;
   try {
-    const rows = await db()
-      .select({ clientId: schema.clientIntegrations.clientId })
-      .from(schema.clientIntegrations)
-      .where(and(eq(schema.clientIntegrations.type, "monday"), eq(schema.clientIntegrations.enabled, true), eq(schema.clientIntegrations.assigned, true)));
-    for (const { clientId } of rows) {
-      const client = await clientOf(clientId);
-      const h = client && handlers.find((x) => x.match({ id: client.id, name: client.name }));
+    // every client that has a handler, with its own Monday or the one its parent shares
+    const all = await db().select({ id: schema.clients.id, name: schema.clients.name }).from(schema.clients);
+    for (const client of all) {
+      const clientId = client.id;
+      const h = handlers.find((x) => x.match({ id: client.id, name: client.name }));
       if (!h) continue;
+      const { row } = await effectiveRow(clientId, "monday");
+      if (!row?.assigned || !row.enabled) continue;
       const [s] = await db().select().from(schema.mondaySyncState).where(eq(schema.mondaySyncState.clientId, clientId));
       if (s?.lastRunAt && Date.now() - s.lastRunAt.getTime() < (h.everyMinutes ?? 5) * 60_000) continue;
       await runClient(clientId);

@@ -25,6 +25,11 @@ export type IntegrationView = {
   fields: { key: string; label: { fr: string; en: string }; secret: boolean; required: boolean; placeholder: string | null; value: string | null; hasValue: boolean }[];
   lastTest: { ok: boolean; at: string; verified: boolean; detail?: string } | null;
   hasData: boolean;
+  /** the parent company shares it with its children (the switch is on the parent's card) */
+  shareWithChildren?: boolean;
+  /** the company uses its parent's: the parent's name (read only) */
+  inheritedFrom?: string | null;
+  hasChildren?: boolean;
 };
 const KEY = ["client-integrations"];
 
@@ -59,7 +64,8 @@ export function IntegrationCard({ view, base, queryKey = KEY, showData = true }:
   const qc = useQueryClient();
   const confirm = useConfirm();
   const can = useCan();
-  const manage = can("clientIntegrations.manage");
+  // a company using its parent's setup cannot change it from here
+  const manage = can("clientIntegrations.manage") && !view.inheritedFrom;
   const lang = i18n.language === "en" ? "en" : "fr";
   const [values, setValues] = useState<Record<string, string>>(() => Object.fromEntries(view.fields.filter((f) => !f.secret).map((f) => [f.key, f.value ?? ""])));
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -86,6 +92,11 @@ export function IntegrationCard({ view, base, queryKey = KEY, showData = true }:
       const reason = r.detail ? (t(`clientIntegrations.reasons.${r.detail}`, { defaultValue: r.detail }) as string) : "";
       setMessage(r.ok ? { ok: true, text: r.verified ? t("clientIntegrations.testOk") : t("clientIntegrations.testSaved") } : { ok: false, text: t("clientIntegrations.testFailed", { reason }) });
     },
+    onError: fail,
+  });
+  const share = useMutation({
+    mutationFn: (v: boolean) => api.put<IntegrationView>(`${path}/share`, { share: v }),
+    onSuccess: (next) => done(next),
     onError: fail,
   });
   const disconnect = useMutation({
@@ -117,7 +128,8 @@ export function IntegrationCard({ view, base, queryKey = KEY, showData = true }:
           <span className="size-1.5 rounded-full bg-current" /> {t(`clientIntegrations.status.${state}`)}
         </Badge>
       </div>
-      {help && <p className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">{help}</p>}
+      {view.inheritedFrom && <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-200">{t("clientIntegrations.inherited", { parent: view.inheritedFrom })}</p>}
+      {!view.inheritedFrom && help && <p className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">{help}</p>}
       <form
         className="space-y-3"
         onSubmit={(e) => {
@@ -173,6 +185,15 @@ export function IntegrationCard({ view, base, queryKey = KEY, showData = true }:
         )}
         {message && <p className={cn("text-xs", message.ok ? "text-emerald-400" : "text-destructive")}>{message.text}</p>}
       </form>
+      {can("clientIntegrations.manage") && !view.inheritedFrom && view.hasChildren && !base && (
+        <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
+          <Switch checked={Boolean(view.shareWithChildren)} disabled={!view.connected || share.isPending} onCheckedChange={(v) => share.mutate(v)} className="mt-0.5" />
+          <span>
+            <span className="block font-medium">{t("clientIntegrations.share")}</span>
+            <span className="block text-xs text-muted-foreground">{t("clientIntegrations.shareHint")}</span>
+          </span>
+        </label>
+      )}
       {showData && view.hasData && view.enabled && view.connected && <Data type={view.type} />}
     </Pane>
   );

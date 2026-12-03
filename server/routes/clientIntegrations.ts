@@ -8,7 +8,13 @@ import { audit } from "../lib/audit.ts";
 import { rateLimit } from "../lib/http.ts";
 import { body, zUuid } from "../lib/validate.ts";
 import { runClient, syncStatus } from "../lib/mondaySync/index.ts";
-import { CLIENT_INTEGRATIONS, clearValues, defOf, offTypes, rowOf, runTest, saveValues, setTypeAvailable, valuesOf, viewOf } from "../lib/clientIntegrations.ts";
+import { CLIENT_INTEGRATIONS, clearValues, defOf, effectiveRow, offTypes, rowOf, runTest, saveValues, setTypeAvailable, valuesOf, viewOf } from "../lib/clientIntegrations.ts";
+
+/** Companies whose parent is this one */
+async function hasChildren(clientId: string): Promise<boolean> {
+  const [x] = await db().select({ id: schema.clients.id }).from(schema.clients).where(eq(schema.clients.parentId, clientId)).limit(1);
+  return Boolean(x);
+}
 
 const companyOf = (a: AuthContext) => {
   if (a.user.kind !== "client" || !a.user.clientId) throw new HTTPException(403, { message: "Forbidden" });
@@ -25,7 +31,37 @@ export const clientIntegrationRoutes = new Hono<AppEnv>()
     const clientId = companyOf(auth(c));
     const rows = await db().select().from(schema.clientIntegrations).where(and(eq(schema.clientIntegrations.clientId, clientId), eq(schema.clientIntegrations.assigned, true)));
     const off = new Set(await offTypes());
-    return c.json(CLIENT_INTEGRATIONS.flatMap((d) => (!off.has(d.key) && rows.some((r) => r.type === d.key) ? [viewOf(d, rows.find((r) => r.type === d.key))] : [])));
+    const kids = await hasChildren(clientId);
+    const out = [];
+    for (const d of CLIENT_INTEGRATIONS) {
+      if (off.has(d.key)) continue;
+      const mine = rows.find((r) => r.type === d.key);
+      // the company's own, or (when it has none connected) the one its parent shares with its children
+      const eff = await effectiveRow(clientId, d.key);
+      if (eff.from) out.push({ ...viewOf(d, eff.row, eff.from), hasChildren: kids });
+      else if (mine) out.push({ ...viewOf(d, mine), hasChildren: kids });
+    }
+    return c.json(out);
+  })
+  /** The parent company shares (or stops sharing) its setup with its children: they use it without a token of their own */
+  .put("/:type/share", requirePermission("clientIntegrations.manage"), async (c) => {
+    const a = auth(c);
+    const clientId = companyOf(a);
+    const def = defOf(c.req.param("type"));
+    const cur = def ? await rowOf(clientId, def.key) : undefined;
+    if (!def || !cur?.assigned) throw new HTTPException(404, { message: "not_found" });
+    if (!(await hasChildren(clientId))) throw new HTTPException(409, { message: "no_children" });
+    const p = await body(c, z.object({ share: z.boolean() }));
+    const config = { ...(cur.config ?? {}) };
+    if (p.share) config.shareWithChildren = "1";
+    else delete config.shareWithChildren;
+    const [row] = await db()
+      .update(schema.clientIntegrations)
+      .set({ config, updatedBy: a.user.id, updatedAt: new Date() })
+      .where(and(eq(schema.clientIntegrations.clientId, clientId), eq(schema.clientIntegrations.type, def.key)))
+      .returning();
+    await audit(a.user.id, "client_integration.share_children", clientId, { type: def.key, share: p.share });
+    return c.json({ ...viewOf(def, row), hasChildren: true });
   })
   .put("/:type", requirePermission("clientIntegrations.manage"), async (c) => {
     const a = auth(c);
@@ -65,7 +101,7 @@ export const clientIntegrationRoutes = new Hono<AppEnv>()
     const clientId = companyOf(auth(c));
     if (!rateLimit(`client-integration-data:${clientId}`, 30, 60_000).ok) throw new HTTPException(429, { message: "rate_limited" });
     const def = defOf(c.req.param("type"));
-    const row = def ? await rowOf(clientId, def.key) : undefined;
+    const row = def ? (await effectiveRow(clientId, def.key)).row : undefined;
     if (!def?.data || !row?.assigned || !row.enabled || (await offTypes()).includes(def.key)) throw new HTTPException(404, { message: "not_found" });
     const view = viewOf(def, row);
     if (!view.connected) throw new HTTPException(409, { message: "not_connected" });

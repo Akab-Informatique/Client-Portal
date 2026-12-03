@@ -660,3 +660,60 @@ describe("Monday two-way sync (a handler coded per client)", () => {
     void co;
   });
 });
+
+describe("a parent company shares its integration with its children", () => {
+  it("one setup on the parent serves the children (Monday data and sync); only the parent turns it on; nothing leaks", async () => {
+    const { setMondayHandlers, syncClient } = await import("../server/lib/mondaySync/index.ts");
+    const { ticketSource } = await import("../server/lib/ticketSource.ts");
+    const known = (await (await ticketSource({ all: true })).companies())[0]!;
+    await db().update(schema.clients).set({ autotaskId: known.id }).where(eq(schema.clients.id, clientB));
+    await db().update(schema.clients).set({ parentId: clientA }).where(eq(schema.clients.id, clientB));
+    const realFetch = globalThis.fetch;
+    const tokens: string[] = [];
+    globalThis.fetch = (async (url: any, init: any) => {
+      if (!String(url).startsWith("https://api.monday.com/")) return realFetch(url, init);
+      tokens.push(String(init.headers.authorization));
+      const { query } = JSON.parse(init.body);
+      const ok = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200 });
+      if (/boards\(limit/.test(query)) return ok({ boards: [{ id: "1", name: "CRM parent", state: "active", board_kind: "public" }] });
+      if (/boards\(ids/.test(query)) return ok({ boards: [{ items_page: { cursor: null, items: [{ id: "21", name: "Poste à installer", updated_at: "2026-12-03T10:00:00Z", url: "https://x.monday.com/boards/1/pulses/21", column_values: [] }] } }] });
+      return ok({});
+    }) as typeof fetch;
+    try {
+      await call("PUT", `/api/admin/client-integrations/clients/${clientA}/monday`, { cookie: admin, body: { assigned: true } });
+      await call("PUT", `/api/admin/client-integrations/clients/${clientA}/monday/setup`, { cookie: admin, body: { values: { apiToken: "PARENT-TOKEN" }, enabled: true } });
+      // not shared yet: the child has nothing
+      expect((await call("GET", "/api/client-integrations", { cookie: a2 })).json.find((v: any) => v.type === "monday")).toBeUndefined();
+      // the parent sees it has children and turns the sharing on; a company without children cannot
+      expect((await call("GET", "/api/client-integrations", { cookie: a1 })).json.find((v: any) => v.type === "monday")).toMatchObject({ hasChildren: true, shareWithChildren: false });
+      expect((await call("PUT", "/api/client-integrations/monday/share", { cookie: a2, body: { share: true } })).status).toBe(404);
+      expect((await call("PUT", "/api/client-integrations/monday/share", { cookie: a1, body: { share: true } })).json).toMatchObject({ shareWithChildren: true });
+
+      // the child now has it, read only, with nothing of the parent's token shown
+      const mine = (await call("GET", "/api/client-integrations", { cookie: a2 })).json.find((v: any) => v.type === "monday");
+      expect(mine).toMatchObject({ assigned: true, connected: true, enabled: true, inheritedFrom: expect.any(String), shareWithChildren: false });
+      expect(JSON.stringify(mine)).not.toMatch(/PARENT-TOKEN/);
+      expect((await call("PUT", "/api/client-integrations/monday", { cookie: a2, body: { values: { apiToken: "MINE" } } })).status).toBe(404);
+      expect((await call("PUT", "/api/client-integrations/monday/share", { cookie: a2, body: { share: false } })).status).toBe(404);
+      // its boards are read with the parent's token
+      expect((await call("GET", "/api/client-integrations/monday/data", { cookie: a2 })).json.boards).toEqual([{ id: "1", name: "CRM parent", kind: "public" }]);
+      expect(tokens.pop()).toBe("PARENT-TOKEN");
+
+      // the child's own tickets are synced through the shared connection
+      setMondayHandlers([{ match: (c) => c.id === clientB, boards: ["1"], toTicket: (item) => ({ title: item.name, description: "", contactId: null, assigneeId: null, priority: "medium", dueDate: "2026-12-20" }) }]);
+      expect(await syncClient(clientB)).toMatchObject({ items: 1, created: 1 });
+      const [link] = await db().select().from(schema.mondayLinks).where(eq(schema.mondayLinks.clientId, clientB));
+      expect(link).toBeTruthy();
+
+      // stops when the parent stops sharing, or turns it off
+      await call("PUT", "/api/client-integrations/monday/share", { cookie: a1, body: { share: false } });
+      expect((await call("GET", "/api/client-integrations", { cookie: a2 })).json.find((v: any) => v.type === "monday")).toBeUndefined();
+      await expect(syncClient(clientB)).rejects.toThrow("not_connected");
+    } finally {
+      globalThis.fetch = realFetch;
+      setMondayHandlers([]);
+      await db().update(schema.clients).set({ parentId: null }).where(eq(schema.clients.id, clientB));
+      await call("PUT", `/api/admin/client-integrations/clients/${clientA}/monday`, { cookie: admin, body: { assigned: false } });
+    }
+  });
+});

@@ -5,7 +5,7 @@ import { auth, requirePermission, type AppEnv } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { rateLimit } from "../lib/http.ts";
 import { body, zEmail, zName } from "../lib/validate.ts";
-import { defOf, offTypes, rowOf, valuesOf } from "../lib/clientIntegrations.ts";
+import { defOf, effectiveRow, offTypes, valuesOf } from "../lib/clientIntegrations.ts";
 import { GoogleError, google, tempPassword, validKey, type GoogleCreds } from "../lib/googleWorkspace.ts";
 
 /**
@@ -21,7 +21,7 @@ async function workspace(c: Context<AppEnv>): Promise<{ creds: GoogleCreds; clie
   const a = auth(c);
   if (a.user.kind !== "client" || !a.user.clientId || a.viewAs) throw new HTTPException(403, { message: "Forbidden" });
   const def = defOf("google");
-  const row = await rowOf(a.user.clientId, "google");
+  const { row } = await effectiveRow(a.user.clientId, "google");
   if (!def || !row?.assigned || !row.enabled || (await offTypes()).includes("google")) throw new HTTPException(404, { message: "not_found" });
   const v = valuesOf(row);
   if (!v.serviceAccountKey || !v.adminEmail) throw new HTTPException(409, { message: "not_connected" });

@@ -308,16 +308,20 @@ export function valuesOf(row: Row | undefined): Record<string, string> {
 const connected = (def: Def, values: Record<string, string>) => def.fields.filter((f) => f.required).every((f) => Boolean(values[f.key]));
 
 /** What a company (or the admin) sees of one integration: the fields with their non-secret values, and which secrets are set. Never a secret. */
-export function viewOf(def: Def, row: Row | undefined) {
+export function viewOf(def: Def, row: Row | undefined, inheritedFrom: { id: string; name: string } | null = null) {
   const values = valuesOf(row);
   return {
+    /** a parent company shares it with its children (the switch is on the parent's card) */
+    shareWithChildren: !inheritedFrom && row?.config?.shareWithChildren === "1",
+    /** the company uses its parent's: the name of that parent (read only here, nothing of it is shown) */
+    inheritedFrom: inheritedFrom?.name ?? null,
     type: def.key,
     name: def.name,
     description: def.description,
-    assigned: Boolean(row?.assigned),
+    assigned: inheritedFrom ? true : Boolean(row?.assigned),
     enabled: Boolean(row?.enabled),
     connected: connected(def, values),
-    fields: def.fields.map((f) => ({ key: f.key, label: f.label, secret: f.secret, required: f.required, placeholder: f.placeholder ?? null, value: f.secret ? null : (values[f.key] ?? ""), hasValue: Boolean(values[f.key]) })),
+    fields: def.fields.map((f) => ({ key: f.key, label: f.label, secret: f.secret, required: f.required, placeholder: f.placeholder ?? null, value: f.secret || inheritedFrom ? null : (values[f.key] ?? ""), hasValue: Boolean(values[f.key]) })),
     lastTest: row?.lastTest ?? null,
     hasData: Boolean(def.data),
     updatedAt: row?.updatedAt ?? null,
@@ -327,6 +331,28 @@ export function viewOf(def: Def, row: Row | undefined) {
 export async function rowOf(clientId: string, type: string): Promise<Row | undefined> {
   const [row] = await db().select().from(schema.clientIntegrations).where(and(eq(schema.clientIntegrations.clientId, clientId), eq(schema.clientIntegrations.type, type)));
   return row;
+}
+
+/**
+ * A company's integration as it really applies: its own when it has one connected, else the one of the nearest parent company that
+ * shares it with its children (a parent set up once serves every child; each child still syncs its own tickets). `from` names that parent.
+ */
+export async function effectiveRow(clientId: string, type: string): Promise<{ row: Row | undefined; from: { id: string; name: string } | null }> {
+  const own = await rowOf(clientId, type);
+  const def = defOf(type);
+  if (!def || (own?.assigned && connected(def, valuesOf(own)))) return { row: own, from: null };
+  let cur = clientId;
+  for (let i = 0; i < 5; i++) {
+    const [me] = await db().select({ parentId: schema.clients.parentId }).from(schema.clients).where(eq(schema.clients.id, cur));
+    if (!me?.parentId) break;
+    cur = me.parentId;
+    const row = await rowOf(cur, type);
+    if (row?.assigned && row.config?.shareWithChildren === "1" && connected(def, valuesOf(row))) {
+      const [p] = await db().select({ name: schema.clients.name }).from(schema.clients).where(eq(schema.clients.id, cur));
+      return { row, from: { id: cur, name: p?.name ?? "" } };
+    }
+  }
+  return { row: own, from: null };
 }
 
 /** Saves the values the company typed: a secret left empty keeps the saved one, a non-secret left empty clears it. */

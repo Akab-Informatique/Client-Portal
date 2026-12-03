@@ -5,7 +5,7 @@ import { auth, requirePermission, type AppEnv } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { rateLimit } from "../lib/http.ts";
 import { body, zName } from "../lib/validate.ts";
-import { defOf, offTypes, rowOf, valuesOf } from "../lib/clientIntegrations.ts";
+import { defOf, offTypes, effectiveRow, valuesOf } from "../lib/clientIntegrations.ts";
 import { M365Error, isGuid, m365, tempPassword, validId, type M365Creds } from "../lib/m365Tenant.ts";
 
 /**
@@ -16,7 +16,7 @@ async function tenant(c: Context<AppEnv>): Promise<{ creds: M365Creds; clientId:
   const a = auth(c);
   if (a.user.kind !== "client" || !a.user.clientId || a.viewAs) throw new HTTPException(403, { message: "Forbidden" });
   const def = defOf("microsoft365");
-  const row = await rowOf(a.user.clientId, "microsoft365");
+  const row = await effectiveRow(a.user.clientId, "microsoft365").then((x) => x.row);
   if (!def || !row?.assigned || !row.enabled || (await offTypes()).includes("microsoft365")) throw new HTTPException(404, { message: "not_found" });
   const v = valuesOf(row);
   if (!v.tenantId || !v.clientId || !v.clientSecret) throw new HTTPException(409, { message: "not_connected" });
