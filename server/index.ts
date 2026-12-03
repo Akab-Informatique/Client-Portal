@@ -22,6 +22,7 @@ import { pipelineTick } from "./lib/pipeline.ts";
 import { noteTick } from "./lib/personalNotes.ts";
 import { plannedTick } from "./lib/plannedTickets.ts";
 import { reminderTick } from "./lib/invoiceMail.ts";
+import { mondayTick } from "./lib/mondaySync/index.ts";
 import { reportsTick } from "./lib/reports.ts";
 
 await initDb();
@@ -79,6 +80,7 @@ setInterval(() => void plannedTick().catch((e) => console.warn("[planned tickets
 setInterval(() => void pipelineTick().catch((e) => console.warn("[pipeline] tick:", e instanceof Error ? e.message : e)), 60_000).unref();
 setInterval(() => void reminderTick().catch((e) => console.warn("[invoice reminders] tick:", e instanceof Error ? e.message : e)), 60_000).unref();
 // Scheduled reports (Québec time): the due ones run and are sent to their channels
+setInterval(() => void mondayTick().catch((e) => console.warn("[monday] tick:", e instanceof Error ? e.message : e)), 60_000).unref();
 setInterval(() => void reportsTick().catch((e) => console.warn("[reports] tick:", e instanceof Error ? e.message : e)), 60_000).unref();
 
 // Alerts before calendar events

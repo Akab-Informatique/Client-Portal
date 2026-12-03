@@ -73,6 +73,28 @@ export async function permissionsOfRole(roleId: string, kind: User["kind"], clie
   return effectivePermissions(kind, rolePerms, []);
 }
 
+/**
+ * What a client user may do in another company they entered through a grant: everything their home company gives them (role, groups,
+ * their own rights — inherited by default), plus the role chosen for that company and its default group, then that company's manual
+ * adjustments (a right added or taken away there only; a denial wins).
+ */
+export async function permissionsInCompany(user: User, companyId: string, roleId: string): Promise<PermissionKey[]> {
+  const [home, role, rows] = await Promise.all([
+    permissionsOf(user),
+    permissionsOfRole(roleId, "client", companyId),
+    db().select().from(schema.clientGrantOverrides).where(and(eq(schema.clientGrantOverrides.userId, user.id), eq(schema.clientGrantOverrides.clientId, companyId))),
+  ]);
+  const set = new Set<PermissionKey>([...home, ...role]);
+  for (const r of rows) {
+    if (!isPermissionKey(r.permission)) continue;
+    if (r.effect === "deny") set.delete(r.permission);
+  }
+  for (const r of rows) if (r.effect === "allow" && isPermissionKey(r.permission)) set.add(r.permission);
+  // a denial wins over an allow of the same right (the primary key allows one row per right, so this is only a safeguard)
+  for (const r of rows) if (r.effect === "deny" && isPermissionKey(r.permission)) set.delete(r.permission);
+  return [...set];
+}
+
 export async function createSession(c: Context, userId: string, mfaVerified: boolean): Promise<void> {
   const token = randomToken();
   await db()
@@ -153,7 +175,7 @@ export const loadAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
       if (row.user.kind === "client" && entered && entered !== row.user.clientId) {
         const grant = await usableGrant(row.user, entered);
         if (grant) {
-          effective = { ...base, user: { ...row.user, clientId: entered, roleId: grant.roleId }, permissions: await permissionsOfRole(grant.roleId, "client", entered) };
+          effective = { ...base, user: { ...row.user, clientId: entered, roleId: grant.roleId }, permissions: await permissionsInCompany(row.user, entered, grant.roleId) };
         } else {
           await db().update(schema.sessions).set({ activeClientId: null }).where(eq(schema.sessions.id, id));
         }

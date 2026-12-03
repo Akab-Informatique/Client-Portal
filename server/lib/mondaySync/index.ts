@@ -1,0 +1,147 @@
+import { createHash } from "node:crypto";
+import { and, eq } from "drizzle-orm";
+import { db, schema } from "../../db/index.ts";
+import { audit } from "../audit.ts";
+import type { AuthContext } from "../auth.ts";
+import { rowOf, valuesOf } from "../clientIntegrations.ts";
+import { ticketSource } from "../ticketSource.ts";
+import { addUpdate, boardItems, changeColumns, itemUpdatedAt } from "./api.ts";
+import { HANDLERS } from "./handlers/index.ts";
+import type { MondayHandler } from "./types.ts";
+
+/** Handlers can be replaced in tests */
+let handlers: MondayHandler[] = HANDLERS;
+export const setMondayHandlers = (h: MondayHandler[]) => {
+  handlers = h;
+};
+
+const SYSTEM = {} as AuthContext;
+const SOURCE = "monday";
+const day = (iso: string) => (iso ? iso.slice(0, 10) : "");
+
+/** The ticket fields that count as "the ticket changed" */
+const hashOf = (t: { title: string; status: string; priority: string; assignee: { id: string } | null; dueAt: string }) =>
+  createHash("sha256")
+    .update(JSON.stringify([t.title, t.status, t.priority, t.assignee?.id ?? null, day(t.dueAt)]))
+    .digest("hex")
+    .slice(0, 24);
+
+export type PassCounts = { items: number; created: number; toTicket: number; toMonday: number; skipped: number; errors: number };
+
+async function clientOf(clientId: string) {
+  const [c] = await db().select({ id: schema.clients.id, name: schema.clients.name, companyId: schema.clients.autotaskId }).from(schema.clients).where(eq(schema.clients.id, clientId));
+  return c;
+}
+
+const linkWhere = (clientId: string, boardId: string, itemId: string) => and(eq(schema.mondayLinks.clientId, clientId), eq(schema.mondayLinks.boardId, boardId), eq(schema.mondayLinks.itemId, itemId));
+
+/** One pass for one client: new items become tickets, changes go both ways. */
+export async function syncClient(clientId: string): Promise<PassCounts> {
+  const client = await clientOf(clientId);
+  if (!client) throw new Error("client_not_found");
+  const handler = handlers.find((h) => h.match({ id: client.id, name: client.name }));
+  if (!handler) throw new Error("no_handler");
+  if (client.companyId == null) throw new Error("client_no_company");
+  const row = await rowOf(clientId, "monday");
+  const values = valuesOf(row);
+  if (!row?.assigned || !row.enabled || !values.apiToken) throw new Error("not_connected");
+  const token = values.apiToken;
+  const src = await ticketSource({ all: true });
+  const counts: PassCounts = { items: 0, created: 0, toTicket: 0, toMonday: 0, skipped: 0, errors: 0 };
+
+  for (const boardId of handler.boards) {
+    const items = await boardItems(token, boardId);
+    const links = await db().select().from(schema.mondayLinks).where(and(eq(schema.mondayLinks.clientId, clientId), eq(schema.mondayLinks.boardId, boardId)));
+    const byItem = new Map(links.map((l) => [l.itemId, l]));
+    for (const item of items) {
+      counts.items++;
+      try {
+        const link = byItem.get(item.id);
+        if (!link) {
+          const draft = handler.toTicket(item);
+          if (!draft) {
+            counts.skipped++;
+            continue;
+          }
+          const made = await src.createSystem({ ...draft, companyId: client.companyId, source: SOURCE, queue: "" });
+          const t = await src.get(made.id);
+          await db().insert(schema.mondayLinks).values({ clientId, boardId, itemId: item.id, ticketId: made.id, itemUpdatedAt: item.updatedAt, ticketHash: t ? hashOf(t) : "", url: item.url });
+          counts.created++;
+          continue;
+        }
+        const t = await src.get(link.ticketId);
+        if (!t) {
+          counts.skipped++;
+          continue;
+        }
+        const mondayChanged = item.updatedAt !== link.itemUpdatedAt;
+        const ticketChanged = hashOf(t) !== link.ticketHash;
+        if (!mondayChanged && !ticketChanged) continue;
+        const portalWins = ticketChanged && (!mondayChanged || handler.prefer === "portal");
+        if (portalWins) {
+          const push = handler.toMonday?.(t, item) ?? null;
+          if (push?.columnValues && Object.keys(push.columnValues).length) await changeColumns(token, boardId, item.id, push.columnValues);
+          if (push?.update) await addUpdate(token, item.id, push.update);
+          const at = push ? await itemUpdatedAt(token, item.id) : item.updatedAt;
+          await db().update(schema.mondayLinks).set({ itemUpdatedAt: at || item.updatedAt, ticketHash: hashOf(t), syncedAt: new Date() }).where(linkWhere(clientId, boardId, item.id));
+          if (push) counts.toMonday++;
+        } else {
+          const patch = handler.toPatch?.(item, t) ?? null;
+          if (patch && Object.keys(patch).length) await src.update(t.id, patch, SYSTEM);
+          const fresh = patch ? await src.get(t.id) : t;
+          await db().update(schema.mondayLinks).set({ itemUpdatedAt: item.updatedAt, ticketHash: fresh ? hashOf(fresh) : link.ticketHash, syncedAt: new Date(), url: item.url }).where(linkWhere(clientId, boardId, item.id));
+          if (patch) counts.toTicket++;
+        }
+      } catch (e) {
+        counts.errors++;
+        console.warn("[monday] item", item.id, e instanceof Error ? e.message : e);
+      }
+    }
+  }
+  return counts;
+}
+
+/** Runs a pass and keeps its outcome (shown under Admin, Client integrations). */
+export async function runClient(clientId: string, actorId: string | null = null): Promise<{ ok: boolean; counts?: PassCounts; error?: string }> {
+  let out: { ok: boolean; counts?: PassCounts; error?: string };
+  try {
+    out = { ok: true, counts: await syncClient(clientId) };
+  } catch (e) {
+    out = { ok: false, error: (e instanceof Error ? e.message : String(e)).slice(0, 200) };
+  }
+  const set = { lastRunAt: new Date(), lastOk: out.ok, lastError: out.error ?? null, counts: (out.counts ?? {}) as Record<string, number> };
+  await db().insert(schema.mondaySyncState).values({ clientId, ...set }).onConflictDoUpdate({ target: schema.mondaySyncState.clientId, set });
+  if (actorId) await audit(actorId, "client_integration.monday_sync", clientId, { ok: out.ok, ...(out.counts ?? {}), error: out.error });
+  return out;
+}
+
+export async function syncStatus(clientId: string) {
+  const [s] = await db().select().from(schema.mondaySyncState).where(eq(schema.mondaySyncState.clientId, clientId));
+  const client = await clientOf(clientId);
+  const hasHandler = Boolean(client && handlers.some((h) => h.match({ id: client.id, name: client.name })));
+  const links = await db().select({ id: schema.mondayLinks.ticketId }).from(schema.mondayLinks).where(eq(schema.mondayLinks.clientId, clientId));
+  return { hasHandler, linked: links.length, lastRunAt: s?.lastRunAt ?? null, lastOk: s?.lastOk ?? null, lastError: s?.lastError ?? null, counts: s?.counts ?? {} };
+}
+
+let ticking = false;
+/** Every minute: each client that has a handler, a connected and enabled Monday and whose delay passed. */
+export async function mondayTick(): Promise<void> {
+  if (ticking || handlers.length === 0) return;
+  ticking = true;
+  try {
+    const rows = await db()
+      .select({ clientId: schema.clientIntegrations.clientId })
+      .from(schema.clientIntegrations)
+      .where(and(eq(schema.clientIntegrations.type, "monday"), eq(schema.clientIntegrations.enabled, true), eq(schema.clientIntegrations.assigned, true)));
+    for (const { clientId } of rows) {
+      const client = await clientOf(clientId);
+      const h = client && handlers.find((x) => x.match({ id: client.id, name: client.name }));
+      if (!h) continue;
+      const [s] = await db().select().from(schema.mondaySyncState).where(eq(schema.mondaySyncState.clientId, clientId));
+      if (s?.lastRunAt && Date.now() - s.lastRunAt.getTime() < (h.everyMinutes ?? 5) * 60_000) continue;
+      await runClient(clientId);
+    }
+  } finally {
+    ticking = false;
+  }
+}

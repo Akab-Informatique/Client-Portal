@@ -21,6 +21,7 @@ import { body, zEmail, zName, zOptText, zPhone, zUuid } from "../lib/validate.ts
 import {
   effectivePermissions,
   isPermissionKey,
+  MODULES,
   MASTER_ROLE,
   permissionsFor,
   type Audience,
@@ -38,20 +39,25 @@ async function grantsView(target: UserRow) {
   const [homeClient] = await d.select({ name: schema.clients.name }).from(schema.clients).where(eq(schema.clients.id, home));
   const [homeRole] = target.roleId ? await d.select({ name: schema.roles.name }).from(schema.roles).where(eq(schema.roles.id, target.roleId)) : [];
   const candidates = [];
+  const rolePerms = new Map<string, string[]>();
   for (const link of await chainOf(home)) {
     const [company] = await d.select({ name: schema.clients.name }).from(schema.clients).where(eq(schema.clients.id, link.id));
     if (!company) continue;
     const roles = await d
-      .select({ id: schema.roles.id, name: schema.roles.name })
+      .select({ id: schema.roles.id, name: schema.roles.name, permissions: schema.roles.permissions })
       .from(schema.roles)
       .where(and(eq(schema.roles.clientId, link.id), eq(schema.roles.audience, "client")))
       .orderBy(asc(schema.roles.name));
-    candidates.push({ id: link.id, name: company.name, relation: link.relation, roles });
+    for (const r of roles) rolePerms.set(r.id, (r.permissions as string[]) ?? []);
+    candidates.push({ id: link.id, name: company.name, relation: link.relation, roles: roles.map((r) => ({ ...r, permissions: rolePerms.get(r.id) ?? [] })) });
   }
   const grants = await grantsOf(target.id);
+  const overrides = await d.select().from(schema.clientGrantOverrides).where(eq(schema.clientGrantOverrides.userId, target.id));
   return {
     home: { clientId: home, clientName: homeClient?.name ?? null, roleId: target.roleId, roleName: homeRole?.name ?? null },
-    grants: grants.map((g) => ({ clientId: g.clientId, clientName: g.clientName, roleId: g.roleId, roleName: g.roleName })),
+    grants: grants.map((g) => ({ clientId: g.clientId, clientName: g.clientName, roleId: g.roleId, roleName: g.roleName, overrides: overrides.filter((o) => o.clientId === g.clientId).map((o) => ({ permission: o.permission, effect: o.effect })) })),
+    /** Everything the user holds in their home company: what they inherit in every other company unless adjusted there */
+    homePermissions: await permissionsOf(target),
     candidates,
   };
 }
@@ -640,7 +646,7 @@ export const adminRoutes = new Hono<AppEnv>()
     const a = auth(c);
     const target = await getUser(zUuid.parse(c.req.param("id")));
     if (target.kind !== "client" || !target.clientId) throw new HTTPException(400, { message: "not_client_user" });
-    const { grants } = await body(c, z.object({ grants: z.array(z.object({ clientId: zUuid, roleId: zUuid })).max(20) }));
+    const { grants } = await body(c, z.object({ grants: z.array(z.object({ clientId: zUuid, roleId: zUuid, overrides: z.array(z.object({ permission: z.string().max(100), effect: z.enum(["allow", "deny"]) })).max(400).default([]) })).max(20) }));
     const ids = grants.map((g) => g.clientId);
     if (new Set(ids).size !== ids.length) throw new HTTPException(400, { message: "duplicate_company" });
     const d = db();
@@ -653,9 +659,18 @@ export const adminRoutes = new Hono<AppEnv>()
     }
     const chain = await chainOf(target.clientId);
     if (grants.some((g) => !chain.some((x) => x.id === g.clientId))) throw new HTTPException(400, { message: "company_not_in_chain" });
+    // manual adjustments: only real client rights, once each
+    const clientKeys = new Set(MODULES.filter((m) => m.audience === "client").flatMap((m) => m.permissions.map((p) => p.key as string)));
+    for (const g of grants) {
+      const keys = g.overrides.map((o) => o.permission);
+      if (new Set(keys).size !== keys.length || keys.some((k) => !clientKeys.has(k))) throw new HTTPException(400, { message: "invalid_permission" });
+    }
     const before = (await grantsOf(target.id)).map((g) => ({ clientId: g.clientId, roleId: g.roleId }));
     await d.transaction(async (tx) => {
       await tx.delete(schema.clientUserGrants).where(eq(schema.clientUserGrants.userId, target.id));
+      await tx.delete(schema.clientGrantOverrides).where(eq(schema.clientGrantOverrides.userId, target.id));
+      const adj = grants.flatMap((g) => g.overrides.map((o) => ({ userId: target.id, clientId: g.clientId, permission: o.permission, effect: o.effect })));
+      if (adj.length) await tx.insert(schema.clientGrantOverrides).values(adj);
       if (grants.length) {
         await tx.insert(schema.clientUserGrants).values(grants.map((g) => ({ userId: target.id, clientId: g.clientId, roleId: g.roleId, createdBy: a.user.id })));
       }
@@ -666,7 +681,7 @@ export const adminRoutes = new Hono<AppEnv>()
         if (s.active && !keep.has(s.active)) await tx.update(schema.sessions).set({ activeClientId: null }).where(eq(schema.sessions.id, s.id));
       }
     });
-    await audit(a.user.id, "admin.grants_set", target.id, { before, after: grants.map((g) => ({ clientId: g.clientId, roleId: g.roleId })) });
+    await audit(a.user.id, "admin.grants_set", target.id, { before, after: grants.map((g) => ({ clientId: g.clientId, roleId: g.roleId, overrides: g.overrides })) });
     return c.json(await grantsView(target));
   })
 

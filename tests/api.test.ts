@@ -12291,6 +12291,42 @@ describe("client company grants", () => {
     expect(own.json.companies.map((x: any) => x.id)).toEqual([C.id]);
   });
 
+  it("rights of the home company are inherited in the other companies, and can be adjusted by hand there (a removal wins)", async () => {
+    const admin = await signIn("admin@akab.local");
+    const userRole = async (c: { id: string }) => (await roleOfClient(c.id, "client-user")).id;
+    // at home the person has one more right of their own
+    expect((await admin.put(`/api/admin/users/${plain}/permissions`, { overrides: [{ key: "clientTickets.all", effect: "allow" }] })).status).toBe(200);
+    const agent = await signIn("plain@grants.example");
+    expect((await agent.put("/api/portal/active-company", { clientId: C.id })).status).toBe(200);
+    // inherited: the right follows them into the child company (before this, the role of that company alone applied)
+    expect((await agent.get("/api/portal/tickets?scope=company")).status).toBe(200);
+    expect((await agent.get("/api/me")).json.permissions).toContain("clientTickets.all");
+    // the grants screen tells what is inherited and what was adjusted
+    const view = (await admin.get(`/api/admin/users/${plain}/grants`)).json;
+    expect(view.homePermissions).toContain("clientTickets.all");
+    expect(view.grants[0].overrides).toEqual([]);
+    // adjusted by hand for this company only: one right removed, another added
+    const put = await admin.put(`/api/admin/users/${plain}/grants`, { grants: [{ clientId: C.id, roleId: await userRole(C), overrides: [{ permission: "clientTickets.all", effect: "deny" }, { permission: "clientInvoices.view", effect: "allow" }] }] });
+    expect(put.status).toBe(200);
+    expect(put.json.grants[0].overrides).toEqual(expect.arrayContaining([{ permission: "clientTickets.all", effect: "deny" }, { permission: "clientInvoices.view", effect: "allow" }]));
+    const mine = (await agent.get("/api/me")).json.permissions;
+    expect(mine).not.toContain("clientTickets.all");
+    expect(mine).toContain("clientInvoices.view");
+    expect((await agent.get("/api/portal/tickets?scope=company")).status).toBe(403);
+    expect((await agent.get("/api/client-billing/invoices")).status).toBe(200);
+    // back home nothing of that adjustment applies
+    expect((await agent.put("/api/portal/active-company", { clientId: null })).status).toBe(200);
+    expect((await agent.get("/api/me")).json.permissions).toContain("clientTickets.all");
+    expect((await agent.get("/api/client-billing/invoices")).status).toBe(403);
+    // only real client rights, once each
+    const bad = (overrides: unknown[]) => admin.put(`/api/admin/users/${plain}/grants`, { grants: [{ clientId: C.id, roleId: put.json.grants[0].roleId, overrides }] });
+    expect((await bad([{ permission: "admin.staff", effect: "allow" }])).json.error).toBe("invalid_permission");
+    expect((await bad([{ permission: "clientTickets.all", effect: "allow" }, { permission: "clientTickets.all", effect: "deny" }])).json.error).toBe("invalid_permission");
+    // put the user back as the other tests expect
+    await admin.put(`/api/admin/users/${plain}/permissions`, { overrides: [] });
+    await admin.put(`/api/admin/users/${plain}/grants`, { grants: [{ clientId: C.id, roleId: await userRole(C) }] });
+  });
+
   it("a forged company (sibling, unrelated) is refused with 403; a company in the chain is enterable only with a grant", async () => {
     const agent = await signIn("kid@grants.example");
     expect((await agent.put("/api/portal/active-company", { clientId: S.id })).status).toBe(403);

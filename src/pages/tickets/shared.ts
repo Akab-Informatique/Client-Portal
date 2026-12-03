@@ -19,6 +19,8 @@ export type Viewer = { userId: string; name: string };
 export type TicketSummary = {
   id: number;
   number: string;
+  /** Where it came from (ticket_sources.key); "monday" = synced with the client's Monday */
+  source?: string;
   /** Short term (default, gold) or long term (orange) */
   term?: "short" | "long";
   title: string;

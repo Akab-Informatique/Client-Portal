@@ -3657,6 +3657,25 @@ export const clientUserGrants = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.clientId] })],
 );
 
+/**
+ * Rights adjusted by hand for one company a client user may enter: on top of what the user's home company gives them (inherited by
+ * default), a right added (allow) or taken away (deny) in that company only. A denial wins.
+ */
+export const clientGrantOverrides = pgTable(
+  "client_grant_overrides",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    permission: text("permission").notNull(),
+    effect: text("effect", { enum: ["allow", "deny"] }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.clientId, t.permission] })],
+);
+
 /** Reports: the built-in ones (key set, made at startup) and the custom ones (name, sources, period). */
 export type ReportConfig = { sources?: string[]; period?: 7 | 30 | 90; aiSummary?: boolean };
 export const reportDefinitions = pgTable(
@@ -4116,3 +4135,34 @@ export const clientIntegrations = pgTable(
   },
   (t) => [primaryKey({ columns: [t.clientId, t.type] })],
 );
+
+/** A Monday item tied to a portal ticket (two-way sync, code written per client in server/lib/mondaySync) */
+export const mondayLinks = pgTable(
+  "monday_links",
+  {
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    boardId: text("board_id").notNull(),
+    itemId: text("item_id").notNull(),
+    ticketId: integer("ticket_id").notNull(),
+    /** Monday's own updated_at as of the last sync */
+    itemUpdatedAt: text("item_updated_at").notNull().default(""),
+    /** Hash of the ticket fields as of the last sync, to know the ticket changed since */
+    ticketHash: text("ticket_hash").notNull().default(""),
+    url: text("url"),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: created(),
+  },
+  (t) => [uniqueIndex("monday_links_item_idx").on(t.clientId, t.boardId, t.itemId), uniqueIndex("monday_links_ticket_idx").on(t.ticketId)],
+);
+
+export const mondaySyncState = pgTable("monday_sync_state", {
+  clientId: uuid("client_id")
+    .primaryKey()
+    .references(() => clients.id, { onDelete: "cascade" }),
+  lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+  lastOk: boolean("last_ok"),
+  lastError: text("last_error"),
+  counts: jsonb("counts").$type<Record<string, number>>().notNull().default({}),
+});

@@ -469,3 +469,75 @@ describe("Gestion O365 in the client portal", () => {
     expect(JSON.stringify(logs)).not.toMatch(/temporaryPassword/);
   });
 });
+
+describe("Monday two-way sync (a handler coded per client)", () => {
+  it("makes tickets from items, marks them Monday, and keeps both sides in step", async () => {
+    const { setMondayHandlers, syncClient, runClient, syncStatus } = await import("../server/lib/mondaySync/index.ts");
+    const { ticketSource } = await import("../server/lib/ticketSource.ts");
+    const [co] = await db().select().from(schema.clients).where(eq(schema.clients.id, clientB));
+    // a company the ticket source knows
+    const known = (await (await ticketSource({ all: true })).companies())[0]!;
+    await db().update(schema.clients).set({ autotaskId: known.id }).where(eq(schema.clients.id, clientB));
+
+    let items = [{ id: "11", name: "Imprimante en panne", updated_at: "2026-12-01T10:00:00Z", url: "https://x.monday.com/boards/1/pulses/11", column_values: [{ id: "text", type: "text", text: "Salle 2", value: null, column: { title: "Détails" } }] }];
+    const writes: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: any, init: any) => {
+      if (!String(url).startsWith("https://api.monday.com/")) return realFetch(url, init);
+      const { query, variables } = JSON.parse(init.body);
+      const ok = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200 });
+      if (/change_multiple_column_values/.test(query)) {
+        writes.push(variables.v);
+        items = items.map((i) => ({ ...i, updated_at: "2026-12-01T12:00:00Z" }));
+        return ok({ change_multiple_column_values: { id: "11" } });
+      }
+      if (/create_update/.test(query)) return ok({ create_update: { id: "1" } });
+      if (/items\(ids/.test(query)) return ok({ items: [{ updated_at: items[0]!.updated_at }] });
+      if (/boards\(ids/.test(query)) return ok({ boards: [{ items_page: { cursor: null, items } }] });
+      return ok({});
+    }) as typeof fetch;
+    try {
+      setMondayHandlers([
+        {
+          match: (c) => c.id === clientB,
+          boards: ["1"],
+          toTicket: (item) => ({ title: item.name, description: item.columns["text"]?.text ?? "", contactId: null, assigneeId: null, priority: "medium", dueDate: "2026-12-20" }),
+          toPatch: (item) => ({ title: item.name }),
+          toMonday: (t) => ({ columnValues: { status: { label: t.status } } }),
+        },
+      ]);
+      // not connected yet
+      await expect(syncClient(clientB)).rejects.toThrow("not_connected");
+      await call("PUT", `/api/admin/client-integrations/clients/${clientB}/monday`, { cookie: admin, body: { assigned: true } });
+      await call("PUT", `/api/admin/client-integrations/clients/${clientB}/monday/setup`, { cookie: admin, body: { values: { apiToken: "TOK" }, enabled: true } });
+      // only admins run it
+      expect((await call("POST", `/api/admin/client-integrations/clients/${clientB}/monday/sync`, { cookie: tech, body: {} })).status).toBe(403);
+      const first = await call("POST", `/api/admin/client-integrations/clients/${clientB}/monday/sync`, { cookie: admin, body: {} });
+      expect(first.json).toMatchObject({ ok: true, counts: { items: 1, created: 1 }, status: { hasHandler: true, linked: 1 } });
+      const src = await ticketSource({ all: true });
+      const [link] = await db().select().from(schema.mondayLinks).where(eq(schema.mondayLinks.clientId, clientB));
+      let t = (await src.get(link!.ticketId))!;
+      expect(t.source).toBe("monday");
+      expect(t.title).toBe("Imprimante en panne");
+      // nothing changed: nothing happens
+      expect((await syncClient(clientB))).toMatchObject({ created: 0, toTicket: 0, toMonday: 0 });
+      // Monday changes -> the ticket follows
+      items = items.map((i) => ({ ...i, name: "Imprimante remplacée", updated_at: "2026-12-02T09:00:00Z" }));
+      expect(await syncClient(clientB)).toMatchObject({ toTicket: 1, toMonday: 0 });
+      t = (await src.get(link!.ticketId))!;
+      expect(t.title).toBe("Imprimante remplacée");
+      // the ticket changes -> Monday follows, and it does not echo back
+      await src.update(t.id, { priority: t.priority === "high" ? "low" : "high" }, {} as never);
+      expect(await syncClient(clientB)).toMatchObject({ toMonday: 1, toTicket: 0 });
+      expect(writes.length).toBe(1);
+      expect(await syncClient(clientB)).toMatchObject({ toMonday: 0, toTicket: 0 });
+      expect(await runClient(clientB)).toMatchObject({ ok: true });
+      expect((await syncStatus(clientB)).lastOk).toBe(true);
+    } finally {
+      globalThis.fetch = realFetch;
+      setMondayHandlers([]);
+      await call("PUT", `/api/admin/client-integrations/clients/${clientB}/monday`, { cookie: admin, body: { assigned: false } });
+    }
+    void co;
+  });
+});

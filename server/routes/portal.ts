@@ -3,7 +3,7 @@ import { HTTPException } from "hono/http-exception";
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "../db/index.ts";
-import { auth, permissionsOf, revokeUserSessions, permissionsOfRole, requirePermission, type AppEnv, type AuthContext } from "../lib/auth.ts";
+import { auth, permissionsOf, revokeUserSessions, permissionsInCompany, requirePermission, type AppEnv, type AuthContext } from "../lib/auth.ts";
 import { companiesOf, usableGrant } from "../lib/clientGrants.ts";
 import { createUser, linkContactOf } from "./admin.ts";
 import { forgetPasswordLinks } from "../lib/passwordLinks.ts";
@@ -129,7 +129,7 @@ export const portalRoutes = new Hono<AppEnv>()
       const wholeCompany = scope === "company";
       const lists = await Promise.all(
         companies.map(async (co) => {
-          const perms = co.home ? await permissionsOf(a.realUser) : await usableGrant(a.realUser, co.id).then((g) => (g ? permissionsOfRole(g.roleId, "client", co.id) : []));
+          const perms = co.home ? await permissionsOf(a.realUser) : await usableGrant(a.realUser, co.id).then((g) => (g ? permissionsInCompany(a.realUser, co.id, g.roleId) : []));
           if (!perms.includes("clientTickets.view")) return [];
           const cx = await ticketContext(a, co.id);
           if (!cx) return [];

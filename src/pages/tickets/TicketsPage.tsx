@@ -1149,6 +1149,7 @@ function TicketRow({
             <span className={cn("min-w-0 break-words font-medium", termTitle(tk.term))}>{tk.title}</span>
             <ManagedBadge managed={tk.managed} />
             <HiddenBadge hidden={tk.hiddenFromDelegates} />
+            {tk.source === "monday" && <span className="shrink-0 rounded-full border border-fuchsia-500/40 bg-fuchsia-500/10 px-1.5 text-[10px] font-semibold text-fuchsia-300" title="Monday">Monday</span>}
             {tk.checklist && tk.checklist.total > 0 && (
               <span
                 className={cn("flex shrink-0 items-center gap-0.5 rounded-full border px-1.5 text-[10px] font-semibold", tk.checklist.done === tk.checklist.total ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" : "border-border text-muted-foreground")}

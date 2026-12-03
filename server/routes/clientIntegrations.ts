@@ -7,6 +7,7 @@ import { auth, requirePermission, type AppEnv, type AuthContext } from "../lib/a
 import { audit } from "../lib/audit.ts";
 import { rateLimit } from "../lib/http.ts";
 import { body, zUuid } from "../lib/validate.ts";
+import { runClient, syncStatus } from "../lib/mondaySync/index.ts";
 import { CLIENT_INTEGRATIONS, clearValues, defOf, offTypes, rowOf, runTest, saveValues, setTypeAvailable, valuesOf, viewOf } from "../lib/clientIntegrations.ts";
 
 const companyOf = (a: AuthContext) => {
@@ -130,6 +131,15 @@ export const adminClientIntegrationRoutes = new Hono<AppEnv>()
     const result = await runTest(clientId, def);
     await audit(a.user.id, "client_integration.tested", clientId, { type: def.key, ok: result.ok, byAdmin: true });
     return c.json({ ...result, view: viewOf(def, await rowOf(clientId, def.key)) });
+  })
+  // Monday, two ways: what it does is coded per client (server/lib/mondaySync/handlers)
+  .get("/clients/:clientId/monday/sync", requirePermission("admin.clients"), async (c) => c.json(await syncStatus(zUuid.parse(c.req.param("clientId")))))
+  .post("/clients/:clientId/monday/sync", requirePermission("admin.clients"), async (c) => {
+    const a = auth(c);
+    const clientId = zUuid.parse(c.req.param("clientId"));
+    if (!rateLimit(`monday-sync:${a.user.id}`, 6, 60_000).ok) throw new HTTPException(429, { message: "rate_limited" });
+    const r = await runClient(clientId, a.user.id);
+    return c.json({ ...r, status: await syncStatus(clientId) });
   })
   .delete("/clients/:clientId/:type/setup", requirePermission("admin.clients"), async (c) => {
     const a = auth(c);

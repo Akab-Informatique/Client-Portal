@@ -166,6 +166,7 @@ export function ClientIntegrationsSection() {
                     <div className="ml-3 border-l-2 border-[color:var(--gold)]/30 pl-3">
                       <p className="mb-2 text-xs text-muted-foreground">{t("clientIntegrations.admin.setupFor", { name: client.name })}</p>
                       <IntegrationCard key={`${client.id}-${v.type}`} view={v} base={`/admin/client-integrations/clients/${client.id}/${v.type}/setup`} queryKey={["admin", "client-integrations", "client", client.id]} showData={false} />
+                      {v.type === "monday" && <MondaySyncPanel clientId={client.id} />}
                     </div>
                   )}
                   </div>
@@ -177,6 +178,45 @@ export function ClientIntegrationsSection() {
           )}
         </section>
       </div>
+    </div>
+  );
+}
+
+type MondayStatus = { hasHandler: boolean; linked: number; lastRunAt: string | null; lastOk: boolean | null; lastError: string | null; counts: Record<string, number> };
+
+/** Under a client's Monday card: what the coded sync did last, and a button to run it now. */
+function MondaySyncPanel({ clientId }: { clientId: string }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const key = ["admin", "monday-sync", clientId];
+  const { data } = useQuery({ queryKey: key, queryFn: () => api.get<MondayStatus>(`/admin/client-integrations/clients/${clientId}/monday/sync`) });
+  const run = useMutation({
+    mutationFn: () => api.post<{ ok: boolean; error?: string }>(`/admin/client-integrations/clients/${clientId}/monday/sync`, {}),
+    onSuccess: (r) => {
+      void qc.invalidateQueries({ queryKey: key });
+      if (!r.ok) toast.error(r.error ?? "error");
+    },
+    onError: () => toast.error(t("common.error", { defaultValue: "Error" })),
+  });
+  if (!data) return null;
+  return (
+    <div className="mt-3 rounded-lg border p-3 text-sm">
+      <p className="font-medium">{t("clientIntegrations.admin.mondaySync.title")}</p>
+      {!data.hasHandler ? (
+        <p className="mt-1 text-xs text-muted-foreground">{t("clientIntegrations.admin.mondaySync.none")}</p>
+      ) : (
+        <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+          <span>{t("clientIntegrations.admin.mondaySync.linked", { count: data.linked })}</span>
+          {data.lastRunAt && (
+            <span>
+              {t("clientIntegrations.admin.mondaySync.last")} : {dateTime(data.lastRunAt)} — {data.lastOk ? t("clientIntegrations.admin.mondaySync.ok") : `${t("clientIntegrations.admin.mondaySync.failed")} (${data.lastError ?? ""})`}
+            </span>
+          )}
+          <Button size="sm" variant="outline" disabled={run.isPending} onClick={() => run.mutate()}>
+            {run.isPending && <Loader2 className="size-3.5 animate-spin" />} {t("clientIntegrations.admin.mondaySync.run")}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
