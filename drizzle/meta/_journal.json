@@ -1436,6 +1436,13 @@
       "when": 1796245161099,
       "tag": "0204_mushy_red_hulk",
       "breakpoints": true
+    },
+    {
+      "idx": 205,
+      "version": "7",
+      "when": 1796259916135,
+      "tag": "0205_remove_client_roles",
+      "breakpoints": true
     }
   ]
 }

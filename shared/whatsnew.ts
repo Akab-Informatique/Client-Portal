@@ -8,6 +8,19 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-02.1",
+    date: "2026-12-02",
+    sections: [
+      {
+        fr: "Portail client",
+        en: "Client portal",
+        items: [
+          { fr: "Les rôles d'accès de tous les clients sont retirés : ils ne se recréent plus seuls, on les refait à la main dans Admin › Rôles et usagers › Clients (Nouveau rôle).", en: "The access roles of every client are removed: they are no longer recreated on their own, make them by hand in Admin › Roles and users › Clients (New role)." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-02.3",
     date: "2026-12-02",
     sections: [

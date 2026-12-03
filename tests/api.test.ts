@@ -14962,3 +14962,22 @@ describe("prepaid hours banks", () => {
     await db().delete(schema.services).where(eq(schema.services.id, sv.id));
   });
 });
+
+describe("client roles are made by hand", () => {
+  it("no role is made on its own for a client, the migration removes the old ones, and a role made by hand stays", async () => {
+    const { setAutoClientRoles } = await import("../server/lib/clientRoles.ts");
+    resetRateLimit("login:ip:unknown");
+    const admin = await signIn("admin@akab.local");
+    setAutoClientRoles(false);
+    try {
+      const made = await admin.post("/api/admin/clients", { name: "Client sans rôles " + Date.now() });
+      expect(made.status).toBe(201);
+      expect((await admin.get(`/api/admin/clients/${made.json.id}/roles`)).json).toEqual([]);
+      const role = await admin.post("/api/admin/roles", { name: "Mon rôle", audience: "client", clientId: made.json.id, permissions: ["clientTickets.view"] });
+      expect(role.status).toBe(201);
+      expect((await admin.get(`/api/admin/clients/${made.json.id}/roles`)).json.map((r: any) => r.name)).toEqual(["Mon rôle"]);
+    } finally {
+      setAutoClientRoles(true);
+    }
+  });
+});

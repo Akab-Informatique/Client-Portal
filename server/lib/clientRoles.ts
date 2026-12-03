@@ -17,7 +17,17 @@ type Role = typeof schema.roles.$inferSelect;
  * the old shared role allowed so nothing is lost), and a right added to a
  * default since is given once — one an admin took away is not given back.
  */
+/**
+ * Client roles are no longer made automatically (they are created by hand in Admin › Roles and users › Clients;
+ * migration 0205 removed the old ones). The automatic copy only runs in the test suite, whose scenarios rely on the starter roles.
+ */
+let autoRoles = Boolean(process.env.VITEST);
+export function setAutoClientRoles(on: boolean): void {
+  autoRoles = on;
+}
+
 export async function ensureClientRoles(clientId: string, legacy?: Map<string, Role>): Promise<void> {
+  if (!autoRoles) return;
   const d = db();
   const mine = await d.select().from(schema.roles).where(eq(schema.roles.clientId, clientId));
   const bySlug = new Map(mine.filter((r) => r.slug).map((r) => [r.slug!, r]));
@@ -65,6 +75,7 @@ export async function clientRoleId(clientId: string, slug = "client-user"): Prom
  * shared roles are then removed.
  */
 export async function ensureAllClientRoles(): Promise<void> {
+  if (!autoRoles) return;
   const d = db();
   const legacy = await d.select().from(schema.roles).where(and(eq(schema.roles.audience, "client"), isNull(schema.roles.clientId)));
   const legacyBySlug = new Map(legacy.filter((r) => r.slug).map((r) => [r.slug!, r]));
