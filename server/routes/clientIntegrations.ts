@@ -10,6 +10,26 @@ import { body, zUuid } from "../lib/validate.ts";
 import { runClient, syncStatus } from "../lib/mondaySync/index.ts";
 import { CLIENT_INTEGRATIONS, clearValues, defOf, effectiveRow, offTypes, rowOf, runTest, saveValues, setTypeAvailable, valuesOf, viewOf } from "../lib/clientIntegrations.ts";
 
+/** One right per integration: a person sees and uses the cards of the integrations their group names (on top of the view / manage rights) */
+const typeAllowed = (a: AuthContext, type: string) => a.permissions.includes(`clientIntegrations.${type}` as never);
+
+/** Turns the sharing with child companies on or off (the company itself, or AKAB for it) */
+async function setShare(clientId: string, def: NonNullable<ReturnType<typeof defOf>>, share: boolean, actorId: string, by: "company" | "admin") {
+  const cur = await rowOf(clientId, def.key);
+  if (!cur?.assigned) throw new HTTPException(404, { message: "not_found" });
+  if (!(await hasChildren(clientId))) throw new HTTPException(409, { message: "no_children" });
+  const config = { ...(cur.config ?? {}) };
+  if (share) config.shareWithChildren = "1";
+  else delete config.shareWithChildren;
+  const [row] = await db()
+    .update(schema.clientIntegrations)
+    .set({ config, updatedBy: actorId, updatedAt: new Date() })
+    .where(and(eq(schema.clientIntegrations.clientId, clientId), eq(schema.clientIntegrations.type, def.key)))
+    .returning();
+  await audit(actorId, "client_integration.share_children", clientId, { type: def.key, share, by });
+  return { ...viewOf(def, row), hasChildren: true };
+}
+
 /** Companies whose parent is this one */
 async function hasChildren(clientId: string): Promise<boolean> {
   const [x] = await db().select({ id: schema.clients.id }).from(schema.clients).where(eq(schema.clients.parentId, clientId)).limit(1);
@@ -34,7 +54,7 @@ export const clientIntegrationRoutes = new Hono<AppEnv>()
     const kids = await hasChildren(clientId);
     const out = [];
     for (const d of CLIENT_INTEGRATIONS) {
-      if (off.has(d.key)) continue;
+      if (off.has(d.key) || !typeAllowed(auth(c), d.key)) continue;
       const mine = rows.find((r) => r.type === d.key);
       // the company's own, or (when it has none connected) the one its parent shares with its children
       const eff = await effectiveRow(clientId, d.key);
@@ -48,27 +68,16 @@ export const clientIntegrationRoutes = new Hono<AppEnv>()
     const a = auth(c);
     const clientId = companyOf(a);
     const def = defOf(c.req.param("type"));
-    const cur = def ? await rowOf(clientId, def.key) : undefined;
-    if (!def || !cur?.assigned) throw new HTTPException(404, { message: "not_found" });
-    if (!(await hasChildren(clientId))) throw new HTTPException(409, { message: "no_children" });
+    if (!def || !typeAllowed(a, def.key)) throw new HTTPException(404, { message: "not_found" });
     const p = await body(c, z.object({ share: z.boolean() }));
-    const config = { ...(cur.config ?? {}) };
-    if (p.share) config.shareWithChildren = "1";
-    else delete config.shareWithChildren;
-    const [row] = await db()
-      .update(schema.clientIntegrations)
-      .set({ config, updatedBy: a.user.id, updatedAt: new Date() })
-      .where(and(eq(schema.clientIntegrations.clientId, clientId), eq(schema.clientIntegrations.type, def.key)))
-      .returning();
-    await audit(a.user.id, "client_integration.share_children", clientId, { type: def.key, share: p.share });
-    return c.json({ ...viewOf(def, row), hasChildren: true });
+    return c.json(await setShare(clientId, def, p.share, a.user.id, "company"));
   })
   .put("/:type", requirePermission("clientIntegrations.manage"), async (c) => {
     const a = auth(c);
     const clientId = companyOf(a);
     const def = defOf(c.req.param("type"));
     const cur = def ? await rowOf(clientId, def.key) : undefined;
-    if (!def || !cur?.assigned) throw new HTTPException(404, { message: "not_found" });
+    if (!def || !cur?.assigned || !typeAllowed(a, def.key)) throw new HTTPException(404, { message: "not_found" });
     const p = await body(c, z.object({ values: valuesInput, enabled: z.boolean().optional() }));
     if (p.values) for (const k of Object.keys(p.values)) if (!def.fields.some((f) => f.key === k)) throw new HTTPException(400, { message: "unknown_field" });
     const row = await saveValues(clientId, def, a.user.id, p);
@@ -81,7 +90,7 @@ export const clientIntegrationRoutes = new Hono<AppEnv>()
     if (!rateLimit(`client-integration-test:${clientId}`, 10, 60_000).ok) throw new HTTPException(429, { message: "rate_limited" });
     const def = defOf(c.req.param("type"));
     const cur = def ? await rowOf(clientId, def.key) : undefined;
-    if (!def || !cur?.assigned) throw new HTTPException(404, { message: "not_found" });
+    if (!def || !cur?.assigned || !typeAllowed(a, def.key)) throw new HTTPException(404, { message: "not_found" });
     const result = await runTest(clientId, def);
     await audit(a.user.id, "client_integration.tested", clientId, { type: def.key, ok: result.ok });
     return c.json({ ...result, view: viewOf(def, await rowOf(clientId, def.key)) });
@@ -91,7 +100,7 @@ export const clientIntegrationRoutes = new Hono<AppEnv>()
     const clientId = companyOf(a);
     const def = defOf(c.req.param("type"));
     const cur = def ? await rowOf(clientId, def.key) : undefined;
-    if (!def || !cur?.assigned) throw new HTTPException(404, { message: "not_found" });
+    if (!def || !cur?.assigned || !typeAllowed(a, def.key)) throw new HTTPException(404, { message: "not_found" });
     await clearValues(clientId, def.key, a.user.id);
     await audit(a.user.id, "client_integration.disconnected", clientId, { type: def.key });
     return c.json(viewOf(def, await rowOf(clientId, def.key)));
@@ -101,6 +110,7 @@ export const clientIntegrationRoutes = new Hono<AppEnv>()
     const clientId = companyOf(auth(c));
     if (!rateLimit(`client-integration-data:${clientId}`, 30, 60_000).ok) throw new HTTPException(429, { message: "rate_limited" });
     const def = defOf(c.req.param("type"));
+    if (def && !typeAllowed(auth(c), def.key)) throw new HTTPException(404, { message: "not_found" });
     const row = def ? (await effectiveRow(clientId, def.key)).row : undefined;
     if (!def?.data || !row?.assigned || !row.enabled || (await offTypes()).includes(def.key)) throw new HTTPException(404, { message: "not_found" });
     const view = viewOf(def, row);
@@ -130,7 +140,17 @@ export const adminClientIntegrationRoutes = new Hono<AppEnv>()
   .get("/clients/:clientId", requirePermission("admin.clients"), async (c) => {
     const clientId = zUuid.parse(c.req.param("clientId"));
     const rows = await db().select().from(schema.clientIntegrations).where(eq(schema.clientIntegrations.clientId, clientId));
-    return c.json(CLIENT_INTEGRATIONS.map((d) => viewOf(d, rows.find((r) => r.type === d.key))));
+    const kids = await hasChildren(clientId);
+    return c.json(CLIENT_INTEGRATIONS.map((d) => ({ ...viewOf(d, rows.find((r) => r.type === d.key)), hasChildren: kids })));
+  })
+  /** AKAB turns the sharing with the child companies on or off for a client */
+  .put("/clients/:clientId/:type/share", requirePermission("admin.clients"), async (c) => {
+    const a = auth(c);
+    const clientId = zUuid.parse(c.req.param("clientId"));
+    const def = defOf(c.req.param("type"));
+    if (!def) throw new HTTPException(404, { message: "not_found" });
+    const p = await body(c, z.object({ share: z.boolean() }));
+    return c.json(await setShare(clientId, def, p.share, a.user.id, "admin"));
   })
   .put("/clients/:clientId/:type", requirePermission("admin.clients"), async (c) => {
     const a = auth(c);

@@ -8,6 +8,26 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-03.2",
+    date: "2026-12-03",
+    sections: [
+      {
+        fr: "Intégrations des clients",
+        en: "Client integrations",
+        items: [
+          {
+            fr: "Chaque intégration (Monday, Google, Microsoft 365…) a maintenant son propre droit dans les groupes de rôles du client : on peut donner ou retirer Monday à une personne sans toucher aux autres. Les groupes existants gardent tout ce qu'ils voyaient.",
+            en: "Each integration (Monday, Google, Microsoft 365…) now has its own right in a client's role groups: you can give or take away Monday for a person without touching the others. Existing groups keep everything they saw.",
+          },
+          {
+            fr: "Une entreprise parente peut partager son intégration avec ses entreprises enfants (interrupteur sur sa carte, aussi disponible pour AKAB dans l'admin) : une seule configuration pour tout le groupe.",
+            en: "A parent company can share its integration with its child companies (switch on its card, also available to AKAB in the admin): one setup for the whole group.",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-03.1",
     date: "2026-12-03",
     sections: [

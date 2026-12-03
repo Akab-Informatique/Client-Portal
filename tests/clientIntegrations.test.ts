@@ -717,3 +717,36 @@ describe("a parent company shares its integration with its children", () => {
     }
   });
 });
+
+describe("one right per integration, and AKAB turns the sharing on for a parent", () => {
+  it("a group sees only the integrations it is given; AKAB shares a parent's setup with its children", async () => {
+    const { hashPassword } = await import("../server/lib/crypto.ts");
+    await call("PUT", `/api/admin/client-integrations/clients/${clientA}/monday`, { cookie: admin, body: { assigned: true } });
+    await call("PUT", `/api/admin/client-integrations/clients/${clientA}/monday/setup`, { cookie: admin, body: { values: { apiToken: "TOK-A" }, enabled: true } });
+    const mk = async (email: string, permissions: string[]) => {
+      const [role] = await db().insert(schema.roles).values({ name: email, slug: email, audience: "client", clientId: clientA, permissions } as any).returning();
+      await db().insert(schema.users).values({ email, name: email, kind: "client", clientId: clientA, roleId: role.id, passwordHash: await hashPassword(PASSWORD), mustChangePassword: false } as any);
+      return signIn(email);
+    };
+    try {
+      const without = await mk("nomonday@a.example", ["clientIntegrations.view", "clientIntegrations.manage"]);
+      expect((await call("GET", "/api/client-integrations", { cookie: without })).json.find((v: any) => v.type === "monday")).toBeUndefined();
+      expect((await call("PUT", "/api/client-integrations/monday", { cookie: without, body: { enabled: false } })).status).toBe(404);
+      expect((await call("POST", "/api/client-integrations/monday/test", { cookie: without, body: {} })).status).toBe(404);
+      const withIt = await mk("withmonday@a.example", ["clientIntegrations.view", "clientIntegrations.manage", "clientIntegrations.monday"]);
+      expect((await call("GET", "/api/client-integrations", { cookie: withIt })).json.find((v: any) => v.type === "monday")).toMatchObject({ connected: true });
+
+      // AKAB shares the parent's setup: only a company with children can
+      expect((await call("PUT", `/api/admin/client-integrations/clients/${clientA}/monday/share`, { cookie: admin, body: { share: true } })).json.error).toBe("no_children");
+      await db().update(schema.clients).set({ parentId: clientA }).where(eq(schema.clients.id, clientB));
+      const adminView = (await call("GET", `/api/admin/client-integrations/clients/${clientA}`, { cookie: admin })).json.find((v: any) => v.type === "monday");
+      expect(adminView).toMatchObject({ hasChildren: true, shareWithChildren: false });
+      expect((await call("PUT", `/api/admin/client-integrations/clients/${clientA}/monday/share`, { cookie: tech, body: { share: true } })).status).toBe(403);
+      expect((await call("PUT", `/api/admin/client-integrations/clients/${clientA}/monday/share`, { cookie: admin, body: { share: true } })).json).toMatchObject({ shareWithChildren: true });
+      expect((await call("GET", "/api/client-integrations", { cookie: a2 })).json.find((v: any) => v.type === "monday")).toMatchObject({ inheritedFrom: expect.any(String), connected: true });
+    } finally {
+      await db().update(schema.clients).set({ parentId: null }).where(eq(schema.clients.id, clientB));
+      await call("PUT", `/api/admin/client-integrations/clients/${clientA}/monday`, { cookie: admin, body: { assigned: false } });
+    }
+  });
+});

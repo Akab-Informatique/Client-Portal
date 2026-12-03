@@ -96,7 +96,7 @@ export function IntegrationCard({ view, base, queryKey = KEY, showData = true }:
     onError: fail,
   });
   const share = useMutation({
-    mutationFn: (v: boolean) => api.put<IntegrationView>(`${path}/share`, { share: v }),
+    mutationFn: (v: boolean) => api.put<IntegrationView>(base ? base.replace(/\/setup$/, "/share") : `${path}/share`, { share: v }),
     onSuccess: (next) => done(next),
     onError: fail,
   });
@@ -186,7 +186,7 @@ export function IntegrationCard({ view, base, queryKey = KEY, showData = true }:
         )}
         {message && <p className={cn("text-xs", message.ok ? "text-emerald-400" : "text-destructive")}>{message.text}</p>}
       </form>
-      {can("clientIntegrations.manage") && !view.inheritedFrom && view.hasChildren && !base && (
+      {manage && view.hasChildren && view.assigned && (
         <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
           <Switch checked={Boolean(view.shareWithChildren)} disabled={!view.connected || share.isPending} onCheckedChange={(v) => share.mutate(v)} className="mt-0.5" />
           <span>
@@ -203,6 +203,7 @@ export function IntegrationCard({ view, base, queryKey = KEY, showData = true }:
 /** What the integration shows in the portal (read only) */
 function Data({ type }: { type: string }) {
   const { t } = useTranslation();
+  const [find, setFind] = useState("");
   const { data, isLoading, isError } = useQuery({ queryKey: ["client-integrations", type, "data"], queryFn: () => api.get<{ boards?: { id: string; name: string; kind: string }[]; kind?: string; items?: { id: string; name: string; detail?: string }[] }>(`/client-integrations/${type}/data`), retry: false });
   if (isLoading) return <Skeleton className="h-16 rounded-xl" />;
   if (isError || !data) return <p className="text-xs text-muted-foreground">{t("clientIntegrations.dataError")}</p>;
@@ -229,13 +230,18 @@ function Data({ type }: { type: string }) {
     <div className="border-t pt-3">
       <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("clientIntegrations.boards")}</p>
       {data.boards?.length ? (
-        <ul className="grid gap-1.5 sm:grid-cols-2">
-          {data.boards.map((b) => (
-            <li key={b.id} className="truncate rounded-lg border bg-background/40 px-3 py-1.5 text-sm">
-              {b.name}
-            </li>
-          ))}
-        </ul>
+        <>
+          {data.boards.length > 8 && <Input className="mb-2 h-8" value={find} onChange={(e) => setFind(e.target.value)} placeholder={t("clientIntegrations.findBoard")} />}
+          {/* the whole name, wrapped: one board per line */}
+          <ul className="grid gap-1.5">
+            {data.boards.filter((b) => b.name.toLowerCase().includes(find.trim().toLowerCase())).map((b) => (
+              <li key={b.id} title={b.name} className="flex items-start gap-2 break-words rounded-lg border bg-background/40 px-3 py-1.5 text-sm">
+                <span className="min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere]">{b.name}</span>
+                <span className="shrink-0 pt-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">{b.kind}</span>
+              </li>
+            ))}
+          </ul>
+        </>
       ) : (
         <p className="text-xs text-muted-foreground">{t("clientIntegrations.noBoards")}</p>
       )}
