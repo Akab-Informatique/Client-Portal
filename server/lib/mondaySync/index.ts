@@ -5,7 +5,7 @@ import { audit } from "../audit.ts";
 import type { AuthContext } from "../auth.ts";
 import { effectiveRow, valuesOf } from "../clientIntegrations.ts";
 import { ticketSource } from "../ticketSource.ts";
-import { addUpdate, boardItems, changeColumns, itemUpdatedAt } from "./api.ts";
+import { addUpdate, boardItems, changeColumns, columnLabels, itemUpdatedAt, listBoards } from "./api.ts";
 import { HANDLERS } from "./handlers/index.ts";
 import type { MondayHandler } from "./types.ts";
 
@@ -18,6 +18,7 @@ export const setMondayHandlers = (h: MondayHandler[]) => {
 const SYSTEM = {} as AuthContext;
 const SOURCE = "monday";
 const day = (iso: string) => (iso ? iso.slice(0, 10) : "");
+const norm = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 /** The ticket fields that count as "the ticket changed" */
 const hashOf = (t: { title: string; status: string; priority: string; assignee: { id: string } | null; dueAt: string }) =>
@@ -33,6 +34,19 @@ async function clientOf(clientId: string) {
   return c;
 }
 
+/** Every company under a client (children, grandchildren…) with the id the ticket source knows it by */
+async function descendants(clientId: string): Promise<{ id: string; name: string; companyId: number | null }[]> {
+  const all = await db().select({ id: schema.clients.id, name: schema.clients.name, companyId: schema.clients.autotaskId, parentId: schema.clients.parentId }).from(schema.clients);
+  const out: typeof all = [];
+  let level = [clientId];
+  for (let i = 0; i < 4 && level.length; i++) {
+    const next = all.filter((c) => c.parentId && level.includes(c.parentId));
+    out.push(...next);
+    level = next.map((c) => c.id);
+  }
+  return out;
+}
+
 const linkWhere = (clientId: string, boardId: string, itemId: string) => and(eq(schema.mondayLinks.clientId, clientId), eq(schema.mondayLinks.boardId, boardId), eq(schema.mondayLinks.itemId, itemId));
 
 /** One pass for one client: new items become tickets, changes go both ways. */
@@ -41,6 +55,8 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
   if (!client) throw new Error("client_not_found");
   const handler = handlers.find((h) => h.match({ id: client.id, name: client.name }));
   if (!handler) throw new Error("no_handler");
+  // the companies under this client (children and theirs), to route an item to the right one
+  const kids = await descendants(clientId);
   if (client.companyId == null) throw new Error("client_no_company");
   // its own Monday, or the one its parent company shares with its children
   const { row } = await effectiveRow(clientId, "monday");
@@ -50,8 +66,18 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
   const src = await ticketSource({ all: true });
   const counts: PassCounts = { items: 0, created: 0, toTicket: 0, toMonday: 0, skipped: 0, errors: 0 };
 
-  for (const boardId of handler.boards) {
-    const items = await boardItems(token, boardId);
+  const ctx = { statuses: (await src.options()).statuses };
+  const boardIds = [...handler.boards];
+  if (handler.boardNames?.length) {
+    const want = new Set(handler.boardNames.map(norm));
+    for (const b of await listBoards(token)) if (want.has(norm(b.name)) && !boardIds.includes(b.id)) boardIds.push(b.id);
+  }
+  let creates = 0;
+
+  for (const boardId of boardIds) {
+    const items = await boardItems(token, boardId, handler.maxItems);
+    const labels = items.length && handler.boardNames ? await columnLabels(token, boardId).catch(() => ({}) as Record<string, string[]>) : {};
+    for (const it of items) for (const [id, l] of Object.entries(labels)) if (it.columns[id]) it.columns[id]!.labels = l;
     const links = await db().select().from(schema.mondayLinks).where(and(eq(schema.mondayLinks.clientId, clientId), eq(schema.mondayLinks.boardId, boardId)));
     const byItem = new Map(links.map((l) => [l.itemId, l]));
     for (const item of items) {
@@ -59,12 +85,20 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
       try {
         const link = byItem.get(item.id);
         if (!link) {
-          const draft = handler.toTicket(item);
+          if (creates >= (handler.maxCreates ?? 100)) continue; // the rest comes in the next pass
+          const draft = handler.toTicket(item, ctx);
           if (!draft) {
             counts.skipped++;
             continue;
           }
-          const made = await src.createSystem({ ...draft, companyId: client.companyId, source: SOURCE, queue: "" });
+          const hint = handler.companyHint?.(item);
+          const target = hint ? kids.find((k) => k.companyId != null && norm(k.name).includes(norm(hint))) : undefined;
+          const made = await src.createSystem({ ...draft, companyId: target?.companyId ?? client.companyId, source: SOURCE, queue: "" });
+          creates++;
+          // what the item already says (a closed request comes over closed)
+          const first = await src.get(made.id);
+          const patch0 = first ? (handler.toPatch?.(item, first, ctx) ?? null) : null;
+          if (patch0 && Object.keys(patch0).length) await src.update(made.id, patch0, SYSTEM);
           const t = await src.get(made.id);
           await db().insert(schema.mondayLinks).values({ clientId, boardId, itemId: item.id, ticketId: made.id, itemUpdatedAt: item.updatedAt, ticketHash: t ? hashOf(t) : "", url: item.url });
           counts.created++;
@@ -80,14 +114,14 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
         if (!mondayChanged && !ticketChanged) continue;
         const portalWins = ticketChanged && (!mondayChanged || handler.prefer === "portal");
         if (portalWins) {
-          const push = handler.toMonday?.(t, item) ?? null;
+          const push = handler.toMonday?.(t, item, ctx) ?? null;
           if (push?.columnValues && Object.keys(push.columnValues).length) await changeColumns(token, boardId, item.id, push.columnValues);
           if (push?.update) await addUpdate(token, item.id, push.update);
           const at = push ? await itemUpdatedAt(token, item.id) : item.updatedAt;
           await db().update(schema.mondayLinks).set({ itemUpdatedAt: at || item.updatedAt, ticketHash: hashOf(t), syncedAt: new Date() }).where(linkWhere(clientId, boardId, item.id));
           if (push) counts.toMonday++;
         } else {
-          const patch = handler.toPatch?.(item, t) ?? null;
+          const patch = handler.toPatch?.(item, t, ctx) ?? null;
           if (patch && Object.keys(patch).length) await src.update(t.id, patch, SYSTEM);
           const fresh = patch ? await src.get(t.id) : t;
           await db().update(schema.mondayLinks).set({ itemUpdatedAt: item.updatedAt, ticketHash: fresh ? hashOf(fresh) : link.ticketHash, syncedAt: new Date(), url: item.url }).where(linkWhere(clientId, boardId, item.id));

@@ -8,6 +8,26 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-03.3",
+    date: "2026-12-03",
+    sections: [
+      {
+        fr: "Billets",
+        en: "Tickets",
+        items: [
+          {
+            fr: "Icodev et ses entreprises : les demandes du tableau Monday « Guichet Interne » dont la catégorie est « Support TI/Monday » deviennent des billets, y compris les anciennes (fermées ou non), et restent synchronisées dans les deux sens (titre, statut).",
+            en: "Icodev and its companies: requests of the Monday board \"Guichet Interne\" whose category is \"Support TI/Monday\" become tickets, old ones included (closed or not), and stay in step both ways (title, status).",
+          },
+          {
+            fr: "Nouvelle colonne « Origine » dans la liste des billets : Monday ou Portail.",
+            en: "New \"Origin\" column in the tickets list: Monday or Portal.",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-03.2",
     date: "2026-12-03",
     sections: [

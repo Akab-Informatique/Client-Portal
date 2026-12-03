@@ -1,7 +1,8 @@
 import type { MondayHandler } from "../types.ts";
+import { icodevHandler } from "./icodev.ts";
 
 /**
- * One handler per client that uses Monday, written by AKAB (the client only gives its API token).
- * Copy `example.ts`, adapt it to how that client's boards are built, and add it here.
+ * The handlers, one per client that uses Monday (see example.ts).
+ * No handler for a client = nothing is synced for it.
  */
-export const HANDLERS: MondayHandler[] = [];
+export const HANDLERS: MondayHandler[] = [icodevHandler];

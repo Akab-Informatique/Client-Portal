@@ -5621,7 +5621,9 @@ const en: Dict = {
     clear: "Clear",
     clearFilters: "Clear filters",
     sort: { due: "Due date", priorities: "My priorities first", priority: "Priority", start: "Start date", milestone: "Checkpoint", updated: "Recent activity", ai: "AI planned", aiAt: "Last plan: {{when}} · {{count}} tickets", aiNone: "Run \"Plan my tickets\" and apply the plan" },
+    origin: { portal: "Portal" },
     fields: {
+      origin: "Origin",
       secondary: "Secondary",
       technician: "Technician",
       ticket: "Ticket",

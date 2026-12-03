@@ -431,6 +431,7 @@ export function TicketsPage() {
             ticket: t("tickets.fields.ticket"),
             status: t("tickets.fields.status"),
             company: t("tickets.fields.company"),
+            origin: t("tickets.fields.origin"),
             due: t("tickets.fields.due"),
             priority: t("tickets.fields.priority"),
             assignee: t("tickets.fields.assignee"),
@@ -1188,6 +1189,13 @@ function TicketRow({
             <span className="block break-words leading-snug">{tk.company.name}</span>
             {tk.contact && <span className="block break-words text-[11px] leading-snug text-muted-foreground">{tk.contact}</span>}
           </span>
+          <span className="flex min-w-0 items-center xl:[order:var(--o-origin)]">
+            {tk.source === "monday" ? (
+              <span className="rounded-full border border-fuchsia-500/40 bg-fuchsia-500/10 px-2 py-0.5 text-[10px] font-semibold text-fuchsia-300">Monday</span>
+            ) : (
+              <span className="rounded-full border border-border px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">{t("tickets.origin.portal")}</span>
+            )}
+          </span>
           <span className="min-w-0 xl:[order:var(--o-due)]">
             {(() => {
               const label = (
@@ -1632,11 +1640,11 @@ function TeamFilter({ technicians, params, set }: { technicians: TicketList["fac
 }
 
 // ── Columns of the list: each technician resizes and moves them (kept on this computer) ──
-const TICKET_COLUMNS = ["ticket", "status", "company", "due", "priority", "assignee", "secondary"] as const;
+const TICKET_COLUMNS = ["ticket", "status", "company", "origin", "due", "priority", "assignee", "secondary"] as const;
 type ColumnId = (typeof TICKET_COLUMNS)[number];
-const COLS_KEY = "akab.tickets.columns.v3";
+const COLS_KEY = "akab.tickets.columns.v4";
 /** Usual widths (px); the ticket column is elastic (at least this, takes the rest) */
-const DEFAULT_WIDTHS: Record<ColumnId, number> = { ticket: 220, status: 144, company: 140, due: 104, priority: 86, assignee: 132, secondary: 64 };
+const DEFAULT_WIDTHS: Record<ColumnId, number> = { ticket: 220, status: 144, company: 140, origin: 84, due: 104, priority: 86, assignee: 132, secondary: 64 };
 const COL_MIN = 56;
 const COL_MAX = 480;
 type ColumnPrefs = { order: ColumnId[]; widths: Partial<Record<ColumnId, number>> };

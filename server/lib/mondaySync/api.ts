@@ -41,14 +41,43 @@ const shape = (boardId: string, r: RawItem): MondayItem => ({
   ),
 });
 
-/** Every item of a board (500 at most), page by page. */
-export async function boardItems(token: string, boardId: string): Promise<MondayItem[]> {
+/** The active boards of the account (id and name) */
+export async function listBoards(token: string): Promise<{ id: string; name: string }[]> {
+  const out: { id: string; name: string }[] = [];
+  for (let page = 1; page <= 5; page++) {
+    const r = await mondayCall<{ boards: { id: string; name: string; state: string }[] }>(token, `query($p:Int!){ boards(limit:100, page:$p, state:active){ id name state } }`, { p: page });
+    const list = r.boards ?? [];
+    out.push(...list.map((b) => ({ id: String(b.id), name: String(b.name) })));
+    if (list.length < 100) break;
+  }
+  return out;
+}
+
+/** The labels of every status / dropdown column of a board, by column id */
+export async function columnLabels(token: string, boardId: string): Promise<Record<string, string[]>> {
+  const r = await mondayCall<{ boards: { columns: { id: string; type: string; settings_str: string | null }[] }[] }>(token, `query($ids:[ID!]){ boards(ids:$ids){ columns { id type settings_str } } }`, { ids: [boardId] });
+  const out: Record<string, string[]> = {};
+  for (const c of r.boards?.[0]?.columns ?? []) {
+    if (c.type !== "status" && c.type !== "dropdown") continue;
+    try {
+      const s = JSON.parse(c.settings_str ?? "{}") as { labels?: Record<string, string> | { id: number; name: string }[] };
+      const l = s.labels;
+      out[c.id] = (Array.isArray(l) ? l.map((x) => x.name) : Object.values(l ?? {})).filter(Boolean);
+    } catch {
+      /* no labels */
+    }
+  }
+  return out;
+}
+
+/** Every item of a board (`max` at most, 500 by default), page by page. */
+export async function boardItems(token: string, boardId: string, max = 500): Promise<MondayItem[]> {
   const out: MondayItem[] = [];
   const first = await mondayCall<{ boards: { items_page: { cursor: string | null; items: RawItem[] } }[] }>(token, `query($ids:[ID!]){ boards(ids:$ids){ items_page(limit:100){ cursor items{ ${ITEM} } } } }`, { ids: [boardId] });
   let page = first.boards?.[0]?.items_page;
   while (page) {
     out.push(...page.items.map((r) => shape(boardId, r)));
-    if (!page.cursor || out.length >= 500) break;
+    if (!page.cursor || out.length >= max) break;
     const next = await mondayCall<{ next_items_page: { cursor: string | null; items: RawItem[] } }>(token, `query($c:String!){ next_items_page(limit:100, cursor:$c){ cursor items{ ${ITEM} } } }`, { c: page.cursor });
     page = next.next_items_page;
   }

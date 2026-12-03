@@ -5619,7 +5619,9 @@ const fr = {
     clear: "Effacer",
     clearFilters: "Effacer les filtres",
     sort: { due: "Échéance", priorities: "Mes priorités d'abord", priority: "Priorité", start: "Date de début", milestone: "Checkpoint", updated: "Activité récente", ai: "Planifié par l'IA", aiAt: "Dernier plan : {{when}} · {{count}} billets", aiNone: "Lancez « Planifier mes billets » et appliquez le plan" },
+    origin: { portal: "Portail" },
     fields: {
+      origin: "Origine",
       secondary: "Assigné secondaire",
       technician: "Technicien",
       ticket: "Billet",

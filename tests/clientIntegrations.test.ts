@@ -750,3 +750,69 @@ describe("one right per integration, and AKAB turns the sharing on for a parent"
     }
   });
 });
+
+describe("Monday: Icodev, board « Guichet Interne », category Support TI/Monday", () => {
+  it("brings the support items over (closed ones too), routes to the child company, keeps status in step both ways", async () => {
+    const { setMondayHandlers, syncClient } = await import("../server/lib/mondaySync/index.ts");
+    const { HANDLERS } = await import("../server/lib/mondaySync/handlers/index.ts");
+    const { ticketSource } = await import("../server/lib/ticketSource.ts");
+    const src = await ticketSource({ all: true });
+    const cos = await src.companies();
+    await db().update(schema.clients).set({ name: "Corporation Icodev Inc", autotaskId: cos[0]!.id }).where(eq(schema.clients.id, clientB));
+    await db().update(schema.clients).set({ name: "Gestion immobilière Loc", autotaskId: cos[1]!.id, parentId: clientB }).where(eq(schema.clients.id, clientA));
+    const col = (id: string, type: string, title: string, text: string | null) => ({ id, type, text, value: null, column: { title } });
+    const mk = (id: string, name: string, cat: string, status: string, company: string) => ({
+      id,
+      name,
+      updated_at: "2026-12-01T10:00:00Z",
+      url: `https://x.monday.com/boards/9/pulses/${id}`,
+      column_values: [col("cat", "dropdown", "Catégorie", cat), col("status", "status", "Statut", status), col("co", "text", "Entreprise", company)],
+    });
+    const items = [mk("1", "Vieille demande", "Support TI/Monday", "Terminé", "Gestion immobilière Loc"), mk("2", "Poste lent", "Support TI/Monday", "En cours", ""), mk("3", "Autre chose", "Ventes", "En cours", "")];
+    const writes: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: any, init: any) => {
+      if (!String(url).startsWith("https://api.monday.com/")) return realFetch(url, init);
+      const { query, variables } = JSON.parse(init.body);
+      const ok = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200 });
+      if (/change_multiple_column_values/.test(query)) {
+        writes.push(variables.v);
+        return ok({ change_multiple_column_values: { id: "2" } });
+      }
+      if (/boards\(limit/.test(query)) return ok({ boards: [{ id: "9", name: "Guichet  interne", state: "active" }, { id: "8", name: "Autre", state: "active" }] });
+      if (/settings_str/.test(query)) return ok({ boards: [{ columns: [{ id: "status", type: "status", settings_str: JSON.stringify({ labels: { "0": "En cours", "1": "Terminé", "2": "En attente" } }) }] }] });
+      if (/items\(ids/.test(query)) return ok({ items: [{ updated_at: "2026-12-01T11:00:00Z" }] });
+      if (/boards\(ids/.test(query)) return ok({ boards: [{ items_page: { cursor: null, items } }] });
+      return ok({});
+    }) as typeof fetch;
+    try {
+      setMondayHandlers(HANDLERS);
+      await call("PUT", `/api/admin/client-integrations/clients/${clientB}/monday`, { cookie: admin, body: { assigned: true } });
+      await call("PUT", `/api/admin/client-integrations/clients/${clientB}/monday/setup`, { cookie: admin, body: { values: { apiToken: "TOK" }, enabled: true } });
+      expect(await syncClient(clientB)).toMatchObject({ items: 3, created: 2, skipped: 1 });
+      const links = (await db().select().from(schema.mondayLinks).where(eq(schema.mondayLinks.clientId, clientB))).filter((l) => l.boardId === "9");
+      expect(links.map((l) => l.itemId).sort()).toEqual(["1", "2"]);
+      const opts = await src.options();
+      const kind = (s: string) => opts.statuses.find((x) => x.value === s || x.label === s)?.kind;
+      const old = (await src.get(links.find((l) => l.itemId === "1")!.ticketId))!;
+      const live = (await src.get(links.find((l) => l.itemId === "2")!.ticketId))!;
+      expect(old).toMatchObject({ source: "monday", title: "Vieille demande" });
+      expect(old.company.id).toBe(cos[1]!.id); // routed to the child company
+      expect(live.company.id).toBe(cos[0]!.id);
+      expect(kind(old.status)).toBe("complete"); // history: closed stays closed
+      expect(kind(live.status)).not.toBe("complete");
+      // nothing to say on a second pass
+      expect(await syncClient(clientB)).toMatchObject({ created: 0, toMonday: 0, toTicket: 0 });
+      // the ticket is closed here → the Monday status is written back with the board's own label
+      const done = opts.statuses.find((s) => s.kind === "complete" && !s.hidden)!;
+      await src.update(live.id, { status: done.value }, {} as any);
+      expect(await syncClient(clientB)).toMatchObject({ toMonday: 1 });
+      expect(JSON.parse(writes.at(-1)!)).toEqual({ status: { label: "Terminé" } });
+    } finally {
+      globalThis.fetch = realFetch;
+      setMondayHandlers([]);
+      await db().update(schema.clients).set({ parentId: null }).where(eq(schema.clients.id, clientA));
+      await call("PUT", `/api/admin/client-integrations/clients/${clientB}/monday`, { cookie: admin, body: { assigned: false } });
+    }
+  });
+});
