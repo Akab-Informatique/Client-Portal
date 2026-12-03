@@ -33,7 +33,98 @@ async function monday(token: string, query: string): Promise<{ data?: Record<str
   return (await res.json()) as { data?: Record<string, unknown>; errors?: { message: string }[] };
 }
 
+/** A GET to a service with the company's own credentials: JSON back, 401/403 = refused, anything else unusable = unreachable. */
+async function getJson(url: string, headers: Record<string, string>): Promise<any> {
+  const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(15_000), headers: { accept: "application/json", ...headers } });
+  if (res.status === 401 || res.status === 403) throw new Error("unauthorized");
+  if (!res.ok) throw new Error(`http_${res.status}`);
+  return res.json();
+}
+const asTest = (e: unknown): TestResult => ({ ok: false, verified: true, detail: (e as Error).message === "unauthorized" ? "unauthorized" : "unreachable" });
+type Item = { id: string; name: string; detail?: string };
+const day = (iso?: string | null) => (iso ? String(iso).slice(0, 10) : undefined);
+
+const CLOUDFLARE_API = "https://api.cloudflare.com/client/v4";
+const GODADDY_HOST = { prod: "https://api.godaddy.com", test: "https://api.ote-godaddy.com" };
+const NAMECHEAP_HOST = { prod: "https://api.namecheap.com", test: "https://api.sandbox.namecheap.com" };
+const namecheapUrl = (v: Record<string, string>, command: string) => {
+  const q = new URLSearchParams({ ApiUser: v.apiUser ?? "", ApiKey: v.apiKey ?? "", UserName: v.userName || v.apiUser || "", ClientIp: v.clientIp ?? "", Command: command, PageSize: "100" });
+  return `${v.sandbox === "yes" ? NAMECHEAP_HOST.test : NAMECHEAP_HOST.prod}/xml.response?${q}`;
+};
+async function namecheapDomains(v: Record<string, string>): Promise<Item[]> {
+  const res = await fetch(namecheapUrl(v, "namecheap.domains.getList"), { redirect: "error", signal: AbortSignal.timeout(15_000) });
+  if (!res.ok) throw new Error(`http_${res.status}`);
+  const xml = await res.text();
+  if (/<ApiResponse[^>]*Status="ERROR"/i.test(xml)) throw new Error("unauthorized");
+  return [...xml.matchAll(/<Domain\s[^>]*?Name="([^"]+)"[^>]*>/g)].map((m) => ({ id: m[1], name: m[1], detail: day(m[0].match(/Expires="([^"]+)"/)?.[1]) }));
+}
+
 export const CLIENT_INTEGRATIONS: Def[] = [
+  {
+    key: "cloudflare",
+    name: "Cloudflare",
+    description: { fr: "Vos zones Cloudflare (DNS, sécurité) avec votre propre jeton d'API.", en: "Your Cloudflare zones (DNS, security) with your own API token." },
+    fields: [{ key: "apiToken", label: { fr: "Jeton d'API Cloudflare", en: "Cloudflare API token" }, secret: true, required: true, placeholder: "…" }],
+    async test(v) {
+      try {
+        const r = await getJson(`${CLOUDFLARE_API}/user/tokens/verify`, { authorization: `Bearer ${v.apiToken}` });
+        return { ok: r?.success === true && r?.result?.status === "active", verified: true, detail: r?.success ? undefined : "unauthorized" };
+      } catch (e) {
+        return asTest(e);
+      }
+    },
+    async data(v) {
+      const r = await getJson(`${CLOUDFLARE_API}/zones?per_page=50`, { authorization: `Bearer ${v.apiToken}` });
+      const items: Item[] = ((r?.result as { id: string; name: string; status?: string }[]) ?? []).map((z) => ({ id: String(z.id), name: String(z.name), detail: z.status }));
+      return { kind: "zones", items };
+    },
+  },
+  {
+    key: "godaddy",
+    name: "GoDaddy",
+    description: { fr: "Vos noms de domaine GoDaddy avec votre propre clé d'API.", en: "Your GoDaddy domains with your own API key." },
+    fields: [
+      { key: "apiKey", label: { fr: "Clé d'API GoDaddy", en: "GoDaddy API key" }, secret: false, required: true, placeholder: "…" },
+      { key: "apiSecret", label: { fr: "Secret d'API GoDaddy", en: "GoDaddy API secret" }, secret: true, required: true },
+      { key: "sandbox", label: { fr: "Environnement de test (yes pour l'activer)", en: "Test environment (yes to use it)" }, secret: false, required: false, placeholder: "yes" },
+    ],
+    async test(v) {
+      try {
+        await getJson(`${v.sandbox === "yes" ? GODADDY_HOST.test : GODADDY_HOST.prod}/v1/domains?limit=1`, { authorization: `sso-key ${v.apiKey}:${v.apiSecret}` });
+        return { ok: true, verified: true };
+      } catch (e) {
+        return asTest(e);
+      }
+    },
+    async data(v) {
+      const r = await getJson(`${v.sandbox === "yes" ? GODADDY_HOST.test : GODADDY_HOST.prod}/v1/domains?limit=100&statuses=ACTIVE`, { authorization: `sso-key ${v.apiKey}:${v.apiSecret}` });
+      const items: Item[] = ((r as { domain: string; expires?: string }[]) ?? []).map((d) => ({ id: String(d.domain), name: String(d.domain), detail: day(d.expires) }));
+      return { kind: "domains", items };
+    },
+  },
+  {
+    key: "namecheap",
+    name: "Namecheap",
+    description: { fr: "Vos noms de domaine Namecheap avec votre propre accès API (l'adresse IP du portail doit être autorisée chez Namecheap).", en: "Your Namecheap domains with your own API access (the portal's IP address must be allowed at Namecheap)." },
+    fields: [
+      { key: "apiUser", label: { fr: "Usager d'API Namecheap", en: "Namecheap API user" }, secret: false, required: true },
+      { key: "apiKey", label: { fr: "Clé d'API Namecheap", en: "Namecheap API key" }, secret: true, required: true },
+      { key: "userName", label: { fr: "Nom d'usager du compte (si différent)", en: "Account username (if different)" }, secret: false, required: false },
+      { key: "clientIp", label: { fr: "Adresse IP autorisée chez Namecheap", en: "IP address allowed at Namecheap" }, secret: false, required: true, placeholder: "203.0.113.10" },
+      { key: "sandbox", label: { fr: "Environnement de test (yes pour l'activer)", en: "Test environment (yes to use it)" }, secret: false, required: false, placeholder: "yes" },
+    ],
+    async test(v) {
+      try {
+        await namecheapDomains(v);
+        return { ok: true, verified: true };
+      } catch (e) {
+        return asTest(e);
+      }
+    },
+    async data(v) {
+      return { kind: "domains", items: await namecheapDomains(v) };
+    },
+  },
   {
     key: "monday",
     name: "Monday",
@@ -72,6 +163,20 @@ export const CLIENT_INTEGRATIONS: Def[] = [
     },
   },
 ];
+const AVAIL_PROVIDER = "client.integrations";
+/** Types AKAB switched off for every client (none by default): hidden from the clients, kept in the admin. */
+export async function offTypes(): Promise<string[]> {
+  const [row] = await db().select().from(schema.integrations).where(eq(schema.integrations.provider, AVAIL_PROVIDER));
+  const off = (row?.config as { off?: unknown } | undefined)?.off;
+  return Array.isArray(off) ? off.filter((x): x is string => typeof x === "string") : [];
+}
+export async function setTypeAvailable(type: string, available: boolean, actorId: string): Promise<void> {
+  const off = new Set(await offTypes());
+  if (available) off.delete(type);
+  else off.add(type);
+  const config = { off: [...off] };
+  await db().insert(schema.integrations).values({ provider: AVAIL_PROVIDER, enabled: true, config, updatedBy: actorId }).onConflictDoUpdate({ target: schema.integrations.provider, set: { config, updatedBy: actorId, updatedAt: new Date() } });
+}
 export const defOf = (type: string) => CLIENT_INTEGRATIONS.find((d) => d.key === type);
 
 type Row = typeof schema.clientIntegrations.$inferSelect;

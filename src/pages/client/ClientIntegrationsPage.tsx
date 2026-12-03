@@ -179,9 +179,28 @@ export function IntegrationCard({ view, base, queryKey = KEY, showData = true }:
 /** What the integration shows in the portal (read only) */
 function Data({ type }: { type: string }) {
   const { t } = useTranslation();
-  const { data, isLoading, isError } = useQuery({ queryKey: ["client-integrations", type, "data"], queryFn: () => api.get<{ boards?: { id: string; name: string; kind: string }[] }>(`/client-integrations/${type}/data`), retry: false });
+  const { data, isLoading, isError } = useQuery({ queryKey: ["client-integrations", type, "data"], queryFn: () => api.get<{ boards?: { id: string; name: string; kind: string }[]; kind?: string; items?: { id: string; name: string; detail?: string }[] }>(`/client-integrations/${type}/data`), retry: false });
   if (isLoading) return <Skeleton className="h-16 rounded-xl" />;
   if (isError || !data) return <p className="text-xs text-muted-foreground">{t("clientIntegrations.dataError")}</p>;
+  if (data.items) {
+    return (
+      <div className="border-t pt-3">
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t(`clientIntegrations.items.${data.kind ?? "domains"}`)}</p>
+        {data.items.length ? (
+          <ul className="grid gap-1.5 sm:grid-cols-2">
+            {data.items.map((b) => (
+              <li key={b.id} className="flex items-center justify-between gap-2 truncate rounded-lg border bg-background/40 px-3 py-1.5 text-sm">
+                <span className="truncate">{b.name}</span>
+                {b.detail && <span className="shrink-0 text-xs text-muted-foreground">{b.detail}</span>}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-xs text-muted-foreground">{t("clientIntegrations.noItems")}</p>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="border-t pt-3">
       <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("clientIntegrations.boards")}</p>

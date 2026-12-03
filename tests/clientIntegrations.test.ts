@@ -60,7 +60,7 @@ describe("client integrations", () => {
   it("AKAB makes an integration available per client; the company sets it up with its own credentials, sealed and never shown again; nothing is shared", async () => {
     // only admins with the clients right
     expect((await call("GET", "/api/admin/client-integrations/types", { cookie: tech })).status).toBe(403);
-    expect((await call("GET", "/api/admin/client-integrations/types", { cookie: admin })).json.map((t: any) => t.type).sort()).toEqual(["google", "monday"]);
+    expect((await call("GET", "/api/admin/client-integrations/types", { cookie: admin })).json.map((t: any) => t.type).sort()).toEqual(["cloudflare", "godaddy", "google", "monday", "namecheap"]);
 
     // nothing is offered until AKAB assigns it
     expect((await call("GET", "/api/client-integrations", { cookie: a1 })).json).toEqual([]);
@@ -184,5 +184,51 @@ describe("a company's own people", () => {
     expect((await call("PATCH", `/api/portal/users/${row.id}`, { cookie: a1, body: { active: true, name: "Nouvelle P." } })).status).toBe(200);
     const list = (await call("GET", "/api/portal/users", { cookie: a1 })).json.map((u: any) => u.email);
     expect(list).toContain("newbie@a.example");
+  });
+});
+
+describe("domain and DNS integrations, and the availability switch", () => {
+  const set = async (type: string, values: Record<string, string>) => {
+    const base = `/api/admin/client-integrations/clients/${clientB}/${type}`;
+    await call("PUT", base, { cookie: admin, body: { assigned: true } });
+    expect((await call("PUT", `/api/client-integrations/${type}`, { cookie: a2, body: { values, enabled: true } })).status).toBe(200);
+  };
+  it("Cloudflare, GoDaddy and Namecheap are tested and listed with the company's own credentials", async () => {
+    await set("cloudflare", { apiToken: "CF-TOKEN-1" });
+    await set("godaddy", { apiKey: "GD-KEY", apiSecret: "GD-SECRET" });
+    await set("namecheap", { apiUser: "nc", apiKey: "NC-KEY-123", clientIp: "203.0.113.10" });
+    const seen: { url: string; auth: string | null }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown, init?: { headers?: Record<string, string> }) => {
+        const u = String(url);
+        seen.push({ url: u, auth: init?.headers?.authorization ?? null });
+        if (u.includes("cloudflare") && u.includes("verify")) return new Response(JSON.stringify({ success: true, result: { status: "active" } }), { status: 200 });
+        if (u.includes("cloudflare")) return new Response(JSON.stringify({ result: [{ id: "z1", name: "exemple.com", status: "active" }] }), { status: 200 });
+        if (u.includes("godaddy")) return new Response(JSON.stringify([{ domain: "exemple.ca", expires: "2027-03-04T00:00:00Z" }]), { status: 200 });
+        return new Response(`<ApiResponse Status="OK"><CommandResponse><DomainGetListResult><Domain ID="1" Name="exemple.org" Expires="05/06/2027"/></DomainGetListResult></CommandResponse></ApiResponse>`, { status: 200 });
+      }),
+    );
+    try {
+      for (const t of ["cloudflare", "godaddy", "namecheap"]) expect((await call("POST", `/api/client-integrations/${t}/test`, { cookie: a2, body: {} })).json).toMatchObject({ ok: true, verified: true });
+      expect(seen.find((s) => s.url.includes("godaddy"))?.auth).toBe("sso-key GD-KEY:GD-SECRET");
+      expect(seen.find((s) => s.url.includes("verify"))?.auth).toBe("Bearer CF-TOKEN-1");
+      expect((await call("GET", "/api/client-integrations/cloudflare/data", { cookie: a2 })).json).toEqual({ kind: "zones", items: [{ id: "z1", name: "exemple.com", detail: "active" }] });
+      expect((await call("GET", "/api/client-integrations/godaddy/data", { cookie: a2 })).json.items).toEqual([{ id: "exemple.ca", name: "exemple.ca", detail: "2027-03-04" }]);
+      expect((await call("GET", "/api/client-integrations/namecheap/data", { cookie: a2 })).json.items[0]).toMatchObject({ name: "exemple.org" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("the switch hides an integration from every client without losing what they entered, and brings it back", async () => {
+    const off = await call("PUT", "/api/admin/client-integrations/types/cloudflare/available", { cookie: admin, body: { available: false } });
+    expect(off.json).toEqual({ type: "cloudflare", available: false });
+    expect((await call("GET", "/api/client-integrations", { cookie: a2 })).json.map((v: any) => v.type)).not.toContain("cloudflare");
+    expect((await call("GET", "/api/client-integrations/cloudflare/data", { cookie: a2 })).status).toBe(404);
+    expect((await call("GET", "/api/admin/client-integrations/types", { cookie: admin })).json.find((t: any) => t.type === "cloudflare").available).toBe(false);
+    expect((await call("PUT", "/api/admin/client-integrations/types/cloudflare/available", { cookie: tech, body: { available: true } })).status).toBe(403);
+    await call("PUT", "/api/admin/client-integrations/types/cloudflare/available", { cookie: admin, body: { available: true } });
+    expect((await call("GET", "/api/client-integrations", { cookie: a2 })).json.find((v: any) => v.type === "cloudflare")).toMatchObject({ connected: true });
   });
 });

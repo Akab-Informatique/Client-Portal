@@ -16,7 +16,7 @@ import { IntegrationCard, type IntegrationView } from "@/pages/client/ClientInte
 import { useClients } from "./hooks";
 import { SectionHeader } from "./sections";
 
-type TypeRow = { type: string; name: string; description: { fr: string; en: string }; assigned: number; enabled: number; connected: number };
+type TypeRow = { available: boolean; type: string; name: string; description: { fr: string; en: string }; assigned: number; enabled: number; connected: number };
 
 /**
  * Admin › Intégrations › Intégrations clients: which integrations (Google, Monday…) are available to which client. The client connects
@@ -58,6 +58,11 @@ export function ClientIntegrationsSection() {
     onSuccess: refresh,
     onError: () => toast.error(t("common.error")),
   });
+  const avail = useMutation({
+    mutationFn: (p: { type: string; available: boolean }) => api.put(`/admin/client-integrations/types/${p.type}/available`, { available: p.available }),
+    onSuccess: refresh,
+    onError: () => toast.error(t("common.error")),
+  });
   const all = useMutation({
     mutationFn: (type: string) => api.post<{ clients: number }>(`/admin/client-integrations/types/${type}/assign-all`, {}),
     onSuccess: (r) => {
@@ -72,7 +77,7 @@ export function ClientIntegrationsSection() {
       <SectionHeader title={t("clientIntegrations.admin.title")} subtitle={t("clientIntegrations.admin.subtitle")} />
       <div className="mb-6 grid gap-3 sm:grid-cols-2">
         {(types.data ?? []).map((ty) => (
-          <div key={ty.type} className="flex items-center gap-3 rounded-2xl border bg-card/60 p-4">
+          <div key={ty.type} className={cn("flex flex-wrap items-center gap-3 rounded-2xl border bg-card/60 p-4", !ty.available && "opacity-70")}>
             <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-grad-gold text-[#1a1204]">
               <PlugZap className="size-5" />
             </span>
@@ -80,10 +85,14 @@ export function ClientIntegrationsSection() {
               <p className="font-semibold">{name(ty.type, ty.name)}</p>
               <p className="text-xs text-muted-foreground">{t("clientIntegrations.admin.counts", { assigned: ty.assigned, connected: ty.connected })}</p>
             </div>
+            <label className="flex items-center gap-2 text-xs text-muted-foreground">
+              {t("clientIntegrations.admin.typeAvailable")}
+              <Switch checked={ty.available} disabled={avail.isPending} onCheckedChange={(on) => avail.mutate({ type: ty.type, available: on })} />
+            </label>
             <Button
               size="sm"
               variant="outline"
-              disabled={all.isPending}
+              disabled={all.isPending || !ty.available}
               onClick={() => void confirm({ title: t("clientIntegrations.admin.assignAllTitle", { name: name(ty.type, ty.name) }), description: t("clientIntegrations.admin.assignAllText"), confirmLabel: t("clientIntegrations.admin.assignAll") }).then((ok) => ok && all.mutate(ty.type))}
             >
               {t("clientIntegrations.admin.assignAll")}

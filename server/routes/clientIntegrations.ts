@@ -7,7 +7,7 @@ import { auth, requirePermission, type AppEnv, type AuthContext } from "../lib/a
 import { audit } from "../lib/audit.ts";
 import { rateLimit } from "../lib/http.ts";
 import { body, zUuid } from "../lib/validate.ts";
-import { CLIENT_INTEGRATIONS, clearValues, defOf, rowOf, runTest, saveValues, valuesOf, viewOf } from "../lib/clientIntegrations.ts";
+import { CLIENT_INTEGRATIONS, clearValues, defOf, offTypes, rowOf, runTest, saveValues, setTypeAvailable, valuesOf, viewOf } from "../lib/clientIntegrations.ts";
 
 const companyOf = (a: AuthContext) => {
   if (a.user.kind !== "client" || !a.user.clientId) throw new HTTPException(403, { message: "Forbidden" });
@@ -23,7 +23,8 @@ export const clientIntegrationRoutes = new Hono<AppEnv>()
   .get("/", requirePermission("clientIntegrations.view"), async (c) => {
     const clientId = companyOf(auth(c));
     const rows = await db().select().from(schema.clientIntegrations).where(and(eq(schema.clientIntegrations.clientId, clientId), eq(schema.clientIntegrations.assigned, true)));
-    return c.json(CLIENT_INTEGRATIONS.flatMap((d) => (rows.some((r) => r.type === d.key) ? [viewOf(d, rows.find((r) => r.type === d.key))] : [])));
+    const off = new Set(await offTypes());
+    return c.json(CLIENT_INTEGRATIONS.flatMap((d) => (!off.has(d.key) && rows.some((r) => r.type === d.key) ? [viewOf(d, rows.find((r) => r.type === d.key))] : [])));
   })
   .put("/:type", requirePermission("clientIntegrations.manage"), async (c) => {
     const a = auth(c);
@@ -64,7 +65,7 @@ export const clientIntegrationRoutes = new Hono<AppEnv>()
     if (!rateLimit(`client-integration-data:${clientId}`, 30, 60_000).ok) throw new HTTPException(429, { message: "rate_limited" });
     const def = defOf(c.req.param("type"));
     const row = def ? await rowOf(clientId, def.key) : undefined;
-    if (!def?.data || !row?.assigned || !row.enabled) throw new HTTPException(404, { message: "not_found" });
+    if (!def?.data || !row?.assigned || !row.enabled || (await offTypes()).includes(def.key)) throw new HTTPException(404, { message: "not_found" });
     const view = viewOf(def, row);
     if (!view.connected) throw new HTTPException(409, { message: "not_connected" });
     try {
@@ -81,10 +82,11 @@ export const clientIntegrationRoutes = new Hono<AppEnv>()
 export const adminClientIntegrationRoutes = new Hono<AppEnv>()
   .get("/types", requirePermission("admin.clients"), async (c) => {
     const rows = await db().select().from(schema.clientIntegrations).where(eq(schema.clientIntegrations.assigned, true));
+    const off = new Set(await offTypes());
     return c.json(
       CLIENT_INTEGRATIONS.map((d) => {
         const mine = rows.filter((r) => r.type === d.key);
-        return { type: d.key, name: d.name, description: d.description, assigned: mine.length, enabled: mine.filter((r) => r.enabled).length, connected: mine.filter((r) => viewOf(d, r).connected).length };
+        return { type: d.key, name: d.name, description: d.description, available: !off.has(d.key), assigned: mine.length, enabled: mine.filter((r) => r.enabled).length, connected: mine.filter((r) => viewOf(d, r).connected).length };
       }),
     );
   })
@@ -138,6 +140,16 @@ export const adminClientIntegrationRoutes = new Hono<AppEnv>()
     await clearValues(clientId, def.key, a.user.id);
     await audit(a.user.id, "client_integration.disconnected", clientId, { type: def.key, byAdmin: true });
     return c.json(viewOf(def, await rowOf(clientId, def.key)));
+  })
+  /** One switch per integration: available to clients at all, or hidden from every one of them without losing what they entered */
+  .put("/types/:type/available", requirePermission("admin.clients"), async (c) => {
+    const a = auth(c);
+    const def = defOf(c.req.param("type"));
+    if (!def) throw new HTTPException(404, { message: "not_found" });
+    const p = await body(c, z.object({ available: z.boolean() }));
+    await setTypeAvailable(def.key, p.available, a.user.id);
+    await audit(a.user.id, "client_integration.type_available", null, { type: def.key, available: p.available });
+    return c.json({ type: def.key, available: p.available });
   })
   /** Makes one integration available to every active client (the ones that already have it stay as they are) */
   .post("/types/:type/assign-all", requirePermission("admin.clients"), async (c) => {

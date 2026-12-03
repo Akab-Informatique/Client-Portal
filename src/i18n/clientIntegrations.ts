@@ -21,6 +21,8 @@ const common = {
     readOnly: "Vous pouvez voir les intégrations, mais pas les modifier.",
     boards: "Vos tableaux",
     noBoards: "Aucun tableau actif.",
+    noItems: "Rien à afficher pour l'instant.",
+    items: { zones: "Vos zones", domains: "Vos noms de domaine" },
     dataError: "Impossible de lire les données du service pour l'instant.",
     reasons: {
       unauthorized: "identifiants refusés",
@@ -32,12 +34,16 @@ const common = {
     types: {
       monday: { name: "Monday", description: "Vos tableaux Monday (CRM, projets) avec votre propre compte." },
       google: { name: "Google", description: "Votre compte Google Workspace, avec vos propres identifiants." },
+      cloudflare: { name: "Cloudflare", description: "Vos zones Cloudflare (DNS, sécurité) avec votre propre jeton d'API." },
+      godaddy: { name: "GoDaddy", description: "Vos noms de domaine GoDaddy avec votre propre clé d'API." },
+      namecheap: { name: "Namecheap", description: "Vos noms de domaine Namecheap avec votre propre accès API." },
     },
     admin: {
       title: "Intégrations des clients",
       subtitle: "Rendez une intégration disponible à un client : il la branche lui-même avec ses propres identifiants (jamais partagés, jamais visibles ici).",
       tab: "Intégrations clients",
       hint: "Rendre Google, Monday… disponibles aux clients, qui les branchent avec leurs propres comptes.",
+      typeAvailable: "Disponible aux clients",
       assignAll: "Offrir à tous les clients",
       assignAllTitle: "Offrir {{name}} à tous les clients actifs ?",
       assignAllText: "Chaque client verra l'intégration dans son portail et pourra la brancher avec ses propres identifiants. Ceux qui l'ont déjà ne changent pas.",
@@ -76,6 +82,8 @@ const common = {
     readOnly: "You can see the integrations but not change them.",
     boards: "Your boards",
     noBoards: "No active board.",
+    noItems: "Nothing to show yet.",
+    items: { zones: "Your zones", domains: "Your domains" },
     dataError: "The service's data cannot be read right now.",
     reasons: {
       unauthorized: "credentials refused",
@@ -87,12 +95,16 @@ const common = {
     types: {
       monday: { name: "Monday", description: "Your Monday boards (CRM, projects) with your own account." },
       google: { name: "Google", description: "Your Google Workspace account, with your own credentials." },
+      cloudflare: { name: "Cloudflare", description: "Your Cloudflare zones (DNS, security) with your own API token." },
+      godaddy: { name: "GoDaddy", description: "Your GoDaddy domains with your own API key." },
+      namecheap: { name: "Namecheap", description: "Your Namecheap domains with your own API access." },
     },
     admin: {
       title: "Client integrations",
       subtitle: "Make an integration available to a client: they connect it themselves with their own credentials (never shared, never visible here).",
       tab: "Client integrations",
       hint: "Make Google, Monday… available to clients, who connect them with their own accounts.",
+      typeAvailable: "Available to clients",
       assignAll: "Offer to every client",
       assignAllTitle: "Offer {{name}} to every active client?",
       assignAllText: "Each client will see the integration in their portal and can connect it with their own credentials. Clients that already have it do not change.",
