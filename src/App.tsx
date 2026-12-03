@@ -98,6 +98,17 @@ function InOperations({ section, children }: { section: "tickets" | "projects"; 
   return <Navigate to={`/pipeline?${q.toString()}`} replace />;
 }
 
+/** A delegated technician of a self-managed company gets the full ticket view in Billets; everyone else the usual one. */
+function TicketsEntry() {
+  const can = useCan();
+  return can("clientTickets.delegate") ? <DelegatePage fallback={<ClientTicketsPage />} /> : <ClientTicketsPage />;
+}
+/** The old /manage address (notifications) lands on Billets with the same ticket. */
+function ManageRedirect() {
+  const loc = useLocation();
+  return <Navigate to={`/tickets${loc.search}`} replace />;
+}
+
 function Guard({ permission, orRight, children }: { permission: PermissionKey; orRight?: PermissionKey; children: React.ReactNode }) {
   const { t } = useTranslation();
   const can = useCan();
@@ -198,8 +209,8 @@ function Root() {
               <Route path="settings" element={<ClientSettingsPage />} />
               <Route path="google" element={<Guard permission="clientGoogle.view"><ClientGooglePage /></Guard>} />
               <Route path="o365" element={<Guard permission="clientO365.view"><ClientO365Page /></Guard>} />
-              <Route path="tickets" element={<Guard permission="clientTickets.view"><ClientTicketsPage /></Guard>} />
-              <Route path="manage" element={<Guard permission="clientTickets.delegate"><DelegatePage /></Guard>} />
+              <Route path="tickets" element={<Guard permission="clientTickets.view"><TicketsEntry /></Guard>} />
+              <Route path="manage" element={<ManageRedirect />} />
               <Route path="invoices" element={<Guard permission="clientInvoices.view"><ClientInvoicesPage /></Guard>} />
               <Route path="vault" element={<Guard permission="clientVault.use"><VaultPage client /></Guard>} />
               <Route path="contracts" element={<Guard permission="clientContracts.view"><ClientContractsPage /></Guard>} />
