@@ -60,7 +60,7 @@ describe("client integrations", () => {
   it("AKAB makes an integration available per client; the company sets it up with its own credentials, sealed and never shown again; nothing is shared", async () => {
     // only admins with the clients right
     expect((await call("GET", "/api/admin/client-integrations/types", { cookie: tech })).status).toBe(403);
-    expect((await call("GET", "/api/admin/client-integrations/types", { cookie: admin })).json.map((t: any) => t.type).sort()).toEqual(["cloudflare", "godaddy", "google", "monday", "namecheap"]);
+    expect((await call("GET", "/api/admin/client-integrations/types", { cookie: admin })).json.map((t: any) => t.type).sort()).toEqual(["cloudflare", "godaddy", "google", "microsoft365", "monday", "namecheap"]);
 
     // nothing is offered until AKAB assigns it
     expect((await call("GET", "/api/client-integrations", { cookie: a1 })).json).toEqual([]);
@@ -189,6 +189,9 @@ describe("a company's own people", () => {
 
 describe("domain and DNS integrations, and the availability switch", () => {
   const set = async (type: string, values: Record<string, string>) => {
+    // new types start unavailable to clients until AKAB switches them on
+    expect((await call("GET", "/api/admin/client-integrations/types", { cookie: admin })).json.find((x: any) => x.type === type).available).toBe(false);
+    await call("PUT", `/api/admin/client-integrations/types/${type}/available`, { cookie: admin, body: { available: true } });
     const base = `/api/admin/client-integrations/clients/${clientB}/${type}`;
     await call("PUT", base, { cookie: admin, body: { assigned: true } });
     expect((await call("PUT", `/api/client-integrations/${type}`, { cookie: a2, body: { values, enabled: true } })).status).toBe(200);
@@ -230,5 +233,50 @@ describe("domain and DNS integrations, and the availability switch", () => {
     expect((await call("PUT", "/api/admin/client-integrations/types/cloudflare/available", { cookie: tech, body: { available: true } })).status).toBe(403);
     await call("PUT", "/api/admin/client-integrations/types/cloudflare/available", { cookie: admin, body: { available: true } });
     expect((await call("GET", "/api/client-integrations", { cookie: a2 })).json.find((v: any) => v.type === "cloudflare")).toMatchObject({ connected: true });
+  });
+});
+
+describe("AKAB's own account of a service, and Microsoft 365 for a client", () => {
+  it("AKAB stores its own Cloudflare token sealed, tests it, and it is separate from any client's", async () => {
+    expect((await call("GET", "/api/admin/own-integrations/cloudflare", { cookie: tech })).status).toBe(403);
+    expect((await call("GET", "/api/admin/own-integrations/monday", { cookie: admin })).status).toBe(404);
+    const saved = await call("PUT", "/api/admin/own-integrations/cloudflare", { cookie: admin, body: { values: { apiToken: "AKAB-OWN-TOKEN" }, enabled: true } });
+    expect(saved.json).toMatchObject({ connected: true, enabled: true });
+    expect(saved.text).not.toContain("AKAB-OWN-TOKEN");
+    const [row] = await db().select().from(schema.integrations).where(eq(schema.integrations.provider, "own.cloudflare"));
+    expect(row.secret).not.toContain("AKAB-OWN-TOKEN");
+    vi.stubGlobal("fetch", vi.fn(async (_u: unknown, init?: { headers?: Record<string, string> }) => new Response(JSON.stringify({ success: init?.headers?.authorization === "Bearer AKAB-OWN-TOKEN", result: { status: "active" } }), { status: 200 })));
+    try {
+      expect((await call("POST", "/api/admin/own-integrations/cloudflare/test", { cookie: admin, body: {} })).json).toMatchObject({ ok: true, verified: true });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    // the client's own Cloudflare entry is another row
+    expect((await call("GET", "/api/client-integrations", { cookie: a2 })).text).not.toContain("AKAB-OWN-TOKEN");
+    expect((await call("DELETE", "/api/admin/own-integrations/cloudflare", { cookie: admin })).json).toMatchObject({ connected: false });
+  });
+
+  it("a client's Microsoft 365 is tested with its own tenant, and shows its organization", async () => {
+    await call("PUT", "/api/admin/client-integrations/types/microsoft365/available", { cookie: admin, body: { available: true } });
+    await call("PUT", `/api/admin/client-integrations/clients/${clientB}/microsoft365`, { cookie: admin, body: { assigned: true } });
+    expect((await call("PUT", "/api/client-integrations/microsoft365", { cookie: a2, body: { values: { tenantId: "../evil", clientId: "app", clientSecret: "s3cret-value" }, enabled: true } })).status).toBe(200);
+    expect((await call("POST", "/api/client-integrations/microsoft365/test", { cookie: a2, body: {} })).json).toMatchObject({ ok: false, detail: "bad_tenant" });
+    await call("PUT", "/api/client-integrations/microsoft365", { cookie: a2, body: { values: { tenantId: "contoso.onmicrosoft.com" } } });
+    const seen: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown) => {
+        seen.push(String(url));
+        if (String(url).includes("oauth2")) return new Response(JSON.stringify({ access_token: "tok" }), { status: 200 });
+        return new Response(JSON.stringify({ value: [{ id: "o1", displayName: "Contoso", verifiedDomains: [{ name: "contoso.com", isDefault: true }] }] }), { status: 200 });
+      }),
+    );
+    try {
+      expect((await call("POST", "/api/client-integrations/microsoft365/test", { cookie: a2, body: {} })).json).toMatchObject({ ok: true });
+      expect(seen[0]).toContain("login.microsoftonline.com/contoso.onmicrosoft.com/");
+      expect((await call("GET", "/api/client-integrations/microsoft365/data", { cookie: a2 })).json.items).toEqual([{ id: "o1", name: "Contoso", detail: "contoso.com" }]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -59,7 +59,50 @@ async function namecheapDomains(v: Record<string, string>): Promise<Item[]> {
   return [...xml.matchAll(/<Domain\s[^>]*?Name="([^"]+)"[^>]*>/g)].map((m) => ({ id: m[1], name: m[1], detail: day(m[0].match(/Expires="([^"]+)"/)?.[1]) }));
 }
 
+const GRAPH = "https://graph.microsoft.com/v1.0";
+const TENANT = /^[A-Za-z0-9][A-Za-z0-9.-]{2,99}$/;
+async function graphToken(v: Record<string, string>): Promise<string> {
+  if (!TENANT.test(v.tenantId ?? "")) throw new Error("bad_tenant");
+  const res = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(v.tenantId)}/oauth2/v2.0/token`, {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(15_000),
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: v.clientId ?? "", client_secret: v.clientSecret ?? "", scope: "https://graph.microsoft.com/.default", grant_type: "client_credentials" }),
+  });
+  if (res.status === 400 || res.status === 401 || res.status === 403) throw new Error("unauthorized");
+  if (!res.ok) throw new Error(`http_${res.status}`);
+  const token = ((await res.json()) as { access_token?: string }).access_token;
+  if (!token) throw new Error("unauthorized");
+  return token;
+}
+
 export const CLIENT_INTEGRATIONS: Def[] = [
+  {
+    key: "microsoft365",
+    name: "Microsoft 365",
+    description: { fr: "Votre propre locataire Microsoft 365 (inscription d'application Entra de votre entreprise).", en: "Your own Microsoft 365 tenant (your company's Entra app registration)." },
+    fields: [
+      { key: "tenantId", label: { fr: "ID du locataire (tenant)", en: "Tenant ID" }, secret: false, required: true, placeholder: "00000000-0000-0000-0000-000000000000" },
+      { key: "clientId", label: { fr: "ID de l'application (client)", en: "Application (client) ID" }, secret: false, required: true },
+      { key: "clientSecret", label: { fr: "Secret client", en: "Client secret" }, secret: true, required: true },
+    ],
+    async test(v) {
+      try {
+        await graphToken(v);
+        return { ok: true, verified: true };
+      } catch (e) {
+        const m = (e as Error).message;
+        return { ok: false, verified: true, detail: m === "unauthorized" ? "unauthorized" : m === "bad_tenant" ? "bad_tenant" : "unreachable" };
+      }
+    },
+    async data(v) {
+      const token = await graphToken(v);
+      const r = await getJson(`${GRAPH}/organization`, { authorization: `Bearer ${token}` });
+      const items: Item[] = ((r?.value as { id: string; displayName?: string; verifiedDomains?: { name: string; isDefault?: boolean }[] }[]) ?? []).map((o) => ({ id: String(o.id), name: String(o.displayName ?? o.id), detail: o.verifiedDomains?.find((d) => d.isDefault)?.name }));
+      return { kind: "organization", items };
+    },
+  },
   {
     key: "cloudflare",
     name: "Cloudflare",
@@ -164,18 +207,83 @@ export const CLIENT_INTEGRATIONS: Def[] = [
   },
 ];
 const AVAIL_PROVIDER = "client.integrations";
-/** Types AKAB switched off for every client (none by default): hidden from the clients, kept in the admin. */
+/** Types that start unavailable to clients until AKAB switches them on (the others start available; each client still needs to be offered it). */
+const DEFAULT_OFF = new Set(["cloudflare", "godaddy", "namecheap", "microsoft365"]);
+/** Types AKAB made unavailable to every client: hidden from the clients, kept in the admin. */
 export async function offTypes(): Promise<string[]> {
   const [row] = await db().select().from(schema.integrations).where(eq(schema.integrations.provider, AVAIL_PROVIDER));
-  const off = (row?.config as { off?: unknown } | undefined)?.off;
-  return Array.isArray(off) ? off.filter((x): x is string => typeof x === "string") : [];
+  const cfg = (row?.config ?? {}) as { off?: unknown; on?: unknown };
+  const list = (x: unknown) => (Array.isArray(x) ? x.filter((v): v is string => typeof v === "string") : []);
+  const off = new Set(list(cfg.off));
+  const on = new Set(list(cfg.on));
+  return CLIENT_INTEGRATIONS.map((d) => d.key).filter((k) => !(on.has(k) || (!off.has(k) && !DEFAULT_OFF.has(k))));
 }
 export async function setTypeAvailable(type: string, available: boolean, actorId: string): Promise<void> {
-  const off = new Set(await offTypes());
-  if (available) off.delete(type);
-  else off.add(type);
-  const config = { off: [...off] };
+  const [row] = await db().select().from(schema.integrations).where(eq(schema.integrations.provider, AVAIL_PROVIDER));
+  const cfg = (row?.config ?? {}) as { off?: string[]; on?: string[] };
+  const off = new Set(cfg.off ?? []);
+  const on = new Set(cfg.on ?? []);
+  if (available) {
+    off.delete(type);
+    on.add(type);
+  } else {
+    on.delete(type);
+    off.add(type);
+  }
+  const config = { off: [...off], on: [...on] };
   await db().insert(schema.integrations).values({ provider: AVAIL_PROVIDER, enabled: true, config, updatedBy: actorId }).onConflictDoUpdate({ target: schema.integrations.provider, set: { config, updatedBy: actorId, updatedAt: new Date() } });
+}
+
+// ── AKAB's own account of the same services (Admin › Intégrations): the same fields, stored apart from any client's ──
+const ownProvider = (type: string) => `own.${type}`;
+type OwnCfg = { values?: Record<string, string>; lastTest?: Row["lastTest"] };
+async function ownRaw(def: Def) {
+  const [row] = await db().select().from(schema.integrations).where(eq(schema.integrations.provider, ownProvider(def.key)));
+  return row;
+}
+/** The company-style row of AKAB's own integration, so viewOf / valuesOf / the test work unchanged */
+function asRow(row: Awaited<ReturnType<typeof ownRaw>>): Row | undefined {
+  if (!row) return undefined;
+  const cfg = row.config as OwnCfg;
+  return { clientId: "", type: "", assigned: true, enabled: row.enabled, config: cfg.values ?? {}, secret: row.secret, lastTest: cfg.lastTest ?? null, assignedBy: null, updatedBy: row.updatedBy, createdAt: row.updatedAt, updatedAt: row.updatedAt } as unknown as Row;
+}
+export async function ownView(def: Def) {
+  return viewOf(def, asRow(await ownRaw(def)));
+}
+export async function ownSave(def: Def, actorId: string, input: { values?: Record<string, string>; enabled?: boolean }) {
+  const cur = await ownRaw(def);
+  const curRow = asRow(cur);
+  const values = { ...(curRow?.config ?? {}) };
+  const secrets = secretsOf(curRow);
+  for (const f of def.fields) {
+    const v = input.values?.[f.key]?.trim();
+    if (v === undefined) continue;
+    if (f.secret) {
+      if (v) secrets[f.key] = v;
+    } else if (v) values[f.key] = v;
+    else delete values[f.key];
+  }
+  const changed = input.values && Object.keys(input.values).length > 0;
+  const config: OwnCfg = { values, lastTest: changed ? null : (curRow?.lastTest ?? null) };
+  const row = { enabled: input.enabled ?? cur?.enabled ?? false, config: config as Record<string, unknown>, secret: Object.keys(secrets).length ? seal(JSON.stringify(secrets)) : null, updatedBy: actorId, updatedAt: new Date() };
+  await db().insert(schema.integrations).values({ provider: ownProvider(def.key), ...row }).onConflictDoUpdate({ target: schema.integrations.provider, set: row });
+  return ownView(def);
+}
+export async function ownClear(def: Def, actorId: string) {
+  await db().delete(schema.integrations).where(eq(schema.integrations.provider, ownProvider(def.key)));
+  void actorId;
+  return ownView(def);
+}
+export async function ownTest(def: Def): Promise<TestResult> {
+  const cur = await ownRaw(def);
+  const row = asRow(cur);
+  const values = valuesOf(row);
+  const result = connected(def, values) ? await def.test(values) : { ok: false, verified: false, detail: "incomplete" };
+  if (cur) {
+    const cfg = { ...(cur.config as OwnCfg), lastTest: { ok: result.ok, at: new Date().toISOString(), verified: result.verified, detail: result.detail } };
+    await db().update(schema.integrations).set({ config: cfg as Record<string, unknown> }).where(eq(schema.integrations.provider, ownProvider(def.key)));
+  }
+  return result;
 }
 export const defOf = (type: string) => CLIENT_INTEGRATIONS.find((d) => d.key === type);
 

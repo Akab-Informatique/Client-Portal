@@ -34,6 +34,7 @@ import { payRoutes } from "./routes/pay.ts";
 import { autopayRoutes } from "./routes/autopay.ts";
 import { clientBillingRoutes } from "./routes/clientBilling.ts";
 import { adminClientIntegrationRoutes, clientIntegrationRoutes } from "./routes/clientIntegrations.ts";
+import { ownIntegrationRoutes } from "./routes/ownIntegrations.ts";
 import { boardRoutes, messageRoutes } from "./routes/messages.ts";
 import { dashboardRoutes } from "./routes/dashboard.ts";
 import { dashboardsRoutes } from "./routes/dashboards.ts";
@@ -207,6 +208,7 @@ export function createApp() {
   api.route("/client-billing", clientBillingRoutes);
   api.route("/client-integrations", clientIntegrationRoutes);
   api.route("/admin/client-integrations", adminClientIntegrationRoutes);
+  api.route("/admin/own-integrations", ownIntegrationRoutes);
   api.route("/billing/email", billingMailRoutes);
   api.route("/billing", billingRoutes);
   api.route("/billables", billablesRoutes);

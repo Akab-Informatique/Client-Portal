@@ -22,7 +22,7 @@ const common = {
     boards: "Vos tableaux",
     noBoards: "Aucun tableau actif.",
     noItems: "Rien à afficher pour l'instant.",
-    items: { zones: "Vos zones", domains: "Vos noms de domaine" },
+    items: { zones: "Vos zones", domains: "Vos noms de domaine", organization: "Votre organisation" },
     dataError: "Impossible de lire les données du service pour l'instant.",
     reasons: {
       unauthorized: "identifiants refusés",
@@ -30,10 +30,12 @@ const common = {
       incomplete: "il manque des informations",
       bad_client_id: "l'ID client ne ressemble pas à un ID Google (…apps.googleusercontent.com)",
       bad_secret: "le secret est trop court",
+      bad_tenant: "l'ID du locataire est invalide",
     },
     types: {
       monday: { name: "Monday", description: "Vos tableaux Monday (CRM, projets) avec votre propre compte." },
       google: { name: "Google", description: "Votre compte Google Workspace, avec vos propres identifiants." },
+      microsoft365: { name: "Microsoft 365", description: "Votre propre locataire Microsoft 365 (inscription d'application Entra de votre entreprise)." },
       cloudflare: { name: "Cloudflare", description: "Vos zones Cloudflare (DNS, sécurité) avec votre propre jeton d'API." },
       godaddy: { name: "GoDaddy", description: "Vos noms de domaine GoDaddy avec votre propre clé d'API." },
       namecheap: { name: "Namecheap", description: "Vos noms de domaine Namecheap avec votre propre accès API." },
@@ -44,6 +46,8 @@ const common = {
       tab: "Intégrations clients",
       hint: "Rendre Google, Monday… disponibles aux clients, qui les branchent avec leurs propres comptes.",
       typeAvailable: "Disponible aux clients",
+      availableHint: "Les clients à qui vous l'offrez peuvent la brancher eux-mêmes, avec leurs propres identifiants.",
+      assignTo: "Offrir à des clients",
       assignAll: "Offrir à tous les clients",
       assignAllTitle: "Offrir {{name}} à tous les clients actifs ?",
       assignAllText: "Chaque client verra l'intégration dans son portail et pourra la brancher avec ses propres identifiants. Ceux qui l'ont déjà ne changent pas.",
@@ -83,7 +87,7 @@ const common = {
     boards: "Your boards",
     noBoards: "No active board.",
     noItems: "Nothing to show yet.",
-    items: { zones: "Your zones", domains: "Your domains" },
+    items: { zones: "Your zones", domains: "Your domains", organization: "Your organization" },
     dataError: "The service's data cannot be read right now.",
     reasons: {
       unauthorized: "credentials refused",
@@ -91,10 +95,12 @@ const common = {
       incomplete: "some information is missing",
       bad_client_id: "the client ID does not look like a Google ID (…apps.googleusercontent.com)",
       bad_secret: "the secret is too short",
+      bad_tenant: "the tenant ID is not valid",
     },
     types: {
       monday: { name: "Monday", description: "Your Monday boards (CRM, projects) with your own account." },
       google: { name: "Google", description: "Your Google Workspace account, with your own credentials." },
+      microsoft365: { name: "Microsoft 365", description: "Your own Microsoft 365 tenant (your company's Entra app registration)." },
       cloudflare: { name: "Cloudflare", description: "Your Cloudflare zones (DNS, security) with your own API token." },
       godaddy: { name: "GoDaddy", description: "Your GoDaddy domains with your own API key." },
       namecheap: { name: "Namecheap", description: "Your Namecheap domains with your own API access." },
@@ -105,6 +111,8 @@ const common = {
       tab: "Client integrations",
       hint: "Make Google, Monday… available to clients, who connect them with their own accounts.",
       typeAvailable: "Available to clients",
+      availableHint: "Clients you offer it to can connect it themselves, with their own credentials.",
+      assignTo: "Offer to clients",
       assignAll: "Offer to every client",
       assignAllTitle: "Offer {{name}} to every active client?",
       assignAllText: "Each client will see the integration in their portal and can connect it with their own credentials. Clients that already have it do not change.",
@@ -124,10 +132,20 @@ const common = {
   },
 };
 export const fr = {
+  integrations: {
+    cloudflare: { description: "Votre compte Cloudflare : zones DNS et sécurité, lecture seule. Peut aussi être offert aux clients, qui branchent le leur." },
+    godaddy: { description: "Votre compte GoDaddy : noms de domaine, lecture seule. Peut aussi être offert aux clients, qui branchent le leur." },
+    namecheap: { description: "Votre compte Namecheap : noms de domaine, lecture seule. Peut aussi être offert aux clients, qui branchent le leur." },
+  },
   clientIntegrations: common.fr,
   admin: { sections: { clientintegrations: common.fr.admin.tab }, hints: { clientintegrations: common.fr.admin.hint } },
 };
 export const en = {
+  integrations: {
+    cloudflare: { description: "Your Cloudflare account: DNS zones and security, read only. Can also be offered to clients, who connect their own." },
+    godaddy: { description: "Your GoDaddy account: domain names, read only. Can also be offered to clients, who connect their own." },
+    namecheap: { description: "Your Namecheap account: domain names, read only. Can also be offered to clients, who connect their own." },
+  },
   clientIntegrations: common.en,
   admin: { sections: { clientintegrations: common.en.admin.tab }, hints: { clientintegrations: common.en.admin.hint } },
 };
