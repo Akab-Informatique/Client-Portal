@@ -1,4 +1,4 @@
-import { Phone, Flag, Tv, FilePlus2, FileText, Kanban, HeartHandshake, MessagesSquare, History, Workflow, Coffee, BarChart3, BookOpen, Archive, ClipboardCheck, Building2, CalendarCheck, Clock, FileSignature, LayoutDashboard, Mail, Megaphone, MonitorSmartphone, Network, Newspaper, CalendarClock, Receipt, Store, Ticket, Wallet, TrendingUp, Wrench, Vault, type LucideIcon } from "lucide-react";
+import { Globe, Phone, Flag, Tv, FilePlus2, FileText, Kanban, HeartHandshake, MessagesSquare, History, Workflow, Coffee, BarChart3, BookOpen, Archive, ClipboardCheck, Building2, CalendarCheck, Clock, FileSignature, LayoutDashboard, Mail, Megaphone, MonitorSmartphone, Network, Newspaper, CalendarClock, Receipt, Store, Ticket, Wallet, TrendingUp, Wrench, Vault, type LucideIcon } from "lucide-react";
 import type { PermissionKey } from "@shared/permissions";
 
 /**
@@ -88,6 +88,7 @@ export const STAFF_MODULES: NavModule[] = [
 export const CLIENT_NAV_SECTIONS = [
   { key: "board", labelKey: "client.nav.boardSection" },
   { key: "operations", labelKey: "client.nav.operationsSection" },
+  { key: "google", labelKey: "clientGoogle.section" },
   { key: "accounting", labelKey: "client.nav.accountingSection" },
 ] as const;
 export type ClientNavSection = (typeof CLIENT_NAV_SECTIONS)[number]["key"];
@@ -100,6 +101,7 @@ export const CLIENT_MODULES: ClientNavModule[] = [
   { key: "devices", path: "/devices", labelKey: "client.nav.devices", icon: MonitorSmartphone, section: "operations", permission: "clientDevices.view", upcoming: true },
   { key: "documentation", path: "/documentation", labelKey: "client.nav.documentation", icon: BookOpen, section: "operations", permission: "clientDocs.view", upcoming: true },
   { key: "vault", path: "/vault", labelKey: "client.nav.vault", icon: Vault, section: "operations", permission: "clientVault.use" },
+  { key: "googleWorkspace", path: "/google", labelKey: "clientGoogle.nav", icon: Globe, section: "google", permission: "clientGoogle.view" },
   { key: "invoices", path: "/invoices", labelKey: "client.nav.invoices", icon: Receipt, section: "accounting", permission: "clientInvoices.view" },
   { key: "contracts", path: "/contracts", labelKey: "client.nav.contracts", icon: FileText, section: "accounting", permission: "clientContracts.view" },
   { key: "quotes", path: "/quotes", labelKey: "client.nav.quotes", icon: FileSignature, section: "accounting", permission: "clientQuotes.view", upcoming: true },

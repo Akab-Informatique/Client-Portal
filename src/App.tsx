@@ -55,6 +55,7 @@ const AccountingPage = lazy(() => pageLoaders.accounting().then((m) => ({ defaul
 const ClientHome = lazy(() => import("@/pages/client/ClientHome").then((m) => ({ default: m.ClientHome })));
 const ClientLayout = lazy(() => import("@/layouts/ClientLayout").then((m) => ({ default: m.ClientLayout })));
 const ClientTicketsPage = lazy(() => import("@/pages/client/ClientTicketsPage").then((m) => ({ default: m.ClientTicketsPage })));
+const ClientGooglePage = lazy(() => import("@/pages/client/ClientGooglePage").then((m) => ({ default: m.ClientGooglePage })));
 const ClientSettingsPage = lazy(() => import("@/pages/client/ClientSettingsPage").then((m) => ({ default: m.ClientSettingsPage })));
 const DelegatePage = lazy(() => import("@/pages/client/DelegatePage").then((m) => ({ default: m.DelegatePage })));
 const ClientInvoicesPage = lazy(() => import("@/pages/client/ClientBillingPages").then((m) => ({ default: m.ClientInvoicesPage })));
@@ -194,6 +195,7 @@ function Root() {
             <Route element={<ClientLayout />}>
               <Route index element={<ClientHome />} />
               <Route path="settings" element={<ClientSettingsPage />} />
+              <Route path="google" element={<Guard permission="clientGoogle.view"><ClientGooglePage /></Guard>} />
               <Route path="tickets" element={<Guard permission="clientTickets.view"><ClientTicketsPage /></Guard>} />
               <Route path="manage" element={<Guard permission="clientTickets.delegate"><DelegatePage /></Guard>} />
               <Route path="invoices" element={<Guard permission="clientInvoices.view"><ClientInvoicesPage /></Guard>} />

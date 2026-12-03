@@ -101,6 +101,7 @@ export function IntegrationCard({ view, base, queryKey = KEY, showData = true }:
   const name = t(`clientIntegrations.types.${view.type}.name`, { defaultValue: view.name }) as string;
   const description = t(`clientIntegrations.types.${view.type}.description`, { defaultValue: view.description[lang] }) as string;
   const state = view.connected && view.enabled ? "connected" : view.connected ? "off" : "notSet";
+  const help = t(`clientIntegrations.help.${view.type}`, { defaultValue: "" }) as string;
   const dirty = view.fields.some((f) => (f.secret ? Boolean(values[f.key]) : (values[f.key] ?? "") !== (f.value ?? "")));
   return (
     <Pane className="space-y-4 p-5">
@@ -116,6 +117,7 @@ export function IntegrationCard({ view, base, queryKey = KEY, showData = true }:
           <span className="size-1.5 rounded-full bg-current" /> {t(`clientIntegrations.status.${state}`)}
         </Badge>
       </div>
+      {help && <p className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground">{help}</p>}
       <form
         className="space-y-3"
         onSubmit={(e) => {

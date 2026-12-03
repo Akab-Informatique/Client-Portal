@@ -725,6 +725,19 @@ export const MODULES = [
       { key: "clientIntegrations.manage", label: { fr: "Brancher et gérer les intégrations", en: "Connect and manage integrations" }, description: { fr: "Entrer les identifiants de l'entreprise, tester, activer ou débrancher une intégration", en: "Enter the company's own credentials, test, turn on or disconnect an integration" } },
     ],
   },
+  // Client portal › Google Workspace: every right is granular and given by hand (never in the default group)
+  {
+    key: "clientGoogle",
+    audience: "client",
+    label: { fr: "Google Workspace", en: "Google Workspace" },
+    permissions: [
+      { key: "clientGoogle.view", label: { fr: "Voir Google Workspace", en: "See Google Workspace" }, description: { fr: "Voir la section, la liste des utilisateurs et des groupes (lecture seule)", en: "See the section, the user and group lists (read only)" } },
+      { key: "clientGoogle.licenses", label: { fr: "Voir les licences", en: "See licenses" }, description: { fr: "Voir combien de licences sont attribuées par produit", en: "See how many licenses are assigned per product" } },
+      { key: "clientGoogle.manageUsers", label: { fr: "Gérer les utilisateurs", en: "Manage users" }, description: { fr: "Créer un utilisateur, réinitialiser un mot de passe, suspendre ou réactiver un compte", en: "Create a user, reset a password, suspend or reactivate an account" } },
+      { key: "clientGoogle.manageGroups", label: { fr: "Gérer les groupes et listes de distribution", en: "Manage groups and distribution lists" }, description: { fr: "Créer ou supprimer un groupe, ajouter ou retirer des membres", en: "Create or delete a group, add or remove members" } },
+      { key: "clientGoogle.drive", label: { fr: "Voir les disques partagés", en: "See shared drives" }, description: { fr: "Voir les disques partagés Google Drive de l'organisation", en: "See the organization's shared Google Drives" } },
+    ],
+  },
   {
     key: "clientProjects",
     audience: "client",
@@ -773,6 +786,7 @@ export const ACCESS_LAYOUT: { key: string; audience: Audience; label: Localized;
   { key: "admin", audience: "staff", label: { fr: "Paramètres admin", en: "Admin settings" }, modules: ["admin"] },
   { key: "clientBoard", audience: "client", label: { fr: "Babillard", en: "Message board" }, modules: ["board"] },
   { key: "clientOperations", audience: "client", label: { fr: "Opérations", en: "Operations" }, modules: ["clientTickets", "clientProjects", "clientDevices", "clientDocs", "clientVault"] },
+  { key: "clientGoogle", audience: "client", label: { fr: "Google Workspace", en: "Google Workspace" }, modules: ["clientGoogle"] },
   { key: "clientAccounting", audience: "client", label: { fr: "Comptabilité", en: "Accounting" }, modules: ["clientInvoices", "clientContracts", "clientQuotes"] },
   { key: "clientSettings", audience: "client", label: { fr: "Paramètres admin", en: "Admin settings" }, modules: ["clientAdmin", "clientIntegrations"] },
 ];

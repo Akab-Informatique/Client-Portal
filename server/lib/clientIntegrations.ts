@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "../db/index.ts";
 import { seal, unseal } from "./crypto.ts";
+import { GoogleError, google } from "./googleWorkspace.ts";
 
 /**
  * Integrations a CLIENT can have (each company with its own credentials, never shared). To add one: an entry in CLIENT_INTEGRATIONS
@@ -191,18 +192,22 @@ export const CLIENT_INTEGRATIONS: Def[] = [
   },
   {
     key: "google",
-    name: "Google",
-    description: { fr: "Votre compte Google Workspace, avec vos propres identifiants.", en: "Your Google Workspace account, with your own credentials." },
+    name: "Google Workspace",
+    description: { fr: "Votre propre Google Workspace : utilisateurs, groupes, licences et disques partagés, gérés depuis le portail.", en: "Your own Google Workspace: users, groups, licenses and shared drives, managed from the portal." },
     fields: [
-      { key: "clientId", label: { fr: "ID client OAuth", en: "OAuth client ID" }, secret: false, required: true, placeholder: "123456-abc.apps.googleusercontent.com" },
-      { key: "clientSecret", label: { fr: "Secret client OAuth", en: "OAuth client secret" }, secret: true, required: true, placeholder: "GOCSPX-…" },
-      { key: "domain", label: { fr: "Domaine Google Workspace (facultatif)", en: "Google Workspace domain (optional)" }, secret: false, required: false, placeholder: "exemple.com" },
+      { key: "serviceAccountKey", label: { fr: "Clé du compte de service (fichier JSON)", en: "Service account key (JSON file)" }, secret: true, required: true, placeholder: '{"type":"service_account", …}' },
+      { key: "adminEmail", label: { fr: "Courriel de l'administrateur délégué", en: "Delegated administrator email" }, secret: false, required: true, placeholder: "admin@exemple.com" },
+      { key: "domain", label: { fr: "Domaine principal (facultatif)", en: "Primary domain (optional)" }, secret: false, required: false, placeholder: "exemple.com" },
     ],
-    // Nothing is called at Google yet: only the shape of what was entered is checked
+    // A real call: a token for the delegated admin, then one user of the domain
     async test(v) {
-      if (!/^[\w-]+(\.[\w-]+)*\.apps\.googleusercontent\.com$/.test(v.clientId ?? "")) return { ok: false, verified: false, detail: "bad_client_id" };
-      if ((v.clientSecret ?? "").length < 10) return { ok: false, verified: false, detail: "bad_secret" };
-      return { ok: true, verified: false, detail: "saved_not_verified" };
+      try {
+        await google.ping({ serviceAccountKey: v.serviceAccountKey, adminEmail: v.adminEmail });
+        return { ok: true, verified: true };
+      } catch (e) {
+        const code = e instanceof GoogleError ? e.code : "unreachable";
+        return { ok: false, verified: true, detail: ["bad_key", "bad_admin_email", "not_delegated", "unauthorized", "forbidden"].includes(code) ? code : "unreachable" };
+      }
     },
   },
 ];

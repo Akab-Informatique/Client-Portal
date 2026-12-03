@@ -35,6 +35,9 @@ async function signIn(email: string): Promise<string> {
   return `akab_session=${res.headers.getSetCookie().join(";").match(/akab_session=([^;]+)/)![1]}`;
 }
 
+const { generateKeyPairSync } = await import("node:crypto");
+const { privateKey: PEM } = generateKeyPairSync("rsa", { modulusLength: 2048, privateKeyEncoding: { type: "pkcs8", format: "pem" }, publicKeyEncoding: { type: "spki", format: "pem" } });
+const SA_KEY = JSON.stringify({ type: "service_account", client_email: "portal@proj.iam.gserviceaccount.com", private_key: PEM });
 let admin = "";
 let tech = "";
 let a1 = "";
@@ -143,23 +146,19 @@ describe("client integrations", () => {
     await call("PUT", `/api/admin/client-integrations/clients/${clientB}/monday`, { cookie: admin, body: { assigned: false } });
   });
 
-  it("Google only checks the shape for now; assign to everyone; a company never reaches another's", async () => {
+  it("Google: assign to everyone; the key is sealed and never shown; a company never reaches another's", async () => {
     await call("PUT", `/api/admin/client-integrations/clients/${clientA}/google`, { cookie: admin, body: { assigned: true } });
-    await call("PUT", "/api/client-integrations/google", { cookie: a1, body: { values: { clientId: "bad", clientSecret: "short" } } });
-    expect((await call("POST", "/api/client-integrations/google/test", { cookie: a1, body: {} })).json).toMatchObject({ ok: false, verified: false, detail: "bad_client_id" });
-    await call("PUT", "/api/client-integrations/google", { cookie: a1, body: { values: { clientId: "123-abc.apps.googleusercontent.com", clientSecret: "GOCSPX-longenoughsecret" } } });
-    const ok = await call("POST", "/api/client-integrations/google/test", { cookie: a1, body: {} });
-    expect(ok.json).toMatchObject({ ok: true, verified: false });
-    // the client id (not secret) comes back, the secret does not
+    await call("PUT", "/api/client-integrations/google", { cookie: a1, body: { values: { serviceAccountKey: "not json", adminEmail: "admin@a.example" } } });
+    expect((await call("POST", "/api/client-integrations/google/test", { cookie: a1, body: {} })).json).toMatchObject({ ok: false, detail: "bad_key" });
+    await call("PUT", "/api/client-integrations/google", { cookie: a1, body: { values: { serviceAccountKey: SA_KEY, adminEmail: "admin@a.example" } } });
     const view = (await call("GET", "/api/client-integrations", { cookie: a1 })).json.find((v: any) => v.type === "google");
-    expect(view.fields.find((f: any) => f.key === "clientId").value).toBe("123-abc.apps.googleusercontent.com");
-    expect(JSON.stringify(view)).not.toContain("longenoughsecret");
-
+    expect(view.fields.find((f: any) => f.key === "adminEmail").value).toBe("admin@a.example");
+    expect(JSON.stringify(view)).not.toContain("BEGIN PRIVATE KEY");
     const all = await call("POST", "/api/admin/client-integrations/types/google/assign-all", { cookie: admin, body: {} });
     expect(all.json.clients).toBeGreaterThan(1);
     expect((await call("GET", "/api/client-integrations", { cookie: a2 })).json.map((x: any) => x.type)).toEqual(["google"]);
     // company B has its own, empty: A's values are not there
-    expect((await call("GET", "/api/client-integrations", { cookie: a2 })).json[0].fields.find((f: any) => f.key === "clientId")).toMatchObject({ value: "", hasValue: false });
+    expect((await call("GET", "/api/client-integrations", { cookie: a2 })).json[0].fields.find((f: any) => f.key === "adminEmail")).toMatchObject({ value: "", hasValue: false });
     expect(clientB).not.toBe(clientA);
     // staff routes are not for clients, the client routes not for staff without a company
     expect((await call("GET", "/api/admin/client-integrations/types", { cookie: a1 })).status).toBe(403);
@@ -278,5 +277,111 @@ describe("AKAB's own account of a service, and Microsoft 365 for a client", () =
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("Google Workspace in the client portal", () => {
+  let viewer = "";
+  const group = async () => {
+    const { hashPassword } = await import("../server/lib/crypto.ts");
+    const [role] = await db().insert(schema.roles).values({ name: "Google lecture", slug: "google-read", audience: "client", clientId: clientA, permissions: ["clientGoogle.view"] } as any).returning();
+    await db().insert(schema.users).values({ email: "reader@a.example", name: "Lecteur", kind: "client", clientId: clientA, roleId: role.id, passwordHash: await hashPassword(PASSWORD), mustChangePassword: false } as any);
+    viewer = await signIn("reader@a.example");
+  };
+  const calls: { method: string; url: string; body: any }[] = [];
+  const fakeGoogle = () =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown, init?: { method?: string; body?: unknown }) => {
+        const u = String(url);
+        const method = init?.method ?? "GET";
+        let body: any = init?.body;
+        try { body = typeof body === "string" ? JSON.parse(body) : body instanceof URLSearchParams ? Object.fromEntries(body) : body; } catch { /* form */ }
+        calls.push({ method, url: u, body });
+        const json = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status });
+        if (u.startsWith("https://oauth2.googleapis.com/token")) return json({ access_token: "g-token", expires_in: 3600 });
+        if (u.includes("/product/Google-Apps/users")) return json({ items: [{ skuId: "1010020020" }, { skuId: "1010020020" }, { skuId: "1010020027" }] });
+        if (u.includes("/product/")) return json({ error: { message: "Not found" } }, 404);
+        if (u.includes("/users/") && method === "GET") return json({ primaryEmail: u.includes("admin%40a.example") ? "admin@a.example" : "marie@a.example" });
+        if (u.includes("/users?") && method === "GET") return json({ users: [{ id: "u1", primaryEmail: "marie@a.example", name: { fullName: "Marie T" }, suspended: false, isAdmin: false, lastLoginTime: "2026-11-30T10:00:00Z", orgUnitPath: "/" }] });
+        if (u.endsWith("/users") && method === "POST") return json({ id: "u2", primaryEmail: (init?.body ? JSON.parse(String(init.body)).primaryEmail : ""), name: { fullName: "Nouveau Compte" } });
+        if (u.includes("/users/") && method === "PUT") return json({});
+        if (u.includes("/groups?")) return json({ groups: [{ id: "g1", email: "ventes@a.example", name: "Ventes", directMembersCount: 2 }] });
+        if (u.includes("/members") && method === "GET") return json({ members: [{ id: "m1", email: "marie@a.example", role: "MEMBER", type: "USER" }] });
+        if (u.includes("/members") && method === "POST") return json({});
+        if (u.includes("/groups") && method === "POST") return json({ id: "g2", email: "equipe@a.example", name: "Équipe" });
+        if (u.includes("/drives?")) return json({ drives: [{ id: "d1", name: "Comptabilité", createdTime: "2025-01-02T00:00:00Z" }] });
+        return json({}, 200);
+      }),
+    );
+
+  it("the section needs the integration on and connected, and each part its own right", async () => {
+    // not assigned/enabled yet: nothing
+    expect((await call("GET", "/api/client-google/users", { cookie: a1 })).status).toBe(404);
+    await call("PUT", "/api/admin/client-integrations/types/google/available", { cookie: admin, body: { available: true } });
+    await call("PUT", "/api/client-integrations/google", { cookie: a1, body: { enabled: true } });
+    fakeGoogle();
+    try {
+      // the test itself asks Google for a token (signed with the key) and one user
+      expect((await call("POST", "/api/client-integrations/google/test", { cookie: a1, body: {} })).json).toMatchObject({ ok: true, verified: true });
+      const tokenCall = calls.find((c) => c.url.includes("oauth2.googleapis.com"));
+      expect(tokenCall?.body.grant_type).toContain("jwt-bearer");
+      const claims = JSON.parse(Buffer.from(String(tokenCall?.body.assertion).split(".")[1], "base64url").toString());
+      expect(claims).toMatchObject({ iss: "portal@proj.iam.gserviceaccount.com", sub: "admin@a.example" });
+      expect(claims.scope).toContain("admin.directory.user");
+
+      await group();
+      expect((await call("GET", "/api/client-google/users", { cookie: viewer })).json.users[0]).toMatchObject({ email: "marie@a.example", name: "Marie T" });
+      expect((await call("GET", "/api/client-google/groups", { cookie: viewer })).json[0]).toMatchObject({ email: "ventes@a.example", members: 2 });
+      // read only: no licenses, no drives, no writes
+      expect((await call("GET", "/api/client-google/licenses", { cookie: viewer })).status).toBe(403);
+      expect((await call("GET", "/api/client-google/drives", { cookie: viewer })).status).toBe(403);
+      expect((await call("POST", "/api/client-google/users", { cookie: viewer, body: { givenName: "A", familyName: "B", email: "x@a.example" } })).status).toBe(403);
+      expect((await call("POST", "/api/client-google/groups", { cookie: viewer, body: { name: "X", email: "x@a.example" } })).status).toBe(403);
+      // a technician (staff) never reaches it
+      expect((await call("GET", "/api/client-google/users", { cookie: tech })).status).toBe(403);
+      // a company that was not given the integration has nothing
+      expect((await call("GET", "/api/client-google/users", { cookie: a2 })).status).toBe(404);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("licenses, shared drives, users and groups for someone holding the rights; the delegated admin is protected; other domains are refused", async () => {
+    fakeGoogle();
+    try {
+      const lic = (await call("GET", "/api/client-google/licenses", { cookie: a1 })).json;
+      expect(lic).toEqual(expect.arrayContaining([{ product: "Google-Apps", sku: "1010020020", assigned: 2 }, { product: "Google-Apps", sku: "1010020027", assigned: 1 }]));
+      expect((await call("GET", "/api/client-google/drives", { cookie: a1 })).json).toEqual([{ id: "d1", name: "Comptabilité", created: "2025-01-02" }]);
+
+      const made = await call("POST", "/api/client-google/users", { cookie: a1, body: { givenName: "Nouveau", familyName: "Compte", email: "Nouveau@a.example" } });
+      expect(made.status).toBe(201);
+      expect(made.json.temporaryPassword.length).toBeGreaterThanOrEqual(12);
+      const post = calls.filter((c) => c.method === "POST" && c.url.endsWith("/users")).pop()!;
+      expect(post.body).toMatchObject({ primaryEmail: "nouveau@a.example", changePasswordAtNextLogin: true });
+      expect((await call("POST", "/api/client-google/users", { cookie: a1, body: { givenName: "X", familyName: "Y", email: "x@other.com" } })).json.error).toBe("google_wrong_domain");
+
+      const reset = await call("POST", "/api/client-google/users/u1/reset-password", { cookie: a1, body: {} });
+      expect(reset.json).toMatchObject({ email: "marie@a.example" });
+      expect(calls.filter((c) => c.method === "PUT").pop()!.body).toMatchObject({ changePasswordAtNextLogin: true });
+      expect((await call("PUT", "/api/client-google/users/u1/suspended", { cookie: a1, body: { suspended: true } })).status).toBe(200);
+      expect(calls.filter((c) => c.method === "PUT").pop()!.body).toEqual({ suspended: true });
+      // the account the portal works through cannot be locked out from here
+      expect((await call("PUT", "/api/client-google/users/admin%40a.example/suspended", { cookie: a1, body: { suspended: true } })).json.error).toBe("google_protected_account");
+      expect((await call("POST", "/api/client-google/users/admin%40a.example/reset-password", { cookie: a1, body: {} })).json.error).toBe("google_protected_account");
+      // a key that is not an id or an email is refused before any call
+      expect((await call("POST", "/api/client-google/users/..%2Fx%3Fy/reset-password", { cookie: a1, body: {} })).status).toBe(400);
+
+      expect((await call("POST", "/api/client-google/groups", { cookie: a1, body: { name: "Équipe", email: "equipe@a.example" } })).status).toBe(201);
+      expect((await call("POST", "/api/client-google/groups/g1/members", { cookie: a1, body: { email: "marie@a.example", role: "MANAGER" } })).status).toBe(201);
+      expect(calls.filter((c) => c.url.includes("/members") && c.method === "POST").pop()!.body).toEqual({ email: "marie@a.example", role: "MANAGER" });
+      expect((await call("GET", "/api/client-google/groups/g1/members", { cookie: a1 })).json[0]).toMatchObject({ email: "marie@a.example", role: "MEMBER" });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const logs = await db().select().from(schema.auditLog);
+    expect(logs.map((l) => l.action)).toEqual(expect.arrayContaining(["client_google.user_created", "client_google.password_reset", "client_google.user_suspended", "client_google.group_created", "client_google.member_added"]));
+    // the temporary password is never in the audit log
+    expect(JSON.stringify(logs.filter((l) => String(l.action).startsWith("client_google")))).not.toMatch(/temporaryPassword/);
   });
 });
