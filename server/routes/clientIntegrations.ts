@@ -106,6 +106,20 @@ export const clientIntegrationRoutes = new Hono<AppEnv>()
     return c.json(viewOf(def, await rowOf(clientId, def.key)));
   })
   /** What the integration shows in the company's portal (read only), only while it is on and connected */
+  /** The company's own Monday ↔ tickets sync: what it did last, and run it now */
+  .get("/monday/sync", requirePermission("clientIntegrations.manage"), async (c) => {
+    const a = auth(c);
+    if (!typeAllowed(a, "monday")) throw new HTTPException(404, { message: "not_found" });
+    return c.json(await syncStatus(companyOf(a)));
+  })
+  .post("/monday/sync", requirePermission("clientIntegrations.manage"), async (c) => {
+    const a = auth(c);
+    if (!typeAllowed(a, "monday")) throw new HTTPException(404, { message: "not_found" });
+    if (!rateLimit(`monday-sync:${a.user.id}`, 6, 60_000).ok) throw new HTTPException(429, { message: "rate_limited" });
+    const clientId = companyOf(a);
+    const r = await runClient(clientId, a.user.id);
+    return c.json({ ...r, status: await syncStatus(clientId) });
+  })
   .get("/:type/data", requirePermission("clientIntegrations.view"), async (c) => {
     const clientId = companyOf(auth(c));
     if (!rateLimit(`client-integration-data:${clientId}`, 30, 60_000).ok) throw new HTTPException(429, { message: "rate_limited" });

@@ -185,6 +185,10 @@ export const m365 = {
     const j = await call(c, "GET", `/users/${encodeURIComponent(id)}?$select=assignedLicenses`);
     return ((j?.assignedLicenses as { skuId: string }[]) ?? []).map((l) => String(l.skuId));
   },
+  /** Deletes a user: Microsoft keeps it 30 days in « Deleted users », where it can be restored */
+  async deleteUser(c: M365Creds, id: string) {
+    await call(c, "DELETE", `/users/${encodeURIComponent(id)}`);
+  },
   async assign(c: M365Creds, id: string, add: string[], remove: string[]) {
     await call(c, "POST", `/users/${encodeURIComponent(id)}/assignLicense`, { addLicenses: add.map((skuId) => ({ skuId, disabledPlans: [] })), removeLicenses: remove });
   },

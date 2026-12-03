@@ -2,7 +2,8 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Check, Cloud, Copy, Loader2, Search, ShieldCheck, UserPlus, Users } from "lucide-react";
+import { Check, Cloud, Copy, Loader2, Search, ShieldCheck, Trash2, UserPlus, Users } from "lucide-react";
+import { useConfirm } from "@/components/ConfirmDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -105,6 +106,15 @@ function UsersTab({ domains }: { domains: Status["domains"] }) {
   const [q, setQ] = useState("");
   const [term, setTerm] = useState("");
   const [licensedOnly, setLicensedOnly] = useState(true);
+  const confirm = useConfirm();
+  const del = useMutation({
+    mutationFn: (id: string) => api.del(`/client-o365/users/${encodeURIComponent(id)}`),
+    onSuccess: () => {
+      toast.success(t("clientO365.users.deleted"));
+      refresh();
+    },
+    onError: (e) => toast.error(errorText(t, e)),
+  });
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<MUser | null>(null);
   const [shown, setShown] = useState<{ email: string; password: string } | null>(null);
@@ -154,6 +164,18 @@ function UsersTab({ domains }: { domains: Status["domains"] }) {
               {can("clientO365.manageLicenses") && (
                 <Button size="sm" variant="outline" onClick={() => setEditing(u)}>
                   <ShieldCheck className="size-4" /> {t("clientO365.users.manageLicenses")}
+                </Button>
+              )}
+              {can("clientO365.deleteUsers") && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-destructive hover:text-destructive"
+                  title={t("clientO365.users.delete")}
+                  disabled={del.isPending}
+                  onClick={() => void confirm({ title: t("clientO365.users.deleteTitle", { email: u.upn }), description: t("clientO365.users.deleteText"), confirmLabel: t("clientO365.users.delete") }).then((ok) => ok && del.mutate(u.id))}
+                >
+                  <Trash2 className="size-4" />
                 </Button>
               )}
             </li>

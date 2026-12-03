@@ -5,7 +5,7 @@ import { audit } from "../audit.ts";
 import type { AuthContext } from "../auth.ts";
 import { effectiveRow, valuesOf } from "../clientIntegrations.ts";
 import { ticketSource } from "../ticketSource.ts";
-import { addUpdate, boardItems, changeColumns, columnLabels, itemUpdatedAt, listBoards } from "./api.ts";
+import { addUpdate, boardGroups, boardItems, changeColumns, columnLabels, itemUpdatedAt, listBoards, moveToGroup } from "./api.ts";
 import { HANDLERS } from "./handlers/index.ts";
 import type { MondayHandler } from "./types.ts";
 
@@ -78,6 +78,8 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
     const items = await boardItems(token, boardId, handler.maxItems);
     const labels = items.length && handler.boardNames ? await columnLabels(token, boardId).catch(() => ({}) as Record<string, string[]>) : {};
     for (const it of items) for (const [id, l] of Object.entries(labels)) if (it.columns[id]) it.columns[id]!.labels = l;
+    const groups = items.length && handler.boardNames ? await boardGroups(token, boardId).catch(() => []) : [];
+    for (const it of items) it.boardGroups = groups;
     const links = await db().select().from(schema.mondayLinks).where(and(eq(schema.mondayLinks.clientId, clientId), eq(schema.mondayLinks.boardId, boardId)));
     const byItem = new Map(links.map((l) => [l.itemId, l]));
     for (const item of items) {
@@ -116,6 +118,7 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
         if (portalWins) {
           const push = handler.toMonday?.(t, item, ctx) ?? null;
           if (push?.columnValues && Object.keys(push.columnValues).length) await changeColumns(token, boardId, item.id, push.columnValues);
+          if (push?.moveToGroup) await moveToGroup(token, item.id, push.moveToGroup);
           if (push?.update) await addUpdate(token, item.id, push.update);
           const at = push ? await itemUpdatedAt(token, item.id) : item.updatedAt;
           await db().update(schema.mondayLinks).set({ itemUpdatedAt: at || item.updatedAt, ticketHash: hashOf(t), syncedAt: new Date() }).where(linkWhere(clientId, boardId, item.id));

@@ -10,11 +10,15 @@ export type MondayItem = {
   name: string;
   updatedAt: string;
   url: string | null;
+  /** The group (section) of the board the item is in */
+  group?: { id: string; title: string } | null;
+  /** Every group of the board (to move an item) */
+  boardGroups?: { id: string; title: string }[];
   columns: Record<string, { title: string; type: string; text: string | null; value: unknown; /** a status / dropdown column: the labels the board offers */ labels?: string[] }>;
 };
 
 /** What goes back to Monday when a ticket changed: new column values and/or an update (comment) on the item. */
-export type MondayPush = { columnValues?: Record<string, unknown>; update?: string };
+export type MondayPush = { columnValues?: Record<string, unknown>; update?: string; /** move the item to this group (id) */ moveToGroup?: string };
 
 /**
  * What the sync does for ONE client. Written in code by AKAB (server/lib/mondaySync/handlers),

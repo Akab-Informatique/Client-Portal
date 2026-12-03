@@ -13,10 +13,10 @@ import type { MondayHandler, MondayItem, SyncCtx } from "../types.ts";
 const norm = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
 const WANTED = norm("Support TI/Monday");
-const CLOSED = /(termin|ferm|complet|done|resolu|closed|fini|livre|annul|cancel)/;
+const CLOSED = /(termin|ferm|complet|done|resolu|closed|fini|livre|annul|cancel|archiv)/;
 const WORKING = /(cours|working|progress|travail|traitement)/;
 const WAITING = /(attente|waiting|stuck|bloqu|pause)/;
-const NEW = /(nouveau|new|a faire|to do|todo|^$)/;
+const NEW = /(nouve|new|a faire|to do|todo|^$)/;
 
 const find = (item: MondayItem, title: RegExp, type?: string) => Object.entries(item.columns).find(([, c]) => title.test(norm(c.title)) && (!type || c.type === type));
 
@@ -28,6 +28,12 @@ export const isSupportTi = (item: MondayItem) => {
 
 const statusCol = (item: MondayItem) =>
   find(item, /(statut|status|etat)/, "status") ?? Object.entries(item.columns).find(([, c]) => c.type === "status" && !/(categor|priorit)/.test(norm(c.title)));
+
+/** The text that says where an item stands: its status column, else (a board that uses groups as statuses) its group title */
+const stateText = (item: MondayItem) => {
+  const col = statusCol(item);
+  return col ? col[1].text : (item.group?.title ?? null);
+};
 
 /** The kind of ticket status a Monday status label means */
 export function kindOfLabel(label: string | null | undefined): StatusKind {
@@ -75,10 +81,11 @@ export const icodevHandler: MondayHandler = {
   toTicket(item) {
     if (!isSupportTi(item)) return null;
     const prio = norm(find(item, /priorit/)?.[1].text ?? "");
-    const longText = Object.values(item.columns).find((c) => c.type === "long_text" || c.type === "text")?.text ?? "";
+    const longText = (find(item, /description/)?.[1].text ?? Object.values(item.columns).find((c) => c.type === "long_text")?.text) ?? "";
+    const tid = find(item, /ticket id/)?.[1].text;
     return {
       title: item.name.slice(0, 200),
-      description: [longText, item.url].filter(Boolean).join("\n\n"),
+      description: [longText, tid ? `Monday : ${tid}` : "", item.url].filter(Boolean).join("\n\n"),
       contactId: null,
       assigneeId: null,
       priority: /(urgent|critique|critical)/.test(prio) ? "critical" : /(haute|high|eleve)/.test(prio) ? "high" : /(basse|low|faible)/.test(prio) ? "low" : "medium",
@@ -89,9 +96,8 @@ export const icodevHandler: MondayHandler = {
     if (!isSupportTi(item)) return null;
     const out: Record<string, string> = {};
     if (item.name.slice(0, 200) !== ticket.title) out.title = item.name.slice(0, 200);
-    const col = statusCol(item);
-    if (col) {
-      const kind = kindOfLabel(col[1].text);
+    if (stateText(item) !== null) {
+      const kind = kindOfLabel(stateText(item));
       // only when the kind really differs: « new » and « needs attention » are not flipped back and forth
       if (kind !== kindOfTicket(ticket.status, ctx)) {
         const next = statusFor(kind, ctx);
@@ -105,13 +111,18 @@ export const icodevHandler: MondayHandler = {
     const values: Record<string, unknown> = {};
     if (ticket.title !== item.name.slice(0, 200)) values.name = ticket.title;
     const col = statusCol(item);
+    let moveToGroup: string | undefined;
+    const kind = kindOfTicket(ticket.status, ctx);
     if (col) {
-      const kind = kindOfTicket(ticket.status, ctx);
       if (kind !== kindOfLabel(col[1].text)) {
         const label = labelFor(kind, col[1].labels ?? []);
         if (label) values[col[0]] = { label };
       }
+    } else if (item.group && kind !== kindOfLabel(item.group.title)) {
+      // no status column: the group is the status
+      const want = (item.boardGroups ?? []).find((g) => kindOfLabel(g.title) === kind && (kind !== "inProgress" || WORKING.test(norm(g.title))));
+      if (want) moveToGroup = want.id;
     }
-    return Object.keys(values).length ? { columnValues: values } : null;
+    return Object.keys(values).length || moveToGroup ? { columnValues: values, moveToGroup } : null;
   },
 };

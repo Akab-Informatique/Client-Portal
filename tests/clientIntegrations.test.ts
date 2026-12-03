@@ -580,11 +580,17 @@ describe("Gestion O365 in the client portal", () => {
       expect((await call("POST", "/api/client-o365/users/u1/licenses", { cookie: a2, body: { add: [SKU_FREE] } })).json.error).toBe("m365_unknown_license");
       expect((await call("POST", "/api/client-o365/users/u1/licenses", { cookie: a2, body: {} })).json.error).toBe("nothing_to_do");
       expect((await call("POST", "/api/client-o365/users/..%2Fx%3Fy/licenses", { cookie: a2, body: { add: [SKU_PAID] } })).status).toBe(400);
+      // deleting a user: its own right, a checked id, one DELETE call to Graph
+      expect((await call("DELETE", "/api/client-o365/users/u1", { cookie: viewer })).status).toBe(403);
+      expect((await call("DELETE", "/api/client-o365/users/..%2Fx%3Fy", { cookie: a2 })).status).toBe(400);
+      expect((await call("DELETE", "/api/client-o365/users/u1", { cookie: a2 })).status).toBe(200);
+      expect(seen.filter((c) => c.method === "DELETE").every((c) => c.url.endsWith("/users/u1"))).toBe(true);
+      expect(seen.some((c) => c.method === "DELETE")).toBe(true);
     } finally {
       vi.unstubAllGlobals();
     }
     const logs = (await db().select().from(schema.auditLog)).filter((l) => String(l.action).startsWith("client_o365"));
-    expect(logs.map((l) => l.action)).toEqual(expect.arrayContaining(["client_o365.user_created", "client_o365.licenses_changed"]));
+    expect(logs.map((l) => l.action)).toEqual(expect.arrayContaining(["client_o365.user_created", "client_o365.licenses_changed", "client_o365.user_deleted"]));
     expect(JSON.stringify(logs)).not.toMatch(/temporaryPassword/);
   });
 });
@@ -814,5 +820,20 @@ describe("Monday: Icodev, board « Guichet Interne », category Support TI/Monda
       await db().update(schema.clients).set({ parentId: null }).where(eq(schema.clients.id, clientA));
       await call("PUT", `/api/admin/client-integrations/clients/${clientB}/monday`, { cookie: admin, body: { assigned: false } });
     }
+  });
+});
+
+describe("Monday: a board whose groups are its statuses", () => {
+  it("reads the group as the status and moves the item to the right group", async () => {
+    const { icodevHandler, kindOfLabel } = await import("../server/lib/mondaySync/handlers/icodev.ts");
+    expect(["Nouvelle Requête", "En Cours", "En Attente", "Terminé", "Archives"].map(kindOfLabel)).toEqual(["new", "inProgress", "waitingCustomer", "complete", "complete"]);
+    const ctx = { statuses: [{ value: "n", label: "New", kind: "new" }, { value: "p", label: "En cours", kind: "inProgress" }, { value: "c", label: "Complete", kind: "complete" }] } as any;
+    const groups = [{ id: "g1", title: "Nouvelle Requête" }, { id: "g2", title: "En Cours" }, { id: "g3", title: "Terminé" }];
+    const item = { id: "5", boardId: "9", name: "Sage", updatedAt: "x", url: null, group: groups[1], boardGroups: groups, columns: { cat: { title: "Catégorie", type: "status", text: "Support TI/Monday", value: null } } } as any;
+    const ticket = { title: "Sage", status: "n" } as any;
+    // Monday says « En Cours » → the ticket goes in progress
+    expect(icodevHandler.toPatch!(item, ticket, ctx)).toEqual({ status: "p" });
+    // the ticket is closed here → the item moves to the closed group
+    expect(icodevHandler.toMonday!({ title: "Sage", status: "c" } as any, item, ctx)).toMatchObject({ moveToGroup: "g3" });
   });
 });

@@ -19,8 +19,8 @@ export async function mondayCall<T = Record<string, any>>(token: string, query: 
   return j.data as T;
 }
 
-const ITEM = `id name updated_at url column_values { id type text value column { title } }`;
-type RawItem = { id: string; name: string; updated_at: string; url?: string; column_values: { id: string; type: string; text: string | null; value: string | null; column?: { title?: string } }[] };
+const ITEM = `id name updated_at url group { id title } column_values { id type text value column { title } }`;
+type RawItem = { group?: { id: string; title: string } | null; id: string; name: string; updated_at: string; url?: string; column_values: { id: string; type: string; text: string | null; value: string | null; column?: { title?: string } }[] };
 
 const shape = (boardId: string, r: RawItem): MondayItem => ({
   id: String(r.id),
@@ -28,6 +28,7 @@ const shape = (boardId: string, r: RawItem): MondayItem => ({
   name: r.name,
   updatedAt: r.updated_at,
   url: r.url ?? null,
+  group: r.group ? { id: String(r.group.id), title: String(r.group.title) } : null,
   columns: Object.fromEntries(
     r.column_values.map((c) => {
       let value: unknown = null;
@@ -87,6 +88,16 @@ export async function boardItems(token: string, boardId: string, max = 500): Pro
 export async function itemUpdatedAt(token: string, itemId: string): Promise<string> {
   const r = await mondayCall<{ items: { updated_at: string }[] }>(token, `query($ids:[ID!]){ items(ids:$ids){ updated_at } }`, { ids: [itemId] });
   return r.items?.[0]?.updated_at ?? "";
+}
+
+/** The groups of a board (a board often uses them as its statuses: Nouvelle requête, En cours…) */
+export async function boardGroups(token: string, boardId: string): Promise<{ id: string; title: string }[]> {
+  const r = await mondayCall<{ boards: { groups: { id: string; title: string }[] }[] }>(token, `query($ids:[ID!]){ boards(ids:$ids){ groups { id title } } }`, { ids: [boardId] });
+  return (r.boards?.[0]?.groups ?? []).map((g) => ({ id: String(g.id), title: String(g.title) }));
+}
+
+export async function moveToGroup(token: string, itemId: string, groupId: string): Promise<void> {
+  await mondayCall(token, `mutation($i:ID!,$g:String!){ move_item_to_group(item_id:$i, group_id:$g){ id } }`, { i: itemId, g: groupId });
 }
 
 export async function changeColumns(token: string, boardId: string, itemId: string, values: Record<string, unknown>): Promise<void> {

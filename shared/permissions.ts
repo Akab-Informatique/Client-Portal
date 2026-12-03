@@ -754,6 +754,7 @@ export const MODULES = [
       { key: "clientO365.view", label: { fr: "Voir les utilisateurs Microsoft 365", en: "See Microsoft 365 users" }, description: { fr: "Voir la section et la liste des utilisateurs actifs avec licence (lecture seule)", en: "See the section and the list of active licensed users (read only)" } },
       { key: "clientO365.licenses", label: { fr: "Voir les licences (abonnements)", en: "See licenses (subscriptions)" }, description: { fr: "Voir les abonnements payants : achetées, attribuées, disponibles (sans les licences gratuites)", en: "See the paid subscriptions: purchased, assigned, available (free licenses left out)" } },
       { key: "clientO365.manageUsers", label: { fr: "Créer des utilisateurs", en: "Create users" }, description: { fr: "Créer un utilisateur Microsoft 365 avec un mot de passe temporaire", en: "Create a Microsoft 365 user with a temporary password" } },
+      { key: "clientO365.deleteUsers", label: { fr: "Supprimer des utilisateurs", en: "Delete users" }, description: { fr: "Supprimer un utilisateur Microsoft 365 (récupérable 30 jours dans Microsoft)", en: "Delete a Microsoft 365 user (recoverable for 30 days in Microsoft)" } },
       { key: "clientO365.manageLicenses", label: { fr: "Attribuer et retirer des licences", en: "Assign and remove licenses" }, description: { fr: "Donner une licence à un utilisateur ou la lui retirer (aussi à la création d'un utilisateur)", en: "Give a user a license or take it back (also when creating a user)" } },
     ],
   },

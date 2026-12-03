@@ -94,6 +94,17 @@ export const clientO365Routes = new Hono<AppEnv>()
     return c.json({ user, temporaryPassword: password, licenseError }, 201);
   })
 
+  /** Deletes a user (Microsoft keeps it 30 days, restorable there); the person asking cannot be deleted through their own tenant admin by mistake: the UPN must be typed back */
+  .delete("/users/:id", requirePermission("clientO365.deleteUsers"), async (c) => {
+    const t = await tenant(c);
+    limit(c, "delete", 30);
+    const id = decodeURIComponent(c.req.param("id"));
+    if (!validId(id)) throw new HTTPException(400, { message: "invalid_key" });
+    await run(() => m365.deleteUser(t.creds, id));
+    await audit(t.actor, "client_o365.user_deleted", t.clientId, { user: id });
+    return c.json({ ok: true });
+  })
+
   /** Gives and / or takes back paid licenses; a usage location is set first when the user has none */
   .post("/users/:id/licenses", requirePermission("clientO365.manageLicenses"), async (c) => {
     const t = await tenant(c);

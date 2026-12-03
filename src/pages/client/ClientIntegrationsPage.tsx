@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
+import { MondaySyncPanel } from "@/components/MondaySyncPanel";
 import { useCan } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { PageHeader, Pane } from "./ui";
@@ -196,6 +197,7 @@ export function IntegrationCard({ view, base, queryKey = KEY, showData = true }:
         </label>
       )}
       {showData && view.hasData && view.enabled && view.connected && <Data type={view.type} />}
+      {view.type === "monday" && manage && !base && view.enabled && view.connected && <MondaySyncPanel base="/client-integrations/monday/sync" />}
     </Pane>
   );
 }
