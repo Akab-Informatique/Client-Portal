@@ -738,6 +738,18 @@ export const MODULES = [
       { key: "clientGoogle.drive", label: { fr: "Voir les disques partagés", en: "See shared drives" }, description: { fr: "Voir les disques partagés Google Drive de l'organisation", en: "See the organization's shared Google Drives" } },
     ],
   },
+  // Client portal › Gestion O365: every right is granular and given by hand (never in the default group)
+  {
+    key: "clientO365",
+    audience: "client",
+    label: { fr: "Gestion O365", en: "Microsoft 365 management" },
+    permissions: [
+      { key: "clientO365.view", label: { fr: "Voir les utilisateurs Microsoft 365", en: "See Microsoft 365 users" }, description: { fr: "Voir la section et la liste des utilisateurs actifs avec licence (lecture seule)", en: "See the section and the list of active licensed users (read only)" } },
+      { key: "clientO365.licenses", label: { fr: "Voir les licences (abonnements)", en: "See licenses (subscriptions)" }, description: { fr: "Voir les abonnements payants : achetées, attribuées, disponibles (sans les licences gratuites)", en: "See the paid subscriptions: purchased, assigned, available (free licenses left out)" } },
+      { key: "clientO365.manageUsers", label: { fr: "Créer des utilisateurs", en: "Create users" }, description: { fr: "Créer un utilisateur Microsoft 365 avec un mot de passe temporaire", en: "Create a Microsoft 365 user with a temporary password" } },
+      { key: "clientO365.manageLicenses", label: { fr: "Attribuer et retirer des licences", en: "Assign and remove licenses" }, description: { fr: "Donner une licence à un utilisateur ou la lui retirer (aussi à la création d'un utilisateur)", en: "Give a user a license or take it back (also when creating a user)" } },
+    ],
+  },
   {
     key: "clientProjects",
     audience: "client",
@@ -785,8 +797,7 @@ export const ACCESS_LAYOUT: { key: string; audience: Audience; label: Localized;
   { key: "accounting", audience: "staff", label: { fr: "Comptabilité", en: "Accounting" }, modules: ["accounting"] },
   { key: "admin", audience: "staff", label: { fr: "Paramètres admin", en: "Admin settings" }, modules: ["admin"] },
   { key: "clientBoard", audience: "client", label: { fr: "Babillard", en: "Message board" }, modules: ["board"] },
-  { key: "clientOperations", audience: "client", label: { fr: "Opérations", en: "Operations" }, modules: ["clientTickets", "clientProjects", "clientDevices", "clientDocs", "clientVault"] },
-  { key: "clientGoogle", audience: "client", label: { fr: "Google Workspace", en: "Google Workspace" }, modules: ["clientGoogle"] },
+  { key: "clientOperations", audience: "client", label: { fr: "Opérations", en: "Operations" }, modules: ["clientTickets", "clientProjects", "clientDevices", "clientDocs", "clientVault", "clientGoogle", "clientO365"] },
   { key: "clientAccounting", audience: "client", label: { fr: "Comptabilité", en: "Accounting" }, modules: ["clientInvoices", "clientContracts", "clientQuotes"] },
   { key: "clientSettings", audience: "client", label: { fr: "Paramètres admin", en: "Admin settings" }, modules: ["clientAdmin", "clientIntegrations"] },
 ];

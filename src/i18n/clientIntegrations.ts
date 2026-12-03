@@ -23,6 +23,7 @@ const common = {
     noBoards: "Aucun tableau actif.",
     noItems: "Rien à afficher pour l'instant.",
     help: {
+      microsoft365: "Dans le portail Entra de votre entreprise, créez une inscription d'application, ajoutez-lui un secret client et donnez-lui ces autorisations d'application (puis « Accorder le consentement administrateur ») : User.ReadWrite.All, Organization.Read.All et LicenseAssignment.ReadWrite.All.",
       google: "Dans Google Cloud, créez un compte de service et téléchargez sa clé JSON, activez les API Admin SDK, Enterprise License Manager et Drive, puis dans la console d'administration Google (Sécurité › Contrôle des accès et des données › Contrôles des API › Délégation à l'échelle du domaine) autorisez l'ID client du compte de service pour ces portées : admin.directory.user, admin.directory.group, apps.licensing, drive.readonly. Le courriel ci-dessous est celui d'un super administrateur au nom duquel le portail agit.",
     },
     items: { zones: "Vos zones", domains: "Vos noms de domaine", organization: "Votre organisation" },
@@ -41,7 +42,7 @@ const common = {
     types: {
       monday: { name: "Monday", description: "Vos tableaux Monday (CRM, projets) avec votre propre compte." },
       google: { name: "Google Workspace", description: "Votre propre Google Workspace : utilisateurs, groupes, licences et disques partagés, gérés depuis le portail." },
-      microsoft365: { name: "Microsoft 365", description: "Votre propre locataire Microsoft 365 (inscription d'application Entra de votre entreprise)." },
+      microsoft365: { name: "Microsoft 365", description: "Votre propre locataire Microsoft 365 : utilisateurs et licences gérés depuis le portail (Gestion O365)." },
       cloudflare: { name: "Cloudflare", description: "Vos zones Cloudflare (DNS, sécurité) avec votre propre jeton d'API." },
       godaddy: { name: "GoDaddy", description: "Vos noms de domaine GoDaddy avec votre propre clé d'API." },
       namecheap: { name: "Namecheap", description: "Vos noms de domaine Namecheap avec votre propre accès API." },
@@ -94,6 +95,7 @@ const common = {
     noBoards: "No active board.",
     noItems: "Nothing to show yet.",
     help: {
+      microsoft365: "In your company's Entra portal, create an app registration, add a client secret to it and give it these application permissions (then \"Grant admin consent\"): User.ReadWrite.All, Organization.Read.All and LicenseAssignment.ReadWrite.All.",
       google: "In Google Cloud, create a service account and download its JSON key, turn on the Admin SDK, Enterprise License Manager and Drive APIs, then in the Google Admin console (Security › Access and data control › API controls › Domain-wide delegation) authorize the service account's client ID for these scopes: admin.directory.user, admin.directory.group, apps.licensing, drive.readonly. The email below is a super administrator the portal acts as.",
     },
     items: { zones: "Your zones", domains: "Your domains", organization: "Your organization" },
@@ -112,7 +114,7 @@ const common = {
     types: {
       monday: { name: "Monday", description: "Your Monday boards (CRM, projects) with your own account." },
       google: { name: "Google Workspace", description: "Your own Google Workspace: users, groups, licenses and shared drives, managed from the portal." },
-      microsoft365: { name: "Microsoft 365", description: "Your own Microsoft 365 tenant (your company's Entra app registration)." },
+      microsoft365: { name: "Microsoft 365", description: "Your own Microsoft 365 tenant: users and licenses managed from the portal (Microsoft 365 management)." },
       cloudflare: { name: "Cloudflare", description: "Your Cloudflare zones (DNS, security) with your own API token." },
       godaddy: { name: "GoDaddy", description: "Your GoDaddy domains with your own API key." },
       namecheap: { name: "Namecheap", description: "Your Namecheap domains with your own API access." },

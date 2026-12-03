@@ -385,3 +385,87 @@ describe("Google Workspace in the client portal", () => {
     expect(JSON.stringify(logs.filter((l) => String(l.action).startsWith("client_google")))).not.toMatch(/temporaryPassword/);
   });
 });
+
+describe("Gestion O365 in the client portal", () => {
+  let viewer = "";
+  const seen: { method: string; url: string; body: any }[] = [];
+  const SKU_PAID = "11111111-1111-1111-1111-111111111111";
+  const SKU_FREE = "22222222-2222-2222-2222-222222222222";
+  const fakeGraph = () =>
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown, init?: { method?: string; body?: unknown }) => {
+        const u = String(url);
+        const method = init?.method ?? "GET";
+        let body: any = init?.body;
+        try { body = typeof body === "string" ? JSON.parse(body) : body; } catch { /* form */ }
+        seen.push({ method, url: u, body });
+        const json = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status });
+        if (u.includes("oauth2")) return json({ access_token: "tok", expires_in: 3600 });
+        if (u.includes("/organization")) return json({ value: [{ id: "o", displayName: "Contoso", verifiedDomains: [{ name: "contoso.com", isDefault: true }, { name: "contoso.onmicrosoft.com" }] }] });
+        if (u.includes("/subscribedSkus")) return json({ value: [{ skuId: SKU_PAID, skuPartNumber: "O365_BUSINESS_PREMIUM", consumedUnits: 7, prepaidUnits: { enabled: 10 }, appliesTo: "User" }, { skuId: SKU_FREE, skuPartNumber: "FLOW_FREE", consumedUnits: 3, prepaidUnits: { enabled: 10000 }, appliesTo: "User" }] });
+        if (u.includes("/assignLicense")) return json({});
+        if (method === "PATCH") return json({});
+        if (method === "POST" && u.endsWith("/users")) return json({ id: "new-1", userPrincipalName: body.userPrincipalName, displayName: body.displayName }, 201);
+        if (u.includes("/users?")) return json({ value: [{ id: "u1", displayName: "Marie T", userPrincipalName: "marie@contoso.com", accountEnabled: true, jobTitle: "Compta", assignedLicenses: [{ skuId: SKU_PAID }, { skuId: SKU_FREE }], createdDateTime: "2026-01-01T00:00:00Z" }] });
+        return json({});
+      }),
+    );
+
+  it("the page needs the integration on, and each part its own right; free licenses are never listed", async () => {
+    const { hashPassword } = await import("../server/lib/crypto.ts");
+    const [role] = await db().insert(schema.roles).values({ name: "O365 lecture", slug: "o365-read", audience: "client", clientId: clientB, permissions: ["clientO365.view"] } as any).returning();
+    await db().insert(schema.users).values({ email: "reader@b.example", name: "Lecteur B", kind: "client", clientId: clientB, roleId: role.id, passwordHash: await hashPassword(PASSWORD), mustChangePassword: false } as any);
+    viewer = await signIn("reader@b.example");
+    // a company without the integration has nothing
+    expect((await call("GET", "/api/client-o365/users", { cookie: a1 })).status).toBe(404);
+    fakeGraph();
+    try {
+      expect((await call("GET", "/api/client-o365/status", { cookie: viewer })).json).toMatchObject({ name: "Contoso", domains: [{ name: "contoso.com", isDefault: true }, { name: "contoso.onmicrosoft.com" }] });
+      const users = (await call("GET", "/api/client-o365/users", { cookie: viewer })).json.users;
+      expect(users[0]).toMatchObject({ upn: "marie@contoso.com", licenses: ["Microsoft 365 Business Standard", "FLOW FREE"] });
+      // the list asks for active, licensed users only (advanced query)
+      const listCall = seen.find((c) => c.url.includes("/users?"))!;
+      expect(decodeURIComponent(listCall.url.replaceAll("+", " "))).toContain("accountEnabled eq true and assignedLicenses/$count ne 0");
+      expect((await call("GET", "/api/client-o365/subscriptions", { cookie: viewer })).status).toBe(403);
+      expect((await call("POST", "/api/client-o365/users", { cookie: viewer, body: {} })).status).toBe(403);
+      expect((await call("POST", "/api/client-o365/users/u1/licenses", { cookie: viewer, body: { add: [SKU_PAID] } })).status).toBe(403);
+      expect((await call("GET", "/api/client-o365/users", { cookie: tech })).status).toBe(403);
+      const subs = (await call("GET", "/api/client-o365/subscriptions", { cookie: a2 })).json;
+      expect(subs).toEqual([{ id: SKU_PAID, part: "O365_BUSINESS_PREMIUM", name: "Microsoft 365 Business Standard", purchased: 10, assigned: 7, available: 3 }]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("creates a user with a licence, gives and takes back licenses, with checks before any call", async () => {
+    fakeGraph();
+    try {
+      const made = await call("POST", "/api/client-o365/users", { cookie: a2, body: { displayName: "Nouvelle Personne", username: "nouvelle", domain: "contoso.com", usageLocation: "ca", skuIds: [SKU_PAID] } });
+      expect(made.status).toBe(201);
+      expect(made.json.temporaryPassword.length).toBeGreaterThanOrEqual(12);
+      const create = seen.filter((c) => c.method === "POST" && c.url.endsWith("/users")).pop()!;
+      expect(create.body).toMatchObject({ userPrincipalName: "nouvelle@contoso.com", usageLocation: "CA", accountEnabled: true });
+      expect(create.body.passwordProfile.forceChangePasswordNextSignIn).toBe(true);
+      expect(seen.filter((c) => c.url.includes("/assignLicense")).pop()!.body).toEqual({ addLicenses: [{ skuId: SKU_PAID, disabledPlans: [] }], removeLicenses: [] });
+      // another domain, a free or unknown licence are refused before anything is created
+      const before = seen.length;
+      expect((await call("POST", "/api/client-o365/users", { cookie: a2, body: { displayName: "X", username: "x", domain: "evil.com", usageLocation: "CA" } })).json.error).toBe("m365_wrong_domain");
+      expect((await call("POST", "/api/client-o365/users", { cookie: a2, body: { displayName: "X", username: "x", domain: "contoso.com", usageLocation: "CA", skuIds: [SKU_FREE] } })).json.error).toBe("m365_unknown_license");
+      expect((await call("POST", "/api/client-o365/users", { cookie: a2, body: { displayName: "X", username: "../x", domain: "contoso.com", usageLocation: "CA" } })).status).toBe(400);
+      expect(seen.slice(before).some((c) => c.method === "POST" && c.url.endsWith("/users"))).toBe(false);
+
+      expect((await call("POST", "/api/client-o365/users/u1/licenses", { cookie: a2, body: { remove: [SKU_PAID], usageLocation: "CA" } })).status).toBe(200);
+      expect(seen.filter((c) => c.method === "PATCH").pop()!.body).toEqual({ usageLocation: "CA" });
+      expect(seen.filter((c) => c.url.includes("/assignLicense")).pop()!.body).toEqual({ addLicenses: [], removeLicenses: [SKU_PAID] });
+      expect((await call("POST", "/api/client-o365/users/u1/licenses", { cookie: a2, body: { add: [SKU_FREE] } })).json.error).toBe("m365_unknown_license");
+      expect((await call("POST", "/api/client-o365/users/u1/licenses", { cookie: a2, body: {} })).json.error).toBe("nothing_to_do");
+      expect((await call("POST", "/api/client-o365/users/..%2Fx%3Fy/licenses", { cookie: a2, body: { add: [SKU_PAID] } })).status).toBe(400);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const logs = (await db().select().from(schema.auditLog)).filter((l) => String(l.action).startsWith("client_o365"));
+    expect(logs.map((l) => l.action)).toEqual(expect.arrayContaining(["client_o365.user_created", "client_o365.licenses_changed"]));
+    expect(JSON.stringify(logs)).not.toMatch(/temporaryPassword/);
+  });
+});
