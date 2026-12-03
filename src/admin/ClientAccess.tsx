@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Building2, ChevronDown, ChevronRight, DoorOpen, FileText, KeyRound, Loader2, Plus, Search, ShieldCheck, UserPlus } from "lucide-react";
+import { Building2, ChevronRight, DoorOpen, FileText, KeyRound, Loader2, Plus, Search, ShieldCheck, UserPlus } from "lucide-react";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -80,32 +80,32 @@ export function CompanyPortalSwitch({ client, ready, onChange }: { client: Clien
 function ClientRolesPanel({ client, roles }: { client: ClientRef; roles: Role[] }) {
   const { t } = useTranslation();
   const can = useCan();
-  const [open, setOpen] = useState(true);
   const [editing, setEditing] = useState<Role | "new" | null>(null);
   return (
     <div className="rounded-xl border bg-card/40">
       <div className="flex items-center gap-2 px-3 py-2.5">
-        <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex flex-1 items-center gap-2 text-left">
+        <div className="flex flex-1 items-center gap-2">
           <ShieldCheck className="size-4 text-primary" />
           <span className="text-sm font-medium">{t("admin.clientAccess.rolesTitle", { name: client.name })}</span>
-          <ChevronDown className={cn("size-4 text-muted-foreground transition-transform", !open && "-rotate-90")} />
-        </button>
+        </div>
         {can("admin.clients") && (
           <Button size="sm" variant="outline" onClick={() => setEditing("new")}>
             <Plus className="size-3.5" /> {t("admin.clientAccess.newRole")}
           </Button>
         )}
       </div>
-      {open && (
-        <div className="space-y-2 border-t p-3">
-          <p className="text-xs text-muted-foreground">{t("admin.clientAccess.rolesHint")}</p>
+      <div className="space-y-2 border-t p-3">
+        <p className="text-xs text-muted-foreground">{t("admin.clientAccess.rolesHint")}</p>
+        {roles.length ? (
           <div className="grid gap-3 md:grid-cols-2">
             {roles.map((r) => (
               <RoleCard key={r.id} role={r} onEdit={() => setEditing(r)} />
             ))}
           </div>
-        </div>
-      )}
+        ) : (
+          <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">{t("admin.clientAccess.noRoles")}</p>
+        )}
+      </div>
       <RoleDialog role={editing} roles={roles} clientId={client.id} onClose={() => setEditing(null)} />
     </div>
   );
@@ -160,11 +160,29 @@ export function ClientUsersPanel({ client }: { client: ClientRef }) {
   const [q, setQ] = useState("");
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
+  const [tab, setTab] = useState<"users" | "roles">("users");
   const shown = users.filter((u) => `${u.name} ${u.email} ${u.title ?? ""}`.toLowerCase().includes(q.trim().toLowerCase()));
   const ready = users.filter((u) => u.active).length;
   return (
     <div className="space-y-4">
       {can("admin.clients") && <CompanyPortalSwitch client={client} ready={ready} />}
+      <div role="tablist" className="flex gap-1 border-b">
+        {(["users", "roles"] as const).map((k) => (
+          <button
+            key={k}
+            type="button"
+            role="tab"
+            aria-selected={tab === k}
+            onClick={() => setTab(k)}
+            className={cn("-mb-px flex items-center gap-2 border-b-2 px-3 py-2 text-sm font-medium transition-colors", tab === k ? "border-[color:var(--gold)] text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}
+          >
+            {k === "users" ? <UserPlus className="size-4" /> : <ShieldCheck className="size-4" />}
+            {t(k === "users" ? "admin.clientAccess.tabUsers" : "admin.clientAccess.tabRoles")}
+            <Badge variant="secondary" className="px-1.5 text-[10px]">{k === "users" ? users.length : roles.length}</Badge>
+          </button>
+        ))}
+      </div>
+      {tab === "users" && (<>
       <div className="flex flex-wrap items-center gap-3">
         <div className="relative min-w-48 max-w-sm flex-1">
           <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -186,7 +204,8 @@ export function ClientUsersPanel({ client }: { client: ClientRef }) {
           <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">{t("admin.clientAccess.none")}</p>
         )}
       </div>
-      <ClientRolesPanel client={client} roles={roles} />
+      </>)}
+      {tab === "roles" && <ClientRolesPanel client={client} roles={roles} />}
       <NewUserDialog open={creating} onOpenChange={setCreating} kind="client" clientId={client.id} />
       <UserSheet user={users.find((u) => u.id === openId) ?? null} onClose={() => setOpenId(null)} />
     </div>
