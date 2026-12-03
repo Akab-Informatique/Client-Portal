@@ -58,7 +58,6 @@ const ClientTicketsPage = lazy(() => import("@/pages/client/ClientTicketsPage").
 const ClientSettingsPage = lazy(() => import("@/pages/client/ClientSettingsPage").then((m) => ({ default: m.ClientSettingsPage })));
 const DelegatePage = lazy(() => import("@/pages/client/DelegatePage").then((m) => ({ default: m.DelegatePage })));
 const ClientInvoicesPage = lazy(() => import("@/pages/client/ClientBillingPages").then((m) => ({ default: m.ClientInvoicesPage })));
-const ClientIntegrationsPage = lazy(() => import("@/pages/client/ClientIntegrationsPage").then((m) => ({ default: m.ClientIntegrationsPage })));
 const ClientContractsPage = lazy(() => import("@/pages/client/ClientBillingPages").then((m) => ({ default: m.ClientContractsPage })));
 
 function Splash() {
@@ -200,7 +199,7 @@ function Root() {
               <Route path="invoices" element={<Guard permission="clientInvoices.view"><ClientInvoicesPage /></Guard>} />
               <Route path="vault" element={<Guard permission="clientVault.use"><VaultPage client /></Guard>} />
               <Route path="contracts" element={<Guard permission="clientContracts.view"><ClientContractsPage /></Guard>} />
-              <Route path="integrations" element={<Guard permission="clientIntegrations.view"><ClientIntegrationsPage /></Guard>} />
+              <Route path="integrations" element={<Navigate to="/settings?tab=integrations" replace />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>

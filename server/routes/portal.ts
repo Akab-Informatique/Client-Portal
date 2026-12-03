@@ -3,8 +3,11 @@ import { HTTPException } from "hono/http-exception";
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "../db/index.ts";
-import { auth, permissionsOf, permissionsOfRole, requirePermission, type AppEnv, type AuthContext } from "../lib/auth.ts";
+import { auth, permissionsOf, revokeUserSessions, permissionsOfRole, requirePermission, type AppEnv, type AuthContext } from "../lib/auth.ts";
 import { companiesOf, usableGrant } from "../lib/clientGrants.ts";
+import { createUser, emailTaken, linkContactOf } from "./admin.ts";
+import { forgetPasswordLinks } from "../lib/passwordLinks.ts";
+import { zEmail, zName, zOptText } from "../lib/validate.ts";
 import { SYSTEM_ROLES } from "../../shared/permissions.ts";
 import { isSmsNote, MAX_TICKET_ATTACHMENT_BYTES, SourceError, ticketSource, type NTicket } from "../lib/ticketSource.ts";
 import { isTicketHidden } from "../lib/selfManaged.ts";
@@ -70,6 +73,41 @@ export const portalRoutes = new Hono<AppEnv>()
         return { ...u, role: roleName ? { fr: sys?.name.fr ?? roleName, en: sys?.name.en ?? roleName } : null };
       }),
     );
+  })
+
+  /**
+   * A company's own people: someone with clientAdmin.manageUsers adds users to the portal (always with the company's default
+   * group: no role is given here), edits their details and turns them off or on. Always the signed-in company; never a technician.
+   */
+  .post("/users", requirePermission("clientAdmin.manageUsers"), async (c) => {
+    const a = auth(c);
+    const clientId = companyOf(a);
+    if (!rateLimit(`portal-user-add:${a.user.id}`, 20, 3_600_000).ok) throw new HTTPException(429, { message: "rate_limited" });
+    const p = await body(c, z.object({ email: zEmail, name: zName, title: zOptText(120), phone: zOptText(40), locale: z.enum(["fr", "en"]).optional(), sendWelcome: z.boolean().optional() }));
+    const [client] = await db().select().from(schema.clients).where(eq(schema.clients.id, clientId));
+    if (!client) throw new HTTPException(404, { message: "not_found" });
+    const made = await createUser(a.user.id, "client", clientId, { ...p, roleId: null, sendWelcome: (p.sendWelcome ?? true) && client.portalEnabled }, c);
+    const [row] = await db().select().from(schema.users).where(eq(schema.users.id, made.user.id));
+    if (row) await linkContactOf(client, row, a);
+    await audit(a.user.id, "portal.user_added", made.user.id, { email: p.email });
+    // the temporary password is never given to the client: the person sets theirs from the welcome link
+    return c.json({ user: { id: made.user.id, name: p.name, email: p.email }, welcomeSent: made.welcomeSent }, 201);
+  })
+  .patch("/users/:id", requirePermission("clientAdmin.manageUsers"), async (c) => {
+    const a = auth(c);
+    const clientId = companyOf(a);
+    const id = c.req.param("id");
+    const p = await body(c, z.object({ name: zName.optional(), title: zOptText(120), phone: zOptText(40), active: z.boolean().optional() }));
+    const [target] = await db().select().from(schema.users).where(and(eq(schema.users.id, id), eq(schema.users.clientId, clientId), eq(schema.users.kind, "client")));
+    if (!target) throw new HTTPException(404, { message: "not_found" });
+    if (target.id === a.user.id && p.active === false) throw new HTTPException(409, { message: "cannot_disable_self" });
+    await db().update(schema.users).set({ ...p, updatedAt: new Date() }).where(eq(schema.users.id, target.id));
+    if (p.active === false) {
+      await revokeUserSessions(target.id);
+      await forgetPasswordLinks(target.id);
+    }
+    await audit(a.user.id, "portal.user_updated", target.id, p);
+    return c.json({ ok: true });
   })
 
   /**

@@ -31,7 +31,24 @@ export function ClientIntegrationsSection() {
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const client = clients.find((c) => c.id === selected) ?? null;
-  const list = clients.filter((c) => c.active && c.name.toLowerCase().includes(q.trim().toLowerCase()));
+  // parent companies with their children underneath (foldable); a search shows what matches with its parents above
+  const [folded, setFolded] = useState<Set<string>>(new Set());
+  const toggle = (id: string) => setFolded((f) => { const n = new Set(f); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const active = clients.filter((c) => c.active);
+  const byId = new Map(active.map((c) => [c.id, c]));
+  const kidsOf = new Map<string, typeof active>();
+  for (const c of active) if (c.parentId && byId.has(c.parentId)) kidsOf.set(c.parentId, [...(kidsOf.get(c.parentId) ?? []), c]);
+  const needle = q.trim().toLowerCase();
+  const matches = (c: (typeof active)[number]): boolean => c.name.toLowerCase().includes(needle) || (kidsOf.get(c.id) ?? []).some(matches);
+  const rows: { c: (typeof active)[number]; depth: number; kids: number }[] = [];
+  const walk = (c: (typeof active)[number], depth: number, seen: Set<string>) => {
+    if (seen.has(c.id)) return;
+    const next = new Set(seen).add(c.id);
+    const kids = (kidsOf.get(c.id) ?? []).slice().sort((a, b) => a.name.localeCompare(b.name));
+    rows.push({ c, depth, kids: kids.length });
+    if (needle || !folded.has(c.id)) for (const k of kids) if (!needle || matches(k)) walk(k, depth + 1, next);
+  };
+  for (const c of active) if (!c.parentId || !byId.has(c.parentId)) if (!needle || matches(c)) walk(c, 0, new Set());
   const per = useQuery({ queryKey: ["admin", "client-integrations", "client", selected], queryFn: () => api.get<IntegrationView[]>(`/admin/client-integrations/clients/${selected}`), enabled: Boolean(selected) });
   const refresh = () => void qc.invalidateQueries({ queryKey: ["admin", "client-integrations"] });
   const name = (key: string, fallback: string) => t(`clientIntegrations.types.${key}.name`, { defaultValue: fallback }) as string;
@@ -83,17 +100,27 @@ export function ClientIntegrationsSection() {
           <div className="max-h-[55vh] space-y-1 overflow-y-auto pr-1">
             {isLoading
               ? [0, 1, 2].map((i) => <Skeleton key={i} className="h-11 rounded-xl" />)
-              : list.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => setSelected(c.id)}
-                    className={cn("flex w-full items-center gap-2.5 rounded-xl border px-3 py-2 text-left text-sm transition-colors hover:border-[color:var(--gold)]/40", selected === c.id ? "border-[color:var(--gold)]/50 bg-[color:var(--gold)]/10" : "bg-card/50")}
-                  >
-                    <Building2 className="size-4 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
-                    <ChevronRight className="size-4 text-muted-foreground" />
-                  </button>
+              : rows.map(({ c, depth, kids }) => (
+                  <div key={c.id} className="flex items-center gap-1" style={{ paddingLeft: depth * 16 }}>
+                    {kids > 0 ? (
+                      <button type="button" onClick={() => toggle(c.id)} aria-label={folded.has(c.id) ? t("admin.clientAccess.unfold") : t("admin.clientAccess.fold")} className="grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted">
+                        <ChevronRight className={cn("size-4 transition-transform", (needle || !folded.has(c.id)) && "rotate-90")} />
+                      </button>
+                    ) : (
+                      <span className="size-6 shrink-0" />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setSelected(c.id)}
+                      className={cn("flex min-w-0 flex-1 items-center gap-2.5 rounded-xl border px-3 py-2 text-left text-sm transition-colors hover:border-[color:var(--gold)]/40", selected === c.id ? "border-[color:var(--gold)]/50 bg-[color:var(--gold)]/10" : "bg-card/50", depth > 0 && "border-l-2 border-l-[color:var(--gold)]/30")}
+                    >
+                      <Building2 className="size-4 shrink-0 text-muted-foreground" />
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate font-medium">{c.name}</span>
+                        {kids > 0 && <span className="block text-[11px] text-muted-foreground">{t("admin.clientAccess.childCount", { count: kids })}</span>}
+                      </span>
+                    </button>
+                  </div>
                 ))}
           </div>
         </aside>

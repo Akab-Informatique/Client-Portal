@@ -232,7 +232,7 @@ function UserMenu() {
   const { theme, setTheme } = useTheme();
   const can = useCan();
   const [profileOpen, setProfileOpen] = useState(false);
-  const settings = can("clientAdmin.company") || can("clientAdmin.users");
+  const settings = can("clientAdmin.company") || can("clientAdmin.users") || can("clientIntegrations.view");
   return (
     <>
       <DropdownMenu>

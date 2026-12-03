@@ -29,13 +29,13 @@ export type IntegrationView = {
 const KEY = ["client-integrations"];
 
 /** Client portal › Intégrations: the integrations AKAB made available to the company, each set up with the company's own credentials. */
-export function ClientIntegrationsPage() {
+export function ClientIntegrationsPage({ embedded = false }: { embedded?: boolean }) {
   const { t } = useTranslation();
   const can = useCan();
   const { data = [], isLoading } = useQuery({ queryKey: KEY, queryFn: () => api.get<IntegrationView[]>("/client-integrations") });
   return (
     <div className="space-y-5">
-      <PageHeader icon={PlugZap} title={t("clientIntegrations.title")} subtitle={t("clientIntegrations.subtitle")} />
+      {embedded ? <p className="text-sm text-muted-foreground">{t("clientIntegrations.subtitle")}</p> : <PageHeader icon={PlugZap} title={t("clientIntegrations.title")} subtitle={t("clientIntegrations.subtitle")} />}
       {!can("clientIntegrations.manage") && <p className="text-xs text-muted-foreground">{t("clientIntegrations.readOnly")}</p>}
       {isLoading ? (
         <Skeleton className="h-48 rounded-2xl" />

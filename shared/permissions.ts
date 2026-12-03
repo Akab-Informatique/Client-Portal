@@ -748,6 +748,7 @@ export const MODULES = [
     permissions: [
       { key: "clientAdmin.company", label: { fr: "Voir les informations de l'entreprise", en: "See the company information" } },
       { key: "clientAdmin.users", label: { fr: "Voir la liste des usagers de l'entreprise", en: "See the company's user list" } },
+      { key: "clientAdmin.manageUsers", label: { fr: "Gérer les usagers et en ajouter", en: "Manage users and add new ones" }, description: { fr: "Ajouter un usager au portail de l'entreprise (avec le groupe par défaut), modifier ses coordonnées, le désactiver ou le réactiver", en: "Add a user to the company's portal (with the default group), edit their details, turn them off or on" } },
     ],
   },
 ] as const satisfies readonly ModuleDef[];
@@ -771,9 +772,9 @@ export const ACCESS_LAYOUT: { key: string; audience: Audience; label: Localized;
   { key: "accounting", audience: "staff", label: { fr: "Comptabilité", en: "Accounting" }, modules: ["accounting"] },
   { key: "admin", audience: "staff", label: { fr: "Paramètres admin", en: "Admin settings" }, modules: ["admin"] },
   { key: "clientBoard", audience: "client", label: { fr: "Babillard", en: "Message board" }, modules: ["board"] },
-  { key: "clientOperations", audience: "client", label: { fr: "Opérations", en: "Operations" }, modules: ["clientTickets", "clientProjects", "clientDevices", "clientDocs", "clientVault", "clientIntegrations"] },
+  { key: "clientOperations", audience: "client", label: { fr: "Opérations", en: "Operations" }, modules: ["clientTickets", "clientProjects", "clientDevices", "clientDocs", "clientVault"] },
   { key: "clientAccounting", audience: "client", label: { fr: "Comptabilité", en: "Accounting" }, modules: ["clientInvoices", "clientContracts", "clientQuotes"] },
-  { key: "clientSettings", audience: "client", label: { fr: "Paramètres admin", en: "Admin settings" }, modules: ["clientAdmin"] },
+  { key: "clientSettings", audience: "client", label: { fr: "Paramètres admin", en: "Admin settings" }, modules: ["clientAdmin", "clientIntegrations"] },
 ];
 
 export const ALL_PERMISSIONS: readonly PermissionKey[] = MODULES.flatMap((m) =>

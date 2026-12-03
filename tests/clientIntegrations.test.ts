@@ -166,3 +166,23 @@ describe("client integrations", () => {
     expect((await call("GET", "/api/client-integrations", { cookie: admin })).status).toBe(403);
   });
 });
+
+describe("a company's own people", () => {
+  it("someone with the right adds users with the default group only, never gets a password back, and cannot touch another company", async () => {
+    const add = await call("POST", "/api/portal/users", { cookie: a1, body: { email: "newbie@a.example", name: "Nouvelle Personne", sendWelcome: false } });
+    expect(add.status).toBe(201);
+    expect(add.text).not.toMatch(/temporaryPassword/i);
+    const [row] = await db().select().from(schema.users).where(eq(schema.users.email, "newbie@a.example"));
+    expect(row).toMatchObject({ kind: "client", clientId: clientA, roleId: null, active: true });
+    expect((await call("POST", "/api/portal/users", { cookie: a1, body: { email: "newbie@a.example", name: "Doublon" } })).status).toBe(409);
+    // a technician (not a client user) and a client without the right are refused
+    expect((await call("POST", "/api/portal/users", { cookie: tech, body: { email: "x@a.example", name: "X" } })).status).toBe(403);
+    // turn off and on again; another company's user is not found
+    expect((await call("PATCH", `/api/portal/users/${row.id}`, { cookie: a1, body: { active: false } })).status).toBe(200);
+    expect((await db().select().from(schema.users).where(eq(schema.users.id, row.id)))[0].active).toBe(false);
+    expect((await call("PATCH", `/api/portal/users/${row.id}`, { cookie: a2, body: { active: true } })).status).toBe(404);
+    expect((await call("PATCH", `/api/portal/users/${row.id}`, { cookie: a1, body: { active: true, name: "Nouvelle P." } })).status).toBe(200);
+    const list = (await call("GET", "/api/portal/users", { cookie: a1 })).json.map((u: any) => u.email);
+    expect(list).toContain("newbie@a.example");
+  });
+});

@@ -199,7 +199,7 @@ async function assertRoleFor(roleId: string | null | undefined, audience: Audien
   } else if (r.clientId != null) throw new HTTPException(400, { message: "invalid_role" });
 }
 
-async function emailTaken(email: string, exceptId?: string): Promise<boolean> {
+export async function emailTaken(email: string, exceptId?: string): Promise<boolean> {
   const rows = await db()
     .select({ id: schema.users.id })
     .from(schema.users)
@@ -242,7 +242,7 @@ async function assertAdminRemains(change: {
   if (!ok) throw new HTTPException(409, { message: "last_admin" });
 }
 
-const userInput = {
+export const userInput = {
   email: zEmail,
   name: zName,
   title: zOptText(120),
@@ -254,7 +254,7 @@ const userInput = {
   sendWelcome: z.boolean().optional(),
 };
 
-async function createUser(
+export async function createUser(
   actorId: string,
   kind: Audience,
   clientId: string | null,
@@ -300,7 +300,7 @@ async function createUser(
  * name them), tied to the account. An existing contact with that email is
  * linked instead; a failure never undoes the account.
  */
-async function linkContactOf(client: typeof schema.clients.$inferSelect, user: UserRow, a: AuthContext) {
+export async function linkContactOf(client: typeof schema.clients.$inferSelect, user: UserRow, a: AuthContext) {
   try {
     const d = db();
     const email = user.email.toLowerCase();
