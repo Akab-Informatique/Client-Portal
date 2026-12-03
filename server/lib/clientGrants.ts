@@ -46,6 +46,11 @@ export async function chainOf(homeClientId: string): Promise<ChainLink[]> {
   return out;
 }
 
+/** The parent, grandparent… of a company, nearest first: the companies whose roles it may also use. */
+export async function ancestorsOf(clientId: string): Promise<string[]> {
+  return (await chainOf(clientId)).filter((l) => l.relation === "parent" || l.relation === "grandparent" || l.relation === "ancestor").map((l) => l.id);
+}
+
 /** The grants of a user, with the company and role names. */
 export async function grantsOf(userId: string) {
   return db()

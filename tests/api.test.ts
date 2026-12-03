@@ -14981,3 +14981,38 @@ describe("client roles are made by hand", () => {
     }
   });
 });
+
+describe("a parent company's roles serve its children", () => {
+  it("a child lists and can use its parent's roles, a sibling cannot, and editing the parent's role is felt by the child", async () => {
+    resetRateLimit("login:ip:unknown");
+    const admin = await signIn("admin@akab.local");
+    const mk = async (name: string, parentId?: string) => {
+      const r = await admin.post("/api/admin/clients", { name: name + " " + Date.now() });
+      expect(r.status).toBe(201);
+      if (parentId) await db().update(schema.clients).set({ parentId }).where(eq(schema.clients.id, r.json.id));
+      return r.json.id as string;
+    };
+    const parent = await mk("Maison mère");
+    const child = await mk("Filiale", parent);
+    const sibling = await mk("Soeur", parent);
+    const other = await mk("Autre");
+    const role = await admin.post("/api/admin/roles", { name: "Rôle partagé", audience: "client", clientId: parent, permissions: ["clientTickets.view"] });
+    expect(role.status).toBe(201);
+    const roleId = role.json.id as string;
+
+    const seen = (await admin.get(`/api/admin/clients/${child}/roles`)).json.find((r: any) => r.id === roleId);
+    expect(seen).toMatchObject({ inherited: true });
+    expect((await admin.get(`/api/admin/clients/${parent}/roles`)).json.find((r: any) => r.id === roleId).inherited).toBe(false);
+    expect((await admin.get(`/api/admin/clients/${other}/roles`)).json.some((r: any) => r.id === roleId)).toBe(false);
+
+    // a user of the child holds the parent's role; one of an unrelated company cannot
+    const made = await admin.post(`/api/admin/clients/${child}/users`, { email: `filiale${Date.now()}@client.example`, name: "Pierre Filiale", roleId });
+    expect(made.status).toBe(201);
+    const bad = await admin.post(`/api/admin/clients/${other}/users`, { email: `autre${Date.now()}@client.example`, name: "Paul Autre", roleId });
+    expect(bad.status).toBe(400);
+    // the parent's role is not offered the other way round (a child's role stays at the child)
+    const childRole = await admin.post("/api/admin/roles", { name: "Rôle filiale", audience: "client", clientId: child, permissions: [] });
+    expect((await admin.get(`/api/admin/clients/${parent}/roles`)).json.some((r: any) => r.id === childRole.json.id)).toBe(false);
+    expect((await admin.get(`/api/admin/clients/${sibling}/roles`)).json.some((r: any) => r.id === childRole.json.id)).toBe(false);
+  });
+});

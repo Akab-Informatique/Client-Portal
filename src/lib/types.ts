@@ -71,6 +71,8 @@ export type Client = {
   active: boolean;
   /** The client portal is open for the whole company */
   portalEnabled: boolean;
+  /** The parent company, when this one is a child */
+  parentId?: string | null;
   userCount: number;
   createdAt: string;
 };
@@ -87,6 +89,9 @@ export type Role = {
   isSystem: boolean;
   locked: boolean;
   userCount: number;
+  /** A parent company's role, shared down to this client (edited at the parent) */
+  inherited?: boolean;
+  ownerName?: string;
 };
 
 export type Message = {

@@ -14,6 +14,7 @@ import { forgetPasswordLinks, sendPasswordLink } from "../lib/passwordLinks.ts";
 import { ticketSource } from "../lib/ticketSource.ts";
 import { rememberContact } from "../lib/crm.ts";
 import { ensureClientRoles } from "../lib/clientRoles.ts";
+import { ancestorsOf } from "../lib/clientGrants.ts";
 import { chainOf, grantsOf } from "../lib/clientGrants.ts";
 import { body, zEmail, zName, zOptText, zPhone, zUuid } from "../lib/validate.ts";
 import {
@@ -184,7 +185,11 @@ async function assertRoleFor(roleId: string | null | undefined, audience: Audien
   if (!roleId) return;
   const [r] = await db().select().from(schema.roles).where(eq(schema.roles.id, roleId));
   if (!r || r.audience !== audience) throw new HTTPException(400, { message: "invalid_role" });
-  if (audience === "client" ? r.clientId !== (clientId ?? null) : r.clientId != null) throw new HTTPException(400, { message: "invalid_role" });
+  if (audience === "client") {
+    // the company's own roles, or a role of one of its parent companies (a parent's roles also serve its children)
+    const ok = r.clientId != null && clientId != null && (r.clientId === clientId || (await ancestorsOf(clientId)).includes(r.clientId));
+    if (!ok) throw new HTTPException(400, { message: "invalid_role" });
+  } else if (r.clientId != null) throw new HTTPException(400, { message: "invalid_role" });
 }
 
 async function emailTaken(email: string, exceptId?: string): Promise<boolean> {
@@ -615,7 +620,7 @@ export const adminRoutes = new Hono<AppEnv>()
       const [role] = await d.select().from(schema.roles).where(eq(schema.roles.id, g.roleId));
       if (!company || !role) throw new HTTPException(404, { message: "not_found" });
       if (g.clientId === target.clientId) throw new HTTPException(400, { message: "is_home_company" });
-      if (role.audience !== "client" || role.clientId !== g.clientId) throw new HTTPException(400, { message: "invalid_role" });
+      if (role.audience !== "client" || !role.clientId || (role.clientId !== g.clientId && !(await ancestorsOf(g.clientId)).includes(role.clientId))) throw new HTTPException(400, { message: "invalid_role" });
     }
     const chain = await chainOf(target.clientId);
     if (grants.some((g) => !chain.some((x) => x.id === g.clientId))) throw new HTTPException(400, { message: "company_not_in_chain" });
@@ -686,12 +691,16 @@ export const adminRoutes = new Hono<AppEnv>()
     const [client] = await db().select({ id: schema.clients.id }).from(schema.clients).where(eq(schema.clients.id, id));
     if (!client) throw new HTTPException(404, { message: "not_found" });
     await ensureClientRoles(id);
+    // its own roles, then the ones of its parent companies (shared down to it, edited at the parent)
+    const owners = [id, ...(await ancestorsOf(id))];
     const rows = await db()
-      .select({ role: schema.roles, userCount: sql<number>`(select count(*)::int from users u where u.role_id = "roles"."id")` })
+      .select({ role: schema.roles, owner: schema.clients.name, userCount: sql<number>`(select count(*)::int from users u where u.role_id = "roles"."id")` })
       .from(schema.roles)
-      .where(eq(schema.roles.clientId, id))
+      .innerJoin(schema.clients, eq(schema.clients.id, schema.roles.clientId))
+      .where(inArray(schema.roles.clientId, owners))
       .orderBy(desc(schema.roles.isSystem), asc(schema.roles.name));
-    return c.json(rows.map((r) => ({ ...r.role, userCount: r.userCount })));
+    const out = rows.map((r) => ({ ...r.role, userCount: r.userCount, inherited: r.role.clientId !== id, ownerName: r.owner }));
+    return c.json([...out.filter((r) => !r.inherited), ...out.filter((r) => r.inherited)]);
   })
   .post("/roles", requirePermission("admin.roles", "admin.clients"), async (c) => {
     const a = auth(c);

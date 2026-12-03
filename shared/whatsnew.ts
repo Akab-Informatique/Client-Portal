@@ -8,6 +8,19 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-02.2",
+    date: "2026-12-02",
+    sections: [
+      {
+        fr: "Portail client",
+        en: "Client portal",
+        items: [
+          { fr: "Admin › Rôles et usagers › Clients : les filiales sont rangées sous leur maison mère (dépliables), les rôles d'une maison mère servent aussi à ses filiales et un onglet Filiales permet de les gérer depuis la maison mère.", en: "Admin › Roles and users › Clients: child companies are listed under their parent (foldable), a parent's roles also serve its children, and a Child companies tab manages them from the parent." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-02.1",
     date: "2026-12-02",
     sections: [
