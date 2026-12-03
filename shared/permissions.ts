@@ -401,21 +401,6 @@ export const MODULES = [
     ],
   },
   {
-    key: "passbolt",
-    audience: "staff",
-    label: { fr: "Sécurité · Passbolt", en: "Security · Passbolt" },
-    permissions: [
-      {
-        key: "passbolt.use",
-        label: { fr: "Utiliser Passbolt dans le portail", en: "Use Passbolt in the portal" },
-        description: {
-          fr: "Voir et copier les mots de passe auxquels la personne a accès dans Passbolt, avec sa propre clé (déchiffrés dans son navigateur)",
-          en: "See and copy the passwords the person can reach in Passbolt, with their own key (decrypted in their browser)",
-        },
-      },
-    ],
-  },
-  {
     key: "services",
     audience: "staff",
     label: { fr: "Services", en: "Services" },
@@ -732,6 +717,15 @@ export const MODULES = [
     ],
   },
   {
+    key: "clientIntegrations",
+    audience: "client",
+    label: { fr: "Intégrations", en: "Integrations" },
+    permissions: [
+      { key: "clientIntegrations.view", label: { fr: "Voir les intégrations de l'entreprise", en: "See the company's integrations" }, description: { fr: "Les intégrations rendues disponibles à l'entreprise (Google, Monday…) et ce qu'elles affichent", en: "The integrations made available to the company (Google, Monday…) and what they show" } },
+      { key: "clientIntegrations.manage", label: { fr: "Brancher et gérer les intégrations", en: "Connect and manage integrations" }, description: { fr: "Entrer les identifiants de l'entreprise, tester, activer ou débrancher une intégration", en: "Enter the company's own credentials, test, turn on or disconnect an integration" } },
+    ],
+  },
+  {
     key: "clientProjects",
     audience: "client",
     label: { fr: "Projets", en: "Projects" },
@@ -770,14 +764,14 @@ export const ACCESS_LAYOUT: { key: string; audience: Audience; label: Localized;
   { key: "team", audience: "staff", label: { fr: "Équipe", en: "Team" }, modules: ["dashboard", "meetings", "breakroom", "tv"] },
   { key: "tools", audience: "staff", label: { fr: "Utilitaires", en: "Utilities" }, modules: ["outlook", "timesheets", "chat", "sops", "kb", "assistant"] },
   { key: "ittools", audience: "staff", label: { fr: "Consoles TI", en: "IT consoles" }, modules: ["unifi", "vault"] },
-  { key: "command", audience: "staff", label: { fr: "Centre de commande", en: "Command center" }, modules: ["messages", "tickets", "pipeline", "projects", "proj", "sms", "phone", "passbolt"] },
+  { key: "command", audience: "staff", label: { fr: "Centre de commande", en: "Command center" }, modules: ["messages", "tickets", "pipeline", "projects", "proj", "sms", "phone"] },
   { key: "management", audience: "staff", label: { fr: "Gestion", en: "Management" }, modules: ["crm", "clientview", "store", "services", "reports", "hr"] },
   { key: "sales", audience: "staff", label: { fr: "Vente", en: "Sales" }, modules: ["opps", "opportunities", "quotes"] },
   { key: "marketing", audience: "staff", label: { fr: "Marketing", en: "Marketing" }, modules: ["newsletter"] },
   { key: "accounting", audience: "staff", label: { fr: "Comptabilité", en: "Accounting" }, modules: ["accounting"] },
   { key: "admin", audience: "staff", label: { fr: "Paramètres admin", en: "Admin settings" }, modules: ["admin"] },
   { key: "clientBoard", audience: "client", label: { fr: "Babillard", en: "Message board" }, modules: ["board"] },
-  { key: "clientOperations", audience: "client", label: { fr: "Opérations", en: "Operations" }, modules: ["clientTickets", "clientProjects", "clientDevices", "clientDocs", "clientVault"] },
+  { key: "clientOperations", audience: "client", label: { fr: "Opérations", en: "Operations" }, modules: ["clientTickets", "clientProjects", "clientDevices", "clientDocs", "clientVault", "clientIntegrations"] },
   { key: "clientAccounting", audience: "client", label: { fr: "Comptabilité", en: "Accounting" }, modules: ["clientInvoices", "clientContracts", "clientQuotes"] },
   { key: "clientSettings", audience: "client", label: { fr: "Paramètres admin", en: "Admin settings" }, modules: ["clientAdmin"] },
 ];

@@ -1,0 +1,164 @@
+import { Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { z } from "zod";
+import { and, eq, inArray } from "drizzle-orm";
+import { db, schema } from "../db/index.ts";
+import { auth, requirePermission, type AppEnv, type AuthContext } from "../lib/auth.ts";
+import { audit } from "../lib/audit.ts";
+import { rateLimit } from "../lib/http.ts";
+import { body, zUuid } from "../lib/validate.ts";
+import { CLIENT_INTEGRATIONS, clearValues, defOf, rowOf, runTest, saveValues, valuesOf, viewOf } from "../lib/clientIntegrations.ts";
+
+const companyOf = (a: AuthContext) => {
+  if (a.user.kind !== "client" || !a.user.clientId) throw new HTTPException(403, { message: "Forbidden" });
+  return a.user.clientId;
+};
+const valuesInput = z.record(z.string().max(100), z.string().max(4000)).optional();
+
+/**
+ * The client portal's integrations: always the signed-in person's own company (auth.user.clientId). Only the ones AKAB made available to
+ * the company are listed, set up or called; credentials are the company's own, sealed, and never sent back to a browser.
+ */
+export const clientIntegrationRoutes = new Hono<AppEnv>()
+  .get("/", requirePermission("clientIntegrations.view"), async (c) => {
+    const clientId = companyOf(auth(c));
+    const rows = await db().select().from(schema.clientIntegrations).where(and(eq(schema.clientIntegrations.clientId, clientId), eq(schema.clientIntegrations.assigned, true)));
+    return c.json(CLIENT_INTEGRATIONS.flatMap((d) => (rows.some((r) => r.type === d.key) ? [viewOf(d, rows.find((r) => r.type === d.key))] : [])));
+  })
+  .put("/:type", requirePermission("clientIntegrations.manage"), async (c) => {
+    const a = auth(c);
+    const clientId = companyOf(a);
+    const def = defOf(c.req.param("type"));
+    const cur = def ? await rowOf(clientId, def.key) : undefined;
+    if (!def || !cur?.assigned) throw new HTTPException(404, { message: "not_found" });
+    const p = await body(c, z.object({ values: valuesInput, enabled: z.boolean().optional() }));
+    if (p.values) for (const k of Object.keys(p.values)) if (!def.fields.some((f) => f.key === k)) throw new HTTPException(400, { message: "unknown_field" });
+    const row = await saveValues(clientId, def, a.user.id, p);
+    await audit(a.user.id, "client_integration.updated", clientId, { type: def.key, fields: p.values ? Object.keys(p.values) : undefined, enabled: p.enabled });
+    return c.json(viewOf(def, row));
+  })
+  .post("/:type/test", requirePermission("clientIntegrations.manage"), async (c) => {
+    const a = auth(c);
+    const clientId = companyOf(a);
+    if (!rateLimit(`client-integration-test:${clientId}`, 10, 60_000).ok) throw new HTTPException(429, { message: "rate_limited" });
+    const def = defOf(c.req.param("type"));
+    const cur = def ? await rowOf(clientId, def.key) : undefined;
+    if (!def || !cur?.assigned) throw new HTTPException(404, { message: "not_found" });
+    const result = await runTest(clientId, def);
+    await audit(a.user.id, "client_integration.tested", clientId, { type: def.key, ok: result.ok });
+    return c.json({ ...result, view: viewOf(def, await rowOf(clientId, def.key)) });
+  })
+  .delete("/:type", requirePermission("clientIntegrations.manage"), async (c) => {
+    const a = auth(c);
+    const clientId = companyOf(a);
+    const def = defOf(c.req.param("type"));
+    const cur = def ? await rowOf(clientId, def.key) : undefined;
+    if (!def || !cur?.assigned) throw new HTTPException(404, { message: "not_found" });
+    await clearValues(clientId, def.key, a.user.id);
+    await audit(a.user.id, "client_integration.disconnected", clientId, { type: def.key });
+    return c.json(viewOf(def, await rowOf(clientId, def.key)));
+  })
+  /** What the integration shows in the company's portal (read only), only while it is on and connected */
+  .get("/:type/data", requirePermission("clientIntegrations.view"), async (c) => {
+    const clientId = companyOf(auth(c));
+    if (!rateLimit(`client-integration-data:${clientId}`, 30, 60_000).ok) throw new HTTPException(429, { message: "rate_limited" });
+    const def = defOf(c.req.param("type"));
+    const row = def ? await rowOf(clientId, def.key) : undefined;
+    if (!def?.data || !row?.assigned || !row.enabled) throw new HTTPException(404, { message: "not_found" });
+    const view = viewOf(def, row);
+    if (!view.connected) throw new HTTPException(409, { message: "not_connected" });
+    try {
+      return c.json(await def.data(valuesOf(row)));
+    } catch (e) {
+      throw new HTTPException(502, { message: (e as Error).message === "unauthorized" ? "integration_unauthorized" : "integration_unreachable" });
+    }
+  });
+
+/**
+ * AKAB's side (Admin › Intégrations › Intégrations clients, right admin.clients): which integrations are available to which client, and where each
+ * one stands. AKAB never reads a company's credentials: only whether they are filled in and how the last test went.
+ */
+export const adminClientIntegrationRoutes = new Hono<AppEnv>()
+  .get("/types", requirePermission("admin.clients"), async (c) => {
+    const rows = await db().select().from(schema.clientIntegrations).where(eq(schema.clientIntegrations.assigned, true));
+    return c.json(
+      CLIENT_INTEGRATIONS.map((d) => {
+        const mine = rows.filter((r) => r.type === d.key);
+        return { type: d.key, name: d.name, description: d.description, assigned: mine.length, enabled: mine.filter((r) => r.enabled).length, connected: mine.filter((r) => viewOf(d, r).connected).length };
+      }),
+    );
+  })
+  .get("/clients/:clientId", requirePermission("admin.clients"), async (c) => {
+    const clientId = zUuid.parse(c.req.param("clientId"));
+    const rows = await db().select().from(schema.clientIntegrations).where(eq(schema.clientIntegrations.clientId, clientId));
+    return c.json(CLIENT_INTEGRATIONS.map((d) => viewOf(d, rows.find((r) => r.type === d.key))));
+  })
+  .put("/clients/:clientId/:type", requirePermission("admin.clients"), async (c) => {
+    const a = auth(c);
+    const clientId = zUuid.parse(c.req.param("clientId"));
+    const def = defOf(c.req.param("type"));
+    if (!def) throw new HTTPException(404, { message: "not_found" });
+    const { assigned } = await body(c, z.object({ assigned: z.boolean() }));
+    const [client] = await db().select({ id: schema.clients.id }).from(schema.clients).where(eq(schema.clients.id, clientId));
+    if (!client) throw new HTTPException(404, { message: "not_found" });
+    await setAssigned([clientId], def.key, assigned, a.user.id);
+    await audit(a.user.id, assigned ? "client_integration.assigned" : "client_integration.unassigned", clientId, { type: def.key });
+    return c.json(viewOf(def, await rowOf(clientId, def.key)));
+  })
+  /** AKAB sets an integration up on a client's behalf (the same values the client could enter; still never read back) */
+  .put("/clients/:clientId/:type/setup", requirePermission("admin.clients"), async (c) => {
+    const a = auth(c);
+    const clientId = zUuid.parse(c.req.param("clientId"));
+    const def = defOf(c.req.param("type"));
+    const cur = def ? await rowOf(clientId, def.key) : undefined;
+    if (!def || !cur?.assigned) throw new HTTPException(404, { message: "not_found" });
+    const p = await body(c, z.object({ values: valuesInput, enabled: z.boolean().optional() }));
+    if (p.values) for (const k of Object.keys(p.values)) if (!def.fields.some((f) => f.key === k)) throw new HTTPException(400, { message: "unknown_field" });
+    const row = await saveValues(clientId, def, a.user.id, p);
+    await audit(a.user.id, "client_integration.admin_updated", clientId, { type: def.key, fields: p.values ? Object.keys(p.values) : undefined, enabled: p.enabled });
+    return c.json(viewOf(def, row));
+  })
+  .post("/clients/:clientId/:type/setup/test", requirePermission("admin.clients"), async (c) => {
+    const a = auth(c);
+    const clientId = zUuid.parse(c.req.param("clientId"));
+    if (!rateLimit(`client-integration-test:${a.user.id}`, 10, 60_000).ok) throw new HTTPException(429, { message: "rate_limited" });
+    const def = defOf(c.req.param("type"));
+    const cur = def ? await rowOf(clientId, def.key) : undefined;
+    if (!def || !cur?.assigned) throw new HTTPException(404, { message: "not_found" });
+    const result = await runTest(clientId, def);
+    await audit(a.user.id, "client_integration.tested", clientId, { type: def.key, ok: result.ok, byAdmin: true });
+    return c.json({ ...result, view: viewOf(def, await rowOf(clientId, def.key)) });
+  })
+  .delete("/clients/:clientId/:type/setup", requirePermission("admin.clients"), async (c) => {
+    const a = auth(c);
+    const clientId = zUuid.parse(c.req.param("clientId"));
+    const def = defOf(c.req.param("type"));
+    const cur = def ? await rowOf(clientId, def.key) : undefined;
+    if (!def || !cur?.assigned) throw new HTTPException(404, { message: "not_found" });
+    await clearValues(clientId, def.key, a.user.id);
+    await audit(a.user.id, "client_integration.disconnected", clientId, { type: def.key, byAdmin: true });
+    return c.json(viewOf(def, await rowOf(clientId, def.key)));
+  })
+  /** Makes one integration available to every active client (the ones that already have it stay as they are) */
+  .post("/types/:type/assign-all", requirePermission("admin.clients"), async (c) => {
+    const a = auth(c);
+    const def = defOf(c.req.param("type"));
+    if (!def) throw new HTTPException(404, { message: "not_found" });
+    const ids = (await db().select({ id: schema.clients.id }).from(schema.clients).where(eq(schema.clients.active, true))).map((r) => r.id);
+    await setAssigned(ids, def.key, true, a.user.id);
+    await audit(a.user.id, "client_integration.assigned_all", null, { type: def.key, clients: ids.length });
+    return c.json({ clients: ids.length });
+  });
+
+async function setAssigned(clientIds: string[], type: string, assigned: boolean, actorId: string) {
+  if (!clientIds.length) return;
+  const d = db();
+  const have = new Set((await d.select({ id: schema.clientIntegrations.clientId }).from(schema.clientIntegrations).where(and(inArray(schema.clientIntegrations.clientId, clientIds), eq(schema.clientIntegrations.type, type)))).map((r) => r.id));
+  const missing = clientIds.filter((id) => !have.has(id));
+  if (missing.length) await d.insert(schema.clientIntegrations).values(missing.map((clientId) => ({ clientId, type, assigned, assignedBy: actorId })));
+  // an integration taken away is switched off (what the company entered is kept for if it comes back)
+  await d
+    .update(schema.clientIntegrations)
+    .set(assigned ? { assigned: true, assignedBy: actorId, updatedAt: new Date() } : { assigned: false, enabled: false, updatedAt: new Date() })
+    .where(and(inArray(schema.clientIntegrations.clientId, clientIds), eq(schema.clientIntegrations.type, type)));
+}

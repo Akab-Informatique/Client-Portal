@@ -30,7 +30,6 @@ const HrPage = lazy(() => pageLoaders.hr().then((m) => ({ default: m.HrPage })))
 const SopsPage = lazy(() => pageLoaders.sops().then((m) => ({ default: m.SopsPage })));
 const DocumentationPage = lazy(() => pageLoaders.documentation().then((m) => ({ default: m.DocumentationPage })));
 const ChatPage = lazy(() => pageLoaders.chat().then((m) => ({ default: m.ChatPage })));
-const PassboltPage = lazy(() => pageLoaders.passbolt().then((m) => ({ default: m.PassboltPage })));
 const StorePage = lazy(() => pageLoaders.store().then((m) => ({ default: m.StorePage })));
 const OutlookPage = lazy(() => pageLoaders.outlook().then((m) => ({ default: m.OutlookPage })));
 const VaultPage = lazy(() => pageLoaders.vault().then((m) => ({ default: m.VaultPage })));
@@ -59,6 +58,7 @@ const ClientTicketsPage = lazy(() => import("@/pages/client/ClientTicketsPage").
 const ClientSettingsPage = lazy(() => import("@/pages/client/ClientSettingsPage").then((m) => ({ default: m.ClientSettingsPage })));
 const DelegatePage = lazy(() => import("@/pages/client/DelegatePage").then((m) => ({ default: m.DelegatePage })));
 const ClientInvoicesPage = lazy(() => import("@/pages/client/ClientBillingPages").then((m) => ({ default: m.ClientInvoicesPage })));
+const ClientIntegrationsPage = lazy(() => import("@/pages/client/ClientIntegrationsPage").then((m) => ({ default: m.ClientIntegrationsPage })));
 const ClientContractsPage = lazy(() => import("@/pages/client/ClientBillingPages").then((m) => ({ default: m.ClientContractsPage })));
 
 function Splash() {
@@ -133,7 +133,6 @@ function StaffApp() {
         <Route path="store" element={<Guard permission="store.view"><StorePage /></Guard>} />
         <Route path="pipeline" element={<Guard permission="pipeline.view"><PipelinePage /></Guard>} />
         <Route path="projects" element={<Guard permission="projects.view"><ProjectsPage /></Guard>} />
-        <Route path="security/passbolt" element={<Guard permission="passbolt.use"><PassboltPage /></Guard>} />
         <Route path="newsletter" element={<Guard permission="newsletter.view"><NewsletterPage /></Guard>} />
         <Route path="reports" element={<Guard permission="reports.view"><ReportsPage /></Guard>} />
         <Route path="devices" element={<Guard permission="crm.view"><DevicesPage /></Guard>} />
@@ -201,6 +200,7 @@ function Root() {
               <Route path="invoices" element={<Guard permission="clientInvoices.view"><ClientInvoicesPage /></Guard>} />
               <Route path="vault" element={<Guard permission="clientVault.use"><VaultPage client /></Guard>} />
               <Route path="contracts" element={<Guard permission="clientContracts.view"><ClientContractsPage /></Guard>} />
+              <Route path="integrations" element={<Guard permission="clientIntegrations.view"><ClientIntegrationsPage /></Guard>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>

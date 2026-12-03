@@ -1,0 +1,168 @@
+import { beforeAll, describe, expect, it, vi } from "vitest";
+
+process.env.NODE_ENV = "test";
+process.env.SEED_DEMO = "true";
+delete process.env.REQUIRE_MFA;
+
+const { initDb, db, schema } = await import("../server/db/index.ts");
+const { seed } = await import("../server/db/seed.ts");
+const { createApp } = await import("../server/app.ts");
+const { eq } = await import("drizzle-orm");
+const { resetRateLimit } = await import("../server/lib/http.ts");
+
+let app: ReturnType<typeof createApp>;
+const PASSWORD = "akab-dev-password";
+
+async function call(method: string, path: string, opts: { cookie?: string; body?: unknown } = {}) {
+  const res = await app.request(path, {
+    method,
+    headers: { host: "localhost", origin: "http://localhost", ...(opts.body !== undefined ? { "content-type": "application/json" } : {}), ...(opts.cookie ? { cookie: opts.cookie } : {}) },
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+  });
+  const text = await res.text();
+  let json: any = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    /* not JSON */
+  }
+  return { status: res.status, text, json };
+}
+async function signIn(email: string): Promise<string> {
+  resetRateLimit("login:ip:unknown");
+  const res = await app.request("/api/auth/login", { method: "POST", headers: { host: "localhost", origin: "http://localhost", "content-type": "application/json" }, body: JSON.stringify({ email, password: PASSWORD }) });
+  expect(res.status).toBe(200);
+  return `akab_session=${res.headers.getSetCookie().join(";").match(/akab_session=([^;]+)/)![1]}`;
+}
+
+let admin = "";
+let tech = "";
+let a1 = "";
+let a2 = "";
+let clientA = "";
+let clientB = "";
+
+beforeAll(async () => {
+  await initDb({ memory: true });
+  await seed();
+  app = createApp();
+  admin = await signIn("admin@akab.local");
+  tech = await signIn("tech@akab.local");
+  const one = (await db().select().from(schema.users).where(eq(schema.users.email, "responsable1@client.example")))[0];
+  const two = (await db().select().from(schema.users).where(eq(schema.users.email, "responsable2@client.example")))[0];
+  clientA = one.clientId!;
+  clientB = two.clientId!;
+  a1 = await signIn("responsable1@client.example");
+  a2 = await signIn("responsable2@client.example");
+});
+
+describe("client integrations", () => {
+  it("AKAB makes an integration available per client; the company sets it up with its own credentials, sealed and never shown again; nothing is shared", async () => {
+    // only admins with the clients right
+    expect((await call("GET", "/api/admin/client-integrations/types", { cookie: tech })).status).toBe(403);
+    expect((await call("GET", "/api/admin/client-integrations/types", { cookie: admin })).json.map((t: any) => t.type).sort()).toEqual(["google", "monday"]);
+
+    // nothing is offered until AKAB assigns it
+    expect((await call("GET", "/api/client-integrations", { cookie: a1 })).json).toEqual([]);
+    expect((await call("PUT", "/api/client-integrations/monday", { cookie: a1, body: { values: { apiToken: "x" } } })).status).toBe(404);
+
+    expect((await call("PUT", `/api/admin/client-integrations/clients/${clientA}/monday`, { cookie: admin, body: { assigned: true } })).json).toMatchObject({ assigned: true, enabled: false, connected: false });
+    const list = (await call("GET", "/api/client-integrations", { cookie: a1 })).json;
+    expect(list.map((x: any) => x.type)).toEqual(["monday"]);
+    // the other client sees nothing
+    expect((await call("GET", "/api/client-integrations", { cookie: a2 })).json).toEqual([]);
+    expect((await call("PUT", "/api/client-integrations/monday", { cookie: a2, body: { values: { apiToken: "x" } } })).status).toBe(404);
+
+    // the company enters its own token: sealed, never returned
+    const saved = await call("PUT", "/api/client-integrations/monday", { cookie: a1, body: { values: { apiToken: "SECRET-TOKEN-1234" }, enabled: true } });
+    expect(saved.status).toBe(200);
+    expect(saved.json).toMatchObject({ enabled: true, connected: true });
+    expect(saved.text).not.toContain("SECRET-TOKEN-1234");
+    expect(saved.json.fields[0]).toMatchObject({ key: "apiToken", secret: true, hasValue: true, value: null });
+    const row = (await db().select().from(schema.clientIntegrations).where(eq(schema.clientIntegrations.clientId, clientA)))[0];
+    expect(row.secret).toBeTruthy();
+    expect(row.secret).not.toContain("SECRET-TOKEN-1234");
+    expect(JSON.stringify(row.config)).not.toContain("SECRET-TOKEN-1234");
+    // AKAB's own view never carries it either
+    const adminView = await call("GET", `/api/admin/client-integrations/clients/${clientA}`, { cookie: admin });
+    expect(adminView.text).not.toContain("SECRET-TOKEN-1234");
+    expect(adminView.json.find((v: any) => v.type === "monday")).toMatchObject({ connected: true, enabled: true });
+    // an unknown field is refused
+    expect((await call("PUT", "/api/client-integrations/monday", { cookie: a1, body: { values: { nope: "x" } } })).status).toBe(400);
+  });
+
+  it("tests and shows the company's own Monday boards, and disconnecting clears everything; taking it away switches it off", async () => {
+    const urls: { url: string; auth: string | null }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown, init?: { headers?: Record<string, string>; body?: string }) => {
+        urls.push({ url: String(url), auth: init?.headers?.authorization ?? null });
+        const q = String(init?.body ?? "");
+        if (q.includes("boards")) return new Response(JSON.stringify({ data: { boards: [{ id: 1, name: "CRM", state: "active", board_kind: "public" }, { id: 2, name: "Vieux", state: "archived", board_kind: "public" }] } }), { status: 200 });
+        return new Response(JSON.stringify({ data: { me: { name: "Marie", account: { name: "Boulangerie" } } } }), { status: 200 });
+      }),
+    );
+    try {
+      const t = await call("POST", "/api/client-integrations/monday/test", { cookie: a1, body: {} });
+      expect(t.json).toMatchObject({ ok: true, verified: true });
+      expect(urls[0]).toMatchObject({ url: "https://api.monday.com/v2", auth: "SECRET-TOKEN-1234" });
+      expect(t.json.view.lastTest).toMatchObject({ ok: true });
+      const data = await call("GET", "/api/client-integrations/monday/data", { cookie: a1 });
+      expect(data.json).toEqual({ boards: [{ id: "1", name: "CRM", kind: "public" }] });
+      // another company cannot read it
+      expect((await call("GET", "/api/client-integrations/monday/data", { cookie: a2 })).status).toBe(404);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    // taking it away switches it off and hides it; what was entered is kept
+    await call("PUT", `/api/admin/client-integrations/clients/${clientA}/monday`, { cookie: admin, body: { assigned: false } });
+    expect((await call("GET", "/api/client-integrations", { cookie: a1 })).json).toEqual([]);
+    expect((await call("GET", "/api/client-integrations/monday/data", { cookie: a1 })).status).toBe(404);
+    await call("PUT", `/api/admin/client-integrations/clients/${clientA}/monday`, { cookie: admin, body: { assigned: true } });
+    expect((await call("GET", "/api/client-integrations", { cookie: a1 })).json[0]).toMatchObject({ enabled: false, connected: true });
+    // disconnecting clears the credentials
+    expect((await call("DELETE", "/api/client-integrations/monday", { cookie: a1 })).json).toMatchObject({ enabled: false, connected: false });
+    expect((await db().select().from(schema.clientIntegrations).where(eq(schema.clientIntegrations.clientId, clientA)))[0].secret).toBeNull();
+  });
+
+  it("AKAB can set an integration up on a client's behalf, with the same sealing", async () => {
+    await call("PUT", `/api/admin/client-integrations/clients/${clientB}/monday`, { cookie: admin, body: { assigned: true } });
+    const base = `/api/admin/client-integrations/clients/${clientB}/monday/setup`;
+    expect((await call("PUT", base, { cookie: tech, body: { values: { apiToken: "x" } } })).status).toBe(403);
+    expect((await call("PUT", base, { cookie: a2, body: { values: { apiToken: "x" } } })).status).toBe(403);
+    const saved = await call("PUT", base, { cookie: admin, body: { values: { apiToken: "ADMIN-ENTERED-TOKEN" }, enabled: true } });
+    expect(saved.json).toMatchObject({ connected: true, enabled: true });
+    expect(saved.text).not.toContain("ADMIN-ENTERED-TOKEN");
+    // the client sees it connected, and still cannot read the token
+    const mine = (await call("GET", "/api/client-integrations", { cookie: a2 })).json.find((v: any) => v.type === "monday");
+    expect(mine).toMatchObject({ connected: true, enabled: true });
+    expect(JSON.stringify(mine)).not.toContain("ADMIN-ENTERED-TOKEN");
+    // a client that was not offered it cannot be set up
+    expect((await call("PUT", `/api/admin/client-integrations/clients/${clientA}/google/setup`, { cookie: admin, body: { values: { clientId: "x" } } })).status).toBe(404);
+    expect((await call("DELETE", base, { cookie: admin })).json).toMatchObject({ connected: false, enabled: false });
+    await call("PUT", `/api/admin/client-integrations/clients/${clientB}/monday`, { cookie: admin, body: { assigned: false } });
+  });
+
+  it("Google only checks the shape for now; assign to everyone; a company never reaches another's", async () => {
+    await call("PUT", `/api/admin/client-integrations/clients/${clientA}/google`, { cookie: admin, body: { assigned: true } });
+    await call("PUT", "/api/client-integrations/google", { cookie: a1, body: { values: { clientId: "bad", clientSecret: "short" } } });
+    expect((await call("POST", "/api/client-integrations/google/test", { cookie: a1, body: {} })).json).toMatchObject({ ok: false, verified: false, detail: "bad_client_id" });
+    await call("PUT", "/api/client-integrations/google", { cookie: a1, body: { values: { clientId: "123-abc.apps.googleusercontent.com", clientSecret: "GOCSPX-longenoughsecret" } } });
+    const ok = await call("POST", "/api/client-integrations/google/test", { cookie: a1, body: {} });
+    expect(ok.json).toMatchObject({ ok: true, verified: false });
+    // the client id (not secret) comes back, the secret does not
+    const view = (await call("GET", "/api/client-integrations", { cookie: a1 })).json.find((v: any) => v.type === "google");
+    expect(view.fields.find((f: any) => f.key === "clientId").value).toBe("123-abc.apps.googleusercontent.com");
+    expect(JSON.stringify(view)).not.toContain("longenoughsecret");
+
+    const all = await call("POST", "/api/admin/client-integrations/types/google/assign-all", { cookie: admin, body: {} });
+    expect(all.json.clients).toBeGreaterThan(1);
+    expect((await call("GET", "/api/client-integrations", { cookie: a2 })).json.map((x: any) => x.type)).toEqual(["google"]);
+    // company B has its own, empty: A's values are not there
+    expect((await call("GET", "/api/client-integrations", { cookie: a2 })).json[0].fields.find((f: any) => f.key === "clientId")).toMatchObject({ value: "", hasValue: false });
+    expect(clientB).not.toBe(clientA);
+    // staff routes are not for clients, the client routes not for staff without a company
+    expect((await call("GET", "/api/admin/client-integrations/types", { cookie: a1 })).status).toBe(403);
+    expect((await call("GET", "/api/client-integrations", { cookie: admin })).status).toBe(403);
+  });
+});

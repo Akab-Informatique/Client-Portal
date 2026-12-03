@@ -1443,6 +1443,27 @@
       "when": 1796259916135,
       "tag": "0205_remove_client_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 206,
+      "version": "7",
+      "when": 1796262278303,
+      "tag": "0206_user_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 207,
+      "version": "7",
+      "when": 1796262773170,
+      "tag": "0207_drop_passbolt",
+      "breakpoints": true
+    },
+    {
+      "idx": 208,
+      "version": "7",
+      "when": 1796263793528,
+      "tag": "0208_client_integrations",
+      "breakpoints": true
     }
   ]
 }

@@ -126,7 +126,7 @@ function ClientRolesPanel({ client, roles, hasChildren, onSelect }: { client: Cl
     </div>
   );
 }
-function ClientUserRow({ u, role, portalOpen, onClick }: { u: AdminUser; role: Role | undefined; portalOpen: boolean; onClick: () => void }) {
+function ClientUserRow({ u, groups, portalOpen, onClick }: { u: AdminUser; groups: Role[]; portalOpen: boolean; onClick: () => void }) {
   const { t } = useTranslation();
   const roleName = useRoleName();
   const allowed = u.overrides.filter((o) => o.effect === "allow").length;
@@ -144,7 +144,7 @@ function ClientUserRow({ u, role, portalOpen, onClick }: { u: AdminUser; role: R
         </p>
       </div>
       <div className="hidden flex-wrap items-center justify-end gap-1.5 sm:flex">
-        {role ? <Badge variant="secondary">{roleName(role)}</Badge> : <Badge variant="outline">{t("admin.users.noRole")}</Badge>}
+        {groups.length ? groups.map((g) => <Badge key={g.id} variant="secondary">{roleName(g)}</Badge>) : <Badge variant="outline">{t("admin.userGroups.defaultOnly")}</Badge>}
         {(allowed > 0 || denied > 0) && (
           <Badge variant="outline" className="font-mono text-[10px]" title={t("admin.clientAccess.granular")}>
             {allowed > 0 && <span className="text-emerald-400">+{allowed}</span>}
@@ -218,7 +218,7 @@ export function ClientUsersPanel({ client, onSelect }: { client: ClientRef; onSe
         {isLoading ? (
           [0, 1].map((i) => <Skeleton key={i} className="h-16 rounded-xl" />)
         ) : shown.length ? (
-          shown.map((u) => <ClientUserRow key={u.id} u={u} role={roles.find((r) => r.id === u.roleId)} portalOpen={client.portalEnabled} onClick={() => setOpenId(u.id)} />)
+          shown.map((u) => <ClientUserRow key={u.id} u={u} groups={roles.filter((r) => (u.groupIds ?? (u.roleId ? [u.roleId] : [])).includes(r.id))} portalOpen={client.portalEnabled} onClick={() => setOpenId(u.id)} />)
         ) : (
           <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">{t("admin.clientAccess.none")}</p>
         )}

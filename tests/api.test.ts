@@ -5228,7 +5228,7 @@ describe("client portal: sections, default roles and per-user rights", () => {
     const roles = (await admin.get(`/api/admin/clients/${firstClient.id}/roles`)).json;
     expect(roles.every((r: any) => r.audience === "client" && r.clientId === firstClient.id)).toBe(true);
     const bySlug = Object.fromEntries(roles.map((r: any) => [r.slug, r.permissions.slice().sort()]));
-    expect(bySlug["client-admin"]).toEqual(["board.ticket", "board.view", "clientAdmin.company", "clientAdmin.users", "clientContracts.autopay", "clientContracts.view", "clientDevices.view", "clientDocs.view", "clientInvoices.view", "clientQuotes.view", "clientTickets.all", "clientTickets.attach", "clientTickets.comment", "clientTickets.escalate", "clientTickets.view", "clientVault.use"]);
+    expect(bySlug["client-admin"]).toEqual(["board.ticket", "board.view", "clientAdmin.company", "clientAdmin.users", "clientContracts.autopay", "clientContracts.view", "clientDevices.view", "clientDocs.view", "clientIntegrations.manage", "clientIntegrations.view", "clientInvoices.view", "clientQuotes.view", "clientTickets.all", "clientTickets.attach", "clientTickets.comment", "clientTickets.escalate", "clientTickets.view", "clientVault.use"]);
     expect(bySlug["client-accounting"]).toEqual(["board.ticket", "board.view", "clientContracts.autopay", "clientContracts.view", "clientInvoices.view", "clientQuotes.view", "clientTickets.all", "clientTickets.attach", "clientTickets.comment", "clientTickets.escalate", "clientTickets.view", "clientVault.use"]);
     expect(bySlug["client-tech"]).toEqual(["board.ticket", "board.view", "clientDevices.view", "clientDocs.view", "clientTickets.all", "clientTickets.attach", "clientTickets.comment", "clientTickets.escalate", "clientTickets.view", "clientVault.use"]);
     expect(bySlug["client-user"]).toEqual(["board.ticket", "board.view", "clientTickets.attach", "clientTickets.comment", "clientTickets.escalate", "clientTickets.view", "clientVault.use"]);
@@ -8319,92 +8319,6 @@ describe("notify a technician from a ticket", () => {
   });
 });
 
-describe("Sécurité › Passbolt (spike): the server only keeps a protected key and forwards a few calls", () => {
-  afterAll(() => vi.unstubAllGlobals());
-  it("integration address; the right; the key must be protected; only listed Passbolt paths go through; off when the spike is off", async () => {
-    resetRateLimit("login:ip:unknown");
-    const openpgp = await import("openpgp");
-    const { config } = await import("../server/config.ts");
-    const admin = await signIn("admin@akab.local");
-    const tech = await signIn("tech@akab.local");
-
-    // the integration: only the address, https only, admins only
-    expect((await tech.put("/api/admin/integrations/passbolt", { baseUrl: "https://pb.test" })).status).toBe(403);
-    expect((await admin.put("/api/admin/integrations/passbolt", { baseUrl: "http://pb.example.com" })).json.error).toBe("passbolt_bad_url");
-    expect((await admin.put("/api/admin/integrations/passbolt", { baseUrl: "https://user:pw@pb.test" })).json.error).toBe("passbolt_bad_url");
-    expect((await admin.put("/api/admin/integrations/passbolt", { enabled: true })).json.error).toBe("passbolt_incomplete");
-    const calls: { url: string; init: RequestInit }[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: unknown, init: RequestInit = {}) => {
-      calls.push({ url: String(url), init });
-      if (String(url).endsWith("/healthcheck/status.json")) return new Response(JSON.stringify({ body: "OK" }), { status: 200 });
-      return new Response(JSON.stringify({ header: { code: 200 }, body: [{ id: "x" }] }), { status: 200, headers: { "content-type": "application/json", "set-cookie": "pb=1" } });
-    }));
-    expect((await admin.put("/api/admin/integrations/passbolt", { enabled: true, baseUrl: "https://pb.test/" })).json).toMatchObject({ enabled: true, baseUrl: "https://pb.test", spikeAllowed: true });
-    expect((await admin.post("/api/admin/integrations/passbolt/test")).json.lastTest).toMatchObject({ ok: true });
-
-    // the right: administrators have it, a technician does not
-    expect((await admin.get("/api/passbolt/status")).json).toMatchObject({ enabled: true, baseUrl: "https://pb.test", hasKey: false });
-    expect((await tech.get("/api/passbolt/status")).status).toBe(403);
-    // the trigger: while it is on (the start) nothing of Sécurité shows; off, it shows
-    expect((await admin.get("/api/passbolt/status")).json).toMatchObject({ enabled: true });
-    expect((await admin.get("/api/admin/integrations/passbolt")).json.hideMenu).toBe(true);
-    expect((await admin.get("/api/me")).json.features).toEqual({ passbolt: false });
-    expect((await tech.put("/api/admin/integrations/passbolt", { hideMenu: false })).status).toBe(403);
-    expect((await admin.put("/api/admin/integrations/passbolt", { hideMenu: false })).json.hideMenu).toBe(false);
-    expect((await admin.get("/api/me")).json.features).toEqual({ passbolt: true });
-
-    // the key: must be protected by a passphrase; kept sealed; given back to its owner only
-    const protectedKey = (await openpgp.generateKey({ type: "ecc", curve: "curve25519Legacy", userIDs: [{ name: "Test", email: "t@test.example" }], passphrase: "pass phrase here", format: "armored" })).privateKey;
-    const openKey = (await openpgp.generateKey({ type: "ecc", curve: "curve25519Legacy", userIDs: [{ name: "Open", email: "o@test.example" }], format: "armored" })).privateKey;
-    const uid = "11111111-2222-4333-8444-555555555555";
-    expect((await admin.put("/api/passbolt/key", { armoredKey: "x".repeat(200), passboltUserId: uid })).json.error).toBe("passbolt_bad_key");
-    expect((await admin.put("/api/passbolt/key", { armoredKey: openKey, passboltUserId: uid })).json.error).toBe("passbolt_key_unprotected");
-    const saved = await admin.put("/api/passbolt/key", { armoredKey: protectedKey, passboltUserId: uid });
-    expect(saved.status).toBe(200);
-    const row = (await db().select().from(schema.passboltKeys))[0];
-    expect(row.armoredSealed.startsWith("v1.")).toBe(true);
-    expect(row.armoredSealed).not.toContain("PGP");
-    const back = (await admin.get("/api/passbolt/key")).json;
-    expect(back).toMatchObject({ passboltUserId: uid, fingerprint: saved.json.fingerprint });
-    expect(back.armoredKey).toContain("BEGIN PGP PRIVATE KEY BLOCK");
-    expect((await admin.get("/api/passbolt/status")).json).toMatchObject({ hasKey: true, fingerprint: saved.json.fingerprint });
-
-    // the forwarding: a listed path, the person's own bearer token, no cookie of the portal, no cookie back
-    calls.length = 0;
-    const list = await admin.get("/api/passbolt/proxy/resources.json?api-version=v2&contain[permission]=1");
-    expect(list.status).toBe(200);
-    expect(list.json.body).toEqual([{ id: "x" }]);
-    expect(calls[0].url).toBe("https://pb.test/resources.json?api-version=v2&contain[permission]=1");
-    expect((calls[0].init.headers as Record<string, string>).cookie).toBeUndefined();
-    // anything else: refused before it leaves
-    calls.length = 0;
-    expect((await admin.get("/api/passbolt/proxy/users.json")).json.error).toBe("passbolt_path");
-    expect((await admin.get("/api/passbolt/proxy/resources/not-a-uuid.json")).json.error).toBe("passbolt_path");
-    expect((await admin.get("/api/passbolt/proxy/../../etc/passwd")).status).toBeGreaterThanOrEqual(400);
-    expect((await admin.get("/api/passbolt/proxy/resources.json?x=a;b")).json.error).toBe("passbolt_path");
-    expect((await admin.del("/api/passbolt/proxy/resources.json")).status).toBe(405);
-    expect(calls).toHaveLength(0);
-    // a secret read is logged as an event, never with the secret
-    expect((await admin.post("/api/passbolt/reveal-log", { resourceId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" })).status).toBe(200);
-    expect((await db().select().from(schema.auditLog).where(eq(schema.auditLog.action, "passbolt.reveal"))).length).toBe(1);
-
-    // the key goes with its owner's choice
-    expect((await admin.del("/api/passbolt/key")).status).toBe(200);
-    expect((await admin.get("/api/passbolt/key")).status).toBe(404);
-
-    // off (production, unless PASSBOLT_SPIKE=true): nothing works, the menu is hidden
-    (config as { passboltEnabled: boolean }).passboltEnabled = false;
-    try {
-      expect((await admin.get("/api/passbolt/status")).json.error).toBe("passbolt_disabled");
-      expect((await admin.get("/api/passbolt/proxy/resources.json")).status).toBe(403);
-      // even with the trigger off, nothing shows while the spike is off on the server
-      expect((await admin.get("/api/me")).json.features).toEqual({ passbolt: false });
-    } finally {
-      (config as { passboltEnabled: boolean }).passboltEnabled = true;
-    }
-    await admin.put("/api/admin/integrations/passbolt", { enabled: false, hideMenu: true });
-  });
-});
 
 describe("ticket checklist: items to complete, with dependencies, before the ticket can be", () => {
   it("made with the ticket; an item waits for another; the ticket cannot be completed while one is open", async () => {
@@ -12363,6 +12277,20 @@ describe("client company grants", () => {
     expect((await agent.get("/api/portal/tickets")).status).toBe(200);
   });
 
+  it("tickets of all my companies at once: only the companies of the chain, each with its own rights", async () => {
+    const agent = await signIn("switch@grants.example");
+    await agent.put("/api/portal/active-company", { clientId: null });
+    const all = await agent.get("/api/portal/tickets?companies=all");
+    expect(all.status).toBe(200);
+    expect(all.json.companies.map((x: any) => x.id).sort()).toEqual([P.id, C.id].sort());
+    for (const it of all.json.items) expect([P.id, C.id]).toContain(it.companyId);
+    // a person with a single company never gets another one through the parameter
+    const kidAgent = await signIn("kid@grants.example");
+    const own = await kidAgent.get("/api/portal/tickets?companies=all");
+    expect(own.status).toBe(200);
+    expect(own.json.companies.map((x: any) => x.id)).toEqual([C.id]);
+  });
+
   it("a forged company (sibling, unrelated) is refused with 403; a company in the chain is enterable only with a grant", async () => {
     const agent = await signIn("kid@grants.example");
     expect((await agent.put("/api/portal/active-company", { clientId: S.id })).status).toBe(403);
@@ -14964,7 +14892,7 @@ describe("prepaid hours banks", () => {
 });
 
 describe("client roles are made by hand", () => {
-  it("no role is made on its own for a client, the migration removes the old ones, and a role made by hand stays", async () => {
+  it("only the default group is made on its own for a client, and a role made by hand stays", async () => {
     const { setAutoClientRoles } = await import("../server/lib/clientRoles.ts");
     resetRateLimit("login:ip:unknown");
     const admin = await signIn("admin@akab.local");
@@ -14972,10 +14900,10 @@ describe("client roles are made by hand", () => {
     try {
       const made = await admin.post("/api/admin/clients", { name: "Client sans rôles " + Date.now() });
       expect(made.status).toBe(201);
-      expect((await admin.get(`/api/admin/clients/${made.json.id}/roles`)).json).toEqual([]);
+      expect((await admin.get(`/api/admin/clients/${made.json.id}/roles`)).json.map((r: any) => r.slug)).toEqual(["client-default"]);
       const role = await admin.post("/api/admin/roles", { name: "Mon rôle", audience: "client", clientId: made.json.id, permissions: ["clientTickets.view"] });
       expect(role.status).toBe(201);
-      expect((await admin.get(`/api/admin/clients/${made.json.id}/roles`)).json.map((r: any) => r.name)).toEqual(["Mon rôle"]);
+      expect((await admin.get(`/api/admin/clients/${made.json.id}/roles`)).json.map((r: any) => r.name).sort()).toEqual(["Défaut — tous les usagers", "Mon rôle"]);
     } finally {
       setAutoClientRoles(true);
     }
@@ -15014,5 +14942,60 @@ describe("a parent company's roles serve its children", () => {
     const childRole = await admin.post("/api/admin/roles", { name: "Rôle filiale", audience: "client", clientId: child, permissions: [] });
     expect((await admin.get(`/api/admin/clients/${parent}/roles`)).json.some((r: any) => r.id === childRole.json.id)).toBe(false);
     expect((await admin.get(`/api/admin/clients/${sibling}/roles`)).json.some((r: any) => r.id === childRole.json.id)).toBe(false);
+  });
+});
+
+describe("access groups add up", () => {
+  it("every client has a default group everyone is in; extra groups and own rights add to it; a denial wins; the default cannot be taken off", async () => {
+    resetRateLimit("login:ip:unknown");
+    const admin = await signIn("admin@akab.local");
+    const made = await admin.post("/api/admin/clients", { name: "Client groupes " + Date.now() });
+    const cid = made.json.id as string;
+    const roles = (await admin.get(`/api/admin/clients/${cid}/roles`)).json;
+    const def = roles.find((r: any) => r.slug === "client-default");
+    expect(def.permissions.sort()).toEqual(["board.view", "clientTickets.view"]);
+    expect(def.isSystem).toBe(true);
+    expect((await admin.del(`/api/admin/roles/${def.id}`)).status).toBe(409);
+
+    const email = `groupes${Date.now()}@client.example`;
+    const u = await admin.post(`/api/admin/clients/${cid}/users`, { email, name: "Gina Groupes", sendWelcome: false });
+    expect(u.status).toBe(201);
+    const uid = u.json.user.id as string;
+    const rightsOf = async () => {
+      await db().update(schema.users).set({ passwordHash: (await db().select().from(schema.users).where(eq(schema.users.email, "admin@akab.local")))[0].passwordHash, mustChangePassword: false, active: true }).where(eq(schema.users.id, uid));
+      await db().update(schema.clients).set({ portalEnabled: true }).where(eq(schema.clients.id, cid));
+      resetRateLimit("login:ip:unknown");
+      resetRateLimit(`login:email:${email}`);
+      return (await (await signIn(email)).get("/api/me")).json.permissions as string[];
+    };
+    // no group of their own: the default group only
+    const base = await rightsOf();
+    expect(base).toContain("board.view");
+    expect(base).toContain("clientTickets.view");
+    expect(base).not.toContain("clientInvoices.view");
+
+    // two extra groups add up
+    const acc = (await admin.post("/api/admin/roles", { name: "Comptabilité", audience: "client", clientId: cid, permissions: ["clientInvoices.view"] })).json;
+    const more = (await admin.post("/api/admin/roles", { name: "Tous les billets", audience: "client", clientId: cid, permissions: ["clientTickets.all"] })).json;
+    const set = await admin.put(`/api/admin/users/${uid}/groups`, { roleIds: [acc.id, more.id] });
+    expect(set.status).toBe(200);
+    expect(set.json.groupIds.sort()).toEqual([acc.id, more.id].sort());
+    const sum = await rightsOf();
+    for (const k of ["board.view", "clientTickets.view", "clientInvoices.view", "clientTickets.all"]) expect(sum).toContain(k);
+
+    // an own allowed right adds, an own denial wins over every group
+    expect((await admin.put(`/api/admin/users/${uid}/permissions`, { overrides: [{ key: "clientInvoices.view", effect: "deny" }] })).status).toBe(200);
+    expect(await rightsOf()).not.toContain("clientInvoices.view");
+
+    // the default group is implied and not part of the list; a group of another company is refused
+    expect((await admin.put(`/api/admin/users/${uid}/groups`, { roleIds: [def.id] })).status).toBe(400);
+    const otherRole = (await admin.get(`/api/admin/clients/${(await admin.post("/api/admin/clients", { name: "Autre groupes " + Date.now() })).json.id}/roles`)).json[0];
+    expect((await admin.put(`/api/admin/users/${uid}/groups`, { roleIds: [otherRole.id] })).status).toBe(400);
+    // a group in use cannot be deleted; the counts include extra groups
+    expect((await admin.del(`/api/admin/roles/${more.id}`)).status).toBe(409);
+    expect((await admin.get(`/api/admin/clients/${cid}/roles`)).json.find((r: any) => r.id === more.id).userCount).toBe(1);
+    expect((await admin.get(`/api/admin/clients/${cid}/roles`)).json.find((r: any) => r.slug === "client-default").userCount).toBe(1);
+    // taking every group off leaves the default
+    expect((await admin.put(`/api/admin/users/${uid}/groups`, { roleIds: [] })).json.groupIds).toEqual([]);
   });
 });

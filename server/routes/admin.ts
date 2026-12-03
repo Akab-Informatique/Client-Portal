@@ -15,6 +15,7 @@ import { ticketSource } from "../lib/ticketSource.ts";
 import { rememberContact } from "../lib/crm.ts";
 import { ensureClientRoles } from "../lib/clientRoles.ts";
 import { ancestorsOf } from "../lib/clientGrants.ts";
+import { DEFAULT_CLIENT_ROLE } from "../lib/clientRoles.ts";
 import { chainOf, grantsOf } from "../lib/clientGrants.ts";
 import { body, zEmail, zName, zOptText, zPhone, zUuid } from "../lib/validate.ts";
 import {
@@ -87,12 +88,18 @@ async function withOverrides(rows: UserRow[]) {
     .select()
     .from(schema.userPermissions)
     .where(inArray(schema.userPermissions.userId, rows.map((r) => r.id)));
-  return rows.map((u) =>
-    publicUser(
+  const extra = await db()
+    .select()
+    .from(schema.userRoles)
+    .where(inArray(schema.userRoles.userId, rows.map((r) => r.id)));
+  return rows.map((u) => ({
+    ...publicUser(
       u,
       ov.filter((o) => o.userId === u.id).map((o) => ({ permission: o.permission, effect: o.effect })),
     ),
-  );
+    /** every group the person was given (the company's default group is implied and not listed) */
+    groupIds: [...new Set([...(u.roleId ? [u.roleId] : []), ...extra.filter((e) => e.userId === u.id).map((e) => e.roleId)])],
+  }));
 }
 
 async function getUser(id: string): Promise<UserRow> {
@@ -396,6 +403,28 @@ export const adminRoutes = new Hono<AppEnv>()
     const rows = await db().select().from(schema.users).where(eq(schema.users.clientId, id)).orderBy(asc(schema.users.name));
     return c.json(await withOverrides(rows));
   })
+  /** Replaces the groups of a client user (the company's default group is always theirs and is not part of the list). */
+  .put("/users/:id/groups", requirePermission("admin.clients"), async (c) => {
+    const a = auth(c);
+    const target = await getUser(zUuid.parse(c.req.param("id")));
+    if (target.kind !== "client" || !target.clientId) throw new HTTPException(400, { message: "not_client_user" });
+    const { roleIds } = await body(c, z.object({ roleIds: z.array(zUuid).max(30) }));
+    const ids = [...new Set(roleIds)];
+    for (const id of ids) {
+      await assertRoleFor(id, "client", target.clientId);
+      const [r] = await db().select({ slug: schema.roles.slug }).from(schema.roles).where(eq(schema.roles.id, id));
+      if (r?.slug === DEFAULT_CLIENT_ROLE.slug) throw new HTTPException(400, { message: "invalid_role" });
+    }
+    const before = (await withOverrides([target]))[0].groupIds;
+    await db().transaction(async (tx) => {
+      await tx.update(schema.users).set({ roleId: ids[0] ?? null, updatedAt: new Date() }).where(eq(schema.users.id, target.id));
+      await tx.delete(schema.userRoles).where(eq(schema.userRoles.userId, target.id));
+      if (ids.length > 1) await tx.insert(schema.userRoles).values(ids.slice(1).map((roleId) => ({ userId: target.id, roleId })));
+    });
+    await audit(a.user.id, "user.groups_set", target.id, { before, after: ids });
+    const [fresh] = await db().select().from(schema.users).where(eq(schema.users.id, target.id));
+    return c.json((await withOverrides([fresh]))[0]);
+  })
   .post("/clients/:id/users", requirePermission("admin.clients"), async (c) => {
     const id = zUuid.parse(c.req.param("id"));
     const [client] = await db().select().from(schema.clients).where(eq(schema.clients.id, id));
@@ -679,7 +708,7 @@ export const adminRoutes = new Hono<AppEnv>()
     const rows = await db()
       .select({
         role: schema.roles,
-        userCount: sql<number>`(select count(*)::int from users u where u.role_id = "roles"."id")`,
+        userCount: sql<number>`(select count(*)::int from users u where case when "roles"."slug" = 'client-default' then u.client_id = "roles"."client_id" else (u.role_id = "roles"."id" or exists (select 1 from user_roles ur where ur.user_id = u.id and ur.role_id = "roles"."id")) end)`,
       })
       .from(schema.roles)
       .orderBy(desc(schema.roles.isSystem), asc(schema.roles.name));
@@ -694,7 +723,7 @@ export const adminRoutes = new Hono<AppEnv>()
     // its own roles, then the ones of its parent companies (shared down to it, edited at the parent)
     const owners = [id, ...(await ancestorsOf(id))];
     const rows = await db()
-      .select({ role: schema.roles, owner: schema.clients.name, userCount: sql<number>`(select count(*)::int from users u where u.role_id = "roles"."id")` })
+      .select({ role: schema.roles, owner: schema.clients.name, userCount: sql<number>`(select count(*)::int from users u where case when "roles"."slug" = 'client-default' then u.client_id = "roles"."client_id" else (u.role_id = "roles"."id" or exists (select 1 from user_roles ur where ur.user_id = u.id and ur.role_id = "roles"."id")) end)` })
       .from(schema.roles)
       .innerJoin(schema.clients, eq(schema.clients.id, schema.roles.clientId))
       .where(inArray(schema.roles.clientId, owners))
@@ -775,7 +804,7 @@ export const adminRoutes = new Hono<AppEnv>()
     const [{ n }] = await db()
       .select({ n: sql<number>`count(*)::int` })
       .from(schema.users)
-      .where(eq(schema.users.roleId, id));
+      .where(sql`${schema.users.roleId} = ${id} or exists (select 1 from user_roles ur where ur.user_id = ${schema.users.id} and ur.role_id = ${id})`);
     if (n > 0) throw new HTTPException(409, { message: "role_in_use" });
     await db().delete(schema.roles).where(and(eq(schema.roles.id, id), eq(schema.roles.isSystem, false)));
     await audit(a.user.id, "role.deleted", id, { name: role.name, clientId: role.clientId });
@@ -790,4 +819,53 @@ export const adminRoutes = new Hono<AppEnv>()
       .orderBy(desc(schema.auditLog.createdAt))
       .limit(100);
     return c.json(rows.map((r) => ({ ...r.log, actorName: r.actor })));
+  })
+  /** Server health: is the app up, how long, the database, the memory, who is using it, and the last test of each integration. Nothing secret. */
+  .get("/health", requirePermission("admin.staff", "admin.integrations"), async (c) => {
+    const d = db();
+    const t0 = Date.now();
+    let dbOk = true;
+    let dbMb: number | null = null;
+    try {
+      const r = await d.execute(sql`select pg_database_size(current_database())::bigint as bytes`);
+      const row = ((r as unknown as { rows?: { bytes: string | number }[] }).rows ?? (r as unknown as { bytes: string | number }[]))[0];
+      dbMb = row ? Math.round(Number(row.bytes) / 1048576) : null;
+    } catch {
+      dbOk = false;
+    }
+    const latencyMs = Date.now() - t0;
+    const count = async (q: ReturnType<typeof sql>) => {
+      try {
+        const r = await d.execute(q);
+        const row = ((r as unknown as { rows?: { n: number }[] }).rows ?? (r as unknown as { n: number }[]))[0];
+        return Number(row?.n ?? 0);
+      } catch {
+        return null;
+      }
+    };
+    const integrationRows = await d.select().from(schema.integrations);
+    const m = process.memoryUsage();
+    return c.json({
+      ok: dbOk,
+      now: new Date().toISOString(),
+      uptimeSeconds: Math.round(process.uptime()),
+      node: process.version,
+      environment: config.production ? "production" : "development",
+      memory: { rssMb: Math.round(m.rss / 1048576), heapUsedMb: Math.round(m.heapUsed / 1048576), heapTotalMb: Math.round(m.heapTotal / 1048576) },
+      db: { ok: dbOk, latencyMs, sizeMb: dbMb },
+      mailConfigured: await mailConfigured(),
+      counts: {
+        staff: await count(sql`select count(*)::int as n from users where kind = 'staff' and active`),
+        clientUsers: await count(sql`select count(*)::int as n from users where kind = 'client' and active`),
+        clients: await count(sql`select count(*)::int as n from clients where active`),
+        sessions: await count(sql`select count(*)::int as n from sessions where expires_at > now()`),
+      },
+      integrations: integrationRows
+        .filter((r) => !r.provider.startsWith("workflow:") && !["crm.layout", "billing", "pipeline", "invoice.mail", "time.reports", "vendor.forecast", "proj", "meetings"].includes(r.provider))
+        .map((r) => {
+          const last = (r.config as { lastTest?: { ok: boolean; at: string; error?: string } } | null)?.lastTest ?? null;
+          return { provider: r.provider, enabled: r.enabled, lastTest: last ? { ok: last.ok, at: last.at, error: last.ok ? undefined : (last.error ?? "").slice(0, 160) } : null };
+        })
+        .sort((x, y) => x.provider.localeCompare(y.provider)),
+    });
   });

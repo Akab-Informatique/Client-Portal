@@ -126,13 +126,29 @@ export function ClientTicketsPage() {
   const whoIds = who ? who.split(",").filter(Boolean) : [];
   const scope = params.get("scope") === "company" ? "company" : whoIds.length ? "contact" : "mine";
   const q = params.get("q") ?? "";
+  // several companies (a parent and its children…): one at a time, or all together with each ticket's company shown
+  const me = useMe();
+  const multi = !me.viewAs && (me.clientCompanies?.length ?? 0) > 1;
+  const allCo = multi && params.get("co") === "all";
   const openId = Number(params.get("t")) || null;
+  // a ticket of another company opens inside that company: switch to it first, then open it
+  const openTicket = async (x: { id: number; companyId?: string }) => {
+    const active = me.activeClientId ?? me.clientCompanies?.find((c) => c.home)?.id;
+    if (!allCo || !x.companyId || x.companyId === active) return set({ t: String(x.id) });
+    try {
+      const home = me.clientCompanies?.find((c) => c.home)?.id;
+      await api.put("/portal/active-company", { clientId: x.companyId === home ? null : x.companyId });
+      window.location.assign(`/tickets?t=${x.id}`);
+    } catch {
+      toast.error(t("common.error"));
+    }
+  };
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: ["portal", "tickets", scope, scope === "contact" ? whoIds.join(",") : null],
+    queryKey: ["portal", "tickets", scope, scope === "contact" ? whoIds.join(",") : null, allCo, me.activeClientId ?? null],
     queryFn: () =>
-      api.get<{ linked: boolean; canSeeAll: boolean; contacts: { id: string; name: string }[]; items: ClientTicket[] }>(
-        `/portal/tickets${scope === "company" ? "?scope=company" : scope === "contact" ? `?scope=contact&contact=${encodeURIComponent(whoIds.join(","))}` : ""}`,
+      api.get<{ linked: boolean; canSeeAll: boolean; contacts: { id: string; name: string }[]; items: (ClientTicket & { companyId?: string; companyName?: string })[] }>(
+        `/portal/tickets?${[allCo ? "companies=all" : "", scope === "company" ? "scope=company" : scope === "contact" && !allCo ? `scope=contact&contact=${encodeURIComponent(whoIds.join(","))}` : ""].filter(Boolean).join("&")}`,
       ),
     refetchInterval: 60_000,
   });
@@ -208,6 +224,17 @@ export function ClientTicketsPage() {
               options={FILTERS.map((f) => ({ value: f, label: t(`client.tickets.filter.${f}`) }))}
               onChange={(v) => set({ status: v === "open" ? null : v })}
             />
+            {multi && (
+              <Segmented
+                id="ticket-companies"
+                value={allCo ? "all" : "one"}
+                options={[
+                  { value: "one", label: me.clientCompanies?.find((c) => c.id === (me.activeClientId ?? me.clientCompanies?.find((x) => x.home)?.id))?.name ?? t("client.tickets.co.one") },
+                  { value: "all", label: t("client.tickets.co.all") },
+                ]}
+                onChange={(v) => set({ co: v === "all" ? "all" : null })}
+              />
+            )}
             {data?.canSeeAll && (
               <WhoMenu
                 scope={scope}
@@ -245,7 +272,7 @@ export function ClientTicketsPage() {
               <motion.li key={x.id} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i * 0.03, 0.3) }}>
                 <button
                   type="button"
-                  onClick={() => set({ t: String(x.id) })}
+                  onClick={() => openTicket(x)}
                   className={cn(
                     "pane group flex w-full items-center gap-4 overflow-hidden rounded-2xl p-4 pl-5 text-left transition-all duration-300 hover:-translate-y-px hover:border-[color:var(--gold)]/35 hover:shadow-[0_18px_40px_-24px_var(--gold)]",
                     x.statusKind === "waitingCustomer" && "border-orange-500/30",
@@ -257,6 +284,11 @@ export function ClientTicketsPage() {
                     <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                       <h3 className="truncate text-[15px] font-semibold">{x.title}</h3>
                       <span className="font-mono text-[11px] text-muted-foreground/80">{x.number}</span>
+                      {allCo && x.companyName && (
+                        <span className="flex items-center gap-1 rounded-full border border-[color:var(--gold)]/40 bg-[color:var(--gold)]/10 px-2 py-0.5 text-[11px] font-medium text-primary">
+                          <Building2 className="size-3" /> {x.companyName}
+                        </span>
+                      )}
                     </div>
                     {x.excerpt && <p className="mt-0.5 line-clamp-1 text-sm text-muted-foreground">{x.excerpt}</p>}
                     <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">

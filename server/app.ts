@@ -23,7 +23,6 @@ import { apiKeyRoutes } from "./routes/apiKeys.ts";
 import { openApiRoutes } from "./routes/openapi.ts";
 import { newsletterRoutes } from "./routes/newsletter.ts";
 import { reportRoutes } from "./routes/reports.ts";
-import { passboltRoutes } from "./routes/passbolt.ts";
 import { serviceRoutes } from "./routes/services.ts";
 import { itcloudRoutes } from "./routes/itcloud.ts";
 import { classRoutes } from "./routes/classes.ts";
@@ -34,6 +33,7 @@ import { billingMailRoutes } from "./routes/billingMail.ts";
 import { payRoutes } from "./routes/pay.ts";
 import { autopayRoutes } from "./routes/autopay.ts";
 import { clientBillingRoutes } from "./routes/clientBilling.ts";
+import { adminClientIntegrationRoutes, clientIntegrationRoutes } from "./routes/clientIntegrations.ts";
 import { boardRoutes, messageRoutes } from "./routes/messages.ts";
 import { dashboardRoutes } from "./routes/dashboard.ts";
 import { dashboardsRoutes } from "./routes/dashboards.ts";
@@ -187,7 +187,6 @@ export function createApp() {
   api.route("/my-notes", myNotesRoutes);
   api.route("/planned-tickets", plannedTicketRoutes);
   api.route("/services", serviceRoutes);
-  api.route("/passbolt", passboltRoutes);
   api.route("/planning", planningRoutes);
   // VoIP.ms calls this one (secret token, no session); the rest is for technicians
   api.route("/sms/hook", smsHookRoutes);
@@ -206,6 +205,8 @@ export function createApp() {
   api.route("/autopay", autopayRoutes);
   // the client portal: its own company's invoices and contracts
   api.route("/client-billing", clientBillingRoutes);
+  api.route("/client-integrations", clientIntegrationRoutes);
+  api.route("/admin/client-integrations", adminClientIntegrationRoutes);
   api.route("/billing/email", billingMailRoutes);
   api.route("/billing", billingRoutes);
   api.route("/billables", billablesRoutes);

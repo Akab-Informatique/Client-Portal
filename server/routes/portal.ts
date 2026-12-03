@@ -3,7 +3,8 @@ import { HTTPException } from "hono/http-exception";
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "../db/index.ts";
-import { auth, requirePermission, type AppEnv, type AuthContext } from "../lib/auth.ts";
+import { auth, permissionsOf, permissionsOfRole, requirePermission, type AppEnv, type AuthContext } from "../lib/auth.ts";
+import { companiesOf, usableGrant } from "../lib/clientGrants.ts";
 import { SYSTEM_ROLES } from "../../shared/permissions.ts";
 import { isSmsNote, MAX_TICKET_ATTACHMENT_BYTES, SourceError, ticketSource, type NTicket } from "../lib/ticketSource.ts";
 import { isTicketHidden } from "../lib/selfManaged.ts";
@@ -84,6 +85,23 @@ export const portalRoutes = new Hono<AppEnv>()
     const q = c.req.query("scope");
     const scope = q === "company" || q === "contact" ? q : "mine";
     if (scope !== "mine" && !all) throw new HTTPException(403, { message: "Forbidden" });
+    // every company this person may work in at once (parent, children…), each with its own rights there
+    if (c.req.query("companies") === "all" && !a.viewAs && a.realUser.kind === "client" && !a.apiKey) {
+      const companies = await companiesOf(a.realUser);
+      const wholeCompany = scope === "company";
+      const lists = await Promise.all(
+        companies.map(async (co) => {
+          const perms = co.home ? await permissionsOf(a.realUser) : await usableGrant(a.realUser, co.id).then((g) => (g ? permissionsOfRole(g.roleId, "client", co.id) : []));
+          if (!perms.includes("clientTickets.view")) return [];
+          const cx = await ticketContext(a, co.id);
+          if (!cx) return [];
+          const keep = wholeCompany && perms.includes("clientTickets.all") ? () => true : cx.mine;
+          return (await ticketItems(cx, keep)).map((t) => ({ ...t, companyId: co.id, companyName: co.name }));
+        }),
+      );
+      const items = lists.flat().sort((x, y) => y.updatedAt.localeCompare(x.updatedAt));
+      return c.json({ linked: true, canSeeAll: all, contacts: [], items, companies: companies.map((x) => ({ id: x.id, name: x.name })) });
+    }
     const ctx = await ticketContext(a, clientId);
     if (!ctx) return c.json({ linked: false, canSeeAll: all, contacts: [], items: [] });
     // the company's contacts, for the filter (only to whom may see everyone's tickets)
@@ -98,26 +116,7 @@ export const portalRoutes = new Hono<AppEnv>()
       const others = new Set((await Promise.all(who.map((id) => ctx.src.ticketsWithOtherContact(id)))).flat());
       keep = (t) => (t.contactId != null && who.includes(t.contactId)) || others.has(t.id);
     }
-    // recent tickets from the list, plus every older resolved one of the company
-    const [recent, history] = await Promise.all([ctx.src.list(), ctx.src.companyHistory(ctx.companyId)]);
-    const seen = new Set(recent.map((t) => t.id));
-    const items = [...recent, ...history.filter((t) => !seen.has(t.id))]
-      .filter((t) => ctx.visible(t) && keep(t))
-      .sort((x, y) => y.updatedAt.localeCompare(x.updatedAt))
-      .map((t) => ({
-        id: t.id,
-        number: t.number,
-        title: t.title,
-        excerpt: t.description.split("\n").find((l) => l.trim())?.slice(0, 160) ?? "",
-        statusKind: ctx.L.statusKind(t.status),
-        statusLabel: ctx.L.statusLabel(t.status),
-        priorityKind: ctx.L.priorityKind(t.priority),
-        contact: t.contact || null,
-        mine: ctx.mine(t),
-        technician: t.assignee?.name ?? null,
-        createdAt: t.createdAt,
-        updatedAt: t.updatedAt,
-      }));
+    const items = await ticketItems(ctx, keep);
     return c.json({ linked: true, canSeeAll: all, contacts, items });
   })
 
@@ -259,6 +258,30 @@ function onTicket(t: NTicket) {
     technicians: people.map((p) => ({ ...p, viewing: open.has(p.name) })),
     viewing: [...open].map(first),
   };
+}
+
+/** The tickets of one company as the client sees them (alerts, internal notes and hours never shown), newest activity first. */
+async function ticketItems(ctx: NonNullable<Awaited<ReturnType<typeof ticketContext>>>, keep: (t: NTicket) => boolean) {
+  // recent tickets from the list, plus every older resolved one of the company
+  const [recent, history] = await Promise.all([ctx.src.list(), ctx.src.companyHistory(ctx.companyId)]);
+  const seen = new Set(recent.map((t) => t.id));
+  return [...recent, ...history.filter((t) => !seen.has(t.id))]
+    .filter((t) => ctx.visible(t) && keep(t))
+    .sort((x, y) => y.updatedAt.localeCompare(x.updatedAt))
+    .map((t) => ({
+      id: t.id,
+      number: t.number,
+      title: t.title,
+      excerpt: t.description.split("\n").find((l) => l.trim())?.slice(0, 160) ?? "",
+      statusKind: ctx.L.statusKind(t.status),
+      statusLabel: ctx.L.statusLabel(t.status),
+      priorityKind: ctx.L.priorityKind(t.priority),
+      contact: t.contact || null,
+      mine: ctx.mine(t),
+      technician: t.assignee?.name ?? null,
+      createdAt: t.createdAt,
+      updatedAt: t.updatedAt,
+    }));
 }
 
 /** The client's ticket company, and how to tell their own tickets from the rest. */

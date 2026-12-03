@@ -8,7 +8,47 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
-    id: "2026-12-02.2",
+    id: "2026-12-02.15",
+    date: "2026-12-02",
+    sections: [
+      {
+        fr: "Intégrations clients",
+        en: "Client integrations",
+        items: [
+          { fr: "Chaque client peut avoir ses propres intégrations (Google et Monday pour commencer), avec ses propres identifiants, jamais partagés ni réaffichés. Le client les branche lui-même, ou AKAB les règle pour lui depuis l'admin. Admin › Intégrations › Intégrations clients rend une intégration disponible à un client (ou à tous) ; le client la configure, la teste et l'active dans Opérations › Intégrations de son portail, où ses données s'affichent. Une personne qui gère plusieurs entreprises voit en haut de la page celle qu'elle gère et peut afficher dans Billets les billets de toutes ses entreprises, avec le nom de l'entreprise sur chacun.", en: "Each client can have its own integrations (Google and Monday to start), with its own credentials, never shared nor shown again. The client connects them itself, or AKAB sets them up for them from the admin. Admin › Integrations › Client integrations makes an integration available to a client (or to all); the client sets it up, tests it and turns it on in Operations › Integrations of their portal, where its data shows. A person managing several companies sees the one they manage at the top of the page and can show the tickets of all their companies together in Tickets, each with its company name." },
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-02.14",
+    date: "2026-12-02",
+    sections: [
+      {
+        fr: "Paramètres admin",
+        en: "Admin settings",
+        items: [
+          { fr: "Les paramètres admin n'ont plus de menu latéral : une page d'accueil montre des groupes (comme le menu principal) avec chaque réglage en tuile, et les réglages d'un même groupe sont des onglets. Le groupe PSA est devenu Opérations, les clés d'API sont dans Intégrations, et une page Santé du serveur s'ajoute au Système.", en: "Admin settings no longer have a side menu: a home page shows groups (like the main menu) with each setting as a tile, and the settings of one group are tabs. The PSA group became Operations, API keys sit in Integrations, and a Server health page joins System." },
+          { fr: "Passbolt est retiré. Microsoft Teams n'affiche plus « Non configuré » quand la connexion Microsoft de chaque technicien est en place.", en: "Passbolt is removed. Microsoft Teams no longer says \"Not configured\" when each technician's Microsoft sign-in is set up." },
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-02.13",
+    date: "2026-12-02",
+    sections: [
+      {
+        fr: "Portail client",
+        en: "Client portal",
+        items: [
+          { fr: "Chaque client a un groupe par défaut (babillard et ses propres billets) dont tous les usagers font partie. Un usager peut avoir plusieurs groupes : leurs droits s'additionnent, avec les droits donnés ou retirés à la personne.", en: "Every client has a default group (message board and own tickets) that all users are in. A user can have several groups: their rights add up, with the rights given or taken from the person." },
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-02.12",
     date: "2026-12-02",
     sections: [
       {
@@ -21,7 +61,7 @@ export const WHATS_NEW: WhatsNewEntry[] = [
     ],
   },
   {
-    id: "2026-12-02.1",
+    id: "2026-12-02.11",
     date: "2026-12-02",
     sections: [
       {

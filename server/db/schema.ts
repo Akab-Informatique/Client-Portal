@@ -2795,18 +2795,6 @@ export const quoteLines = pgTable(
   (t) => [index("quote_lines_quote_idx").on(t.quoteId, t.position), index("quote_lines_product_idx").on(t.productId), index("quote_lines_service_idx").on(t.serviceId)],
 );
 
-/** A person's Passbolt private key, still protected by their passphrase (sealed again with the portal's secret). The server never has the passphrase. */
-export const passboltKeys = pgTable("passbolt_keys", {
-  userId: uuid("user_id")
-    .primaryKey()
-    .references(() => users.id, { onDelete: "cascade" }),
-  armoredSealed: text("armored_sealed").notNull(),
-  /** Their user id in Passbolt (needed to sign in) */
-  passboltUserId: text("passbolt_user_id").notNull(),
-  fingerprint: text("fingerprint").notNull(),
-  updatedAt: updated(),
-});
-
 /** The checklist of a ticket: tasks to complete before the ticket can be; an item can wait for another item of the same ticket */
 export const ticketChecklist = pgTable(
   "ticket_checklist",
@@ -4084,3 +4072,47 @@ export const phoneExtensions = pgTable("phone_extensions", {
   updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: updated(),
 });
+
+/**
+ * The extra groups (roles) of a person, on top of the one on the user row and the default group of their company: a client user's
+ * rights are the sum of all their groups, plus their own allowed rights, less their own denied ones.
+ */
+export const userRoles = pgTable(
+  "user_roles",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    roleId: uuid("role_id")
+      .notNull()
+      .references(() => roles.id, { onDelete: "cascade" }),
+    createdAt: created(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.roleId] })],
+);
+
+/**
+ * An integration that belongs to one CLIENT (Google, Monday…): AKAB makes it available to the company (`assigned`), the company's own people
+ * set it up with their own credentials (kept sealed, never shown again) and turn it on (`enabled`). Nothing is shared between clients.
+ */
+export const clientIntegrations = pgTable(
+  "client_integrations",
+  {
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    assigned: boolean("assigned").notNull().default(false),
+    enabled: boolean("enabled").notNull().default(false),
+    /** The values that are not secret (an identifier, a domain), shown back to the company */
+    config: jsonb("config").$type<Record<string, string>>().notNull().default({}),
+    /** The secret values, one sealed JSON object */
+    secret: text("secret"),
+    lastTest: jsonb("last_test").$type<{ ok: boolean; at: string; verified: boolean; detail?: string } | null>(),
+    assignedBy: uuid("assigned_by").references(() => users.id, { onDelete: "set null" }),
+    updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [primaryKey({ columns: [t.clientId, t.type] })],
+);

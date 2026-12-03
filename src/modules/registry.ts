@@ -1,4 +1,4 @@
-import { Phone, Flag, Tv, FilePlus2, FileText, Kanban, HeartHandshake, MessagesSquare, History, Workflow, Coffee, BarChart3, BookOpen, Archive, ClipboardCheck, Building2, CalendarCheck, Clock, FileSignature, LayoutDashboard, Mail, Megaphone, MonitorSmartphone, Network, Newspaper, CalendarClock, Receipt, KeyRound, Store, Ticket, Wallet, TrendingUp, Wrench, Vault, type LucideIcon } from "lucide-react";
+import { PlugZap, Phone, Flag, Tv, FilePlus2, FileText, Kanban, HeartHandshake, MessagesSquare, History, Workflow, Coffee, BarChart3, BookOpen, Archive, ClipboardCheck, Building2, CalendarCheck, Clock, FileSignature, LayoutDashboard, Mail, Megaphone, MonitorSmartphone, Network, Newspaper, CalendarClock, Receipt, Store, Ticket, Wallet, TrendingUp, Wrench, Vault, type LucideIcon } from "lucide-react";
 import type { PermissionKey } from "@shared/permissions";
 
 /**
@@ -30,7 +30,7 @@ export type NavModule = {
   optIn?: "outlook";
   /** Also needs this right, or else the rule (e.g. the timesheet only for those who fill one) */
   orRight?: PermissionKey;
-  rule?: "timesheetRequired" | "passbolt";
+  rule?: "timesheetRequired";
   upcoming?: boolean;
   /** Not listed in the sidebar (its page is a tab of another one; still found by search and by its address) */
   hideInNav?: boolean;
@@ -70,7 +70,6 @@ export const STAFF_MODULES: NavModule[] = [
   { key: "newsletter", path: "/newsletter", labelKey: "nav.newsletter", icon: Newspaper, section: "marketing", permission: "newsletter.view" },
   { key: "services", path: "/services", labelKey: "nav.services", icon: Wrench, section: "management", permission: "services.view" },
   { key: "projects", path: "/projects", labelKey: "nav.projectsArchive", icon: Archive, section: "command", permission: "projects.view", hideInNav: true },
-  { key: "passbolt", path: "/security/passbolt", labelKey: "nav.passbolt", icon: KeyRound, section: "command", group: "security", permission: "passbolt.use", rule: "passbolt" },
   { key: "reports", path: "/reports", labelKey: "nav.reports", icon: BarChart3, section: "management", permission: "reports.view" },
   { key: "meetings", path: "/meetings", labelKey: "nav.meetings", icon: CalendarCheck, section: "team", permission: "meetings.view" },
   { key: "breakroom", path: "/breakroom", labelKey: "nav.breakroom", icon: Coffee, section: "team", permission: "breakroom.use" },
@@ -100,6 +99,7 @@ export const CLIENT_MODULES: ClientNavModule[] = [
   { key: "delegate", path: "/manage", labelKey: "selfManaged.delegate.nav", icon: Kanban, section: "operations", permission: "clientTickets.delegate" },
   { key: "devices", path: "/devices", labelKey: "client.nav.devices", icon: MonitorSmartphone, section: "operations", permission: "clientDevices.view", upcoming: true },
   { key: "documentation", path: "/documentation", labelKey: "client.nav.documentation", icon: BookOpen, section: "operations", permission: "clientDocs.view", upcoming: true },
+  { key: "integrations", path: "/integrations", labelKey: "clientIntegrations.nav", icon: PlugZap, section: "operations", permission: "clientIntegrations.view" },
   { key: "vault", path: "/vault", labelKey: "client.nav.vault", icon: Vault, section: "operations", permission: "clientVault.use" },
   { key: "invoices", path: "/invoices", labelKey: "client.nav.invoices", icon: Receipt, section: "accounting", permission: "clientInvoices.view" },
   { key: "contracts", path: "/contracts", labelKey: "client.nav.contracts", icon: FileText, section: "accounting", permission: "clientContracts.view" },

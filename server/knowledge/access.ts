@@ -37,12 +37,12 @@ export const SECTION_ACCESS: Record<string, string[]> = {
   "Service prices and the contracts that use them": ["services.view", "crm.billing"],
   "Ventes (sales pipeline and dashboard)": ["opportunities.view"],
   "Quotes (Soumissions)": ["quotes.view", "accounting.view"],
-  "Sécurité › Passbolt (spike)": ["admin.integrations"],
   "Public legal pages": ["admin.integrations"],
   "Client portal (what clients see now)": ["admin.clients", "crm.view"],
   "Paiements fournisseurs (Comptabilité › Paiements fournisseurs)": ["accounting.view"],
   "Contracts paid automatically by card (latest)": ["crm.view", "accounting.view"],
   "Message board: main and billing contacts (latest)": ["messages.view"],
+  "Integrations of a client: Google, Monday (latest)": ["admin.clients", "admin.integrations"],
   "Paying an invoice by card from the client portal (latest)": ["accounting.view", "crm.view"],
   // how sign-in and the server protect things: developers and administrators only
   "Security rules": ["admin.roles", "admin.integrations"],
