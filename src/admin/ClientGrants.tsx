@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Building2, Loader2, Plus, Trash2 } from "lucide-react";
+import { Building2, ChevronDown, Loader2, Plus, Trash2 } from "lucide-react";
+import { OverridesEditor, type OverrideMap } from "./PermissionMatrix";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -11,10 +12,14 @@ import { api, ApiError } from "@/lib/api";
 type Relation = "parent" | "grandparent" | "ancestor" | "child" | "grandchild" | "descendant";
 type Grants = {
   home: { clientId: string; clientName: string | null; roleId: string | null; roleName: string | null };
-  grants: { clientId: string; clientName: string; roleId: string; roleName: string }[];
-  candidates: { id: string; name: string; relation: Relation; roles: { id: string; name: string }[] }[];
+  grants: { clientId: string; clientName: string; roleId: string; roleName: string; overrides: { permission: string; effect: "allow" | "deny" }[] }[];
+  /** Everything the user holds in their home company: inherited in every other company unless adjusted there */
+  homePermissions: string[];
+  candidates: { id: string; name: string; relation: Relation; roles: { id: string; name: string; permissions: string[] }[] }[];
 };
-type Row = { clientId: string; roleId: string | null };
+type Row = { clientId: string; roleId: string | null; overrides: OverrideMap };
+const mapOf = (list: { permission: string; effect: "allow" | "deny" }[]): OverrideMap => Object.fromEntries(list.map((o) => [o.permission, o.effect]));
+const listOf = (m: OverrideMap) => Object.entries(m).filter(([, v]) => v).map(([permission, effect]) => ({ permission, effect: effect as "allow" | "deny" }));
 
 const ERRORS = ["company_not_in_chain", "invalid_role", "is_home_company"] as const;
 
@@ -28,14 +33,15 @@ export function ClientGrants({ userId }: { userId: string }) {
   const key = ["admin", "users", userId, "grants"];
   const { data, isLoading } = useQuery({ queryKey: key, queryFn: () => api.get<Grants>(`/admin/users/${userId}/grants`) });
 
-  const initial = useMemo<Row[]>(() => (data?.grants ?? []).map((g) => ({ clientId: g.clientId, roleId: g.roleId })), [data]);
+  const initial = useMemo<Row[]>(() => (data?.grants ?? []).map((g) => ({ clientId: g.clientId, roleId: g.roleId, overrides: mapOf(g.overrides) })), [data]);
   const [rows, setRows] = useState<Row[]>(initial);
   const [pick, setPick] = useState<string>("");
+  const [openRow, setOpenRow] = useState<string | null>(null);
   useEffect(() => setRows(initial), [initial]);
 
   const sig = (list: Row[]) =>
     list
-      .map((r) => `${r.clientId}:${r.roleId ?? ""}`)
+      .map((r) => `${r.clientId}:${r.roleId ?? ""}:${listOf(r.overrides).map((o) => o.permission + o.effect).sort().join(",")}`)
       .sort()
       .join("|");
   const changed = sig(rows) !== sig(initial);
@@ -45,7 +51,7 @@ export function ClientGrants({ userId }: { userId: string }) {
     mutationFn: () =>
       api.put<Grants>(
         `/admin/users/${userId}/grants`,
-        { grants: rows.map((r) => ({ clientId: r.clientId, roleId: r.roleId })) },
+        { grants: rows.map((r) => ({ clientId: r.clientId, roleId: r.roleId, overrides: listOf(r.overrides) })) },
       ),
     onSuccess: (next) => {
       qc.setQueryData(key, next);
@@ -73,7 +79,7 @@ export function ClientGrants({ userId }: { userId: string }) {
   function add() {
     const c = candidate(pick);
     if (!c) return;
-    setRows((list) => [...list, { clientId: c.id, roleId: c.roles[0]?.id ?? null }]);
+    setRows((list) => [...list, { clientId: c.id, roleId: c.roles[0]?.id ?? null, overrides: {} }]);
     setPick("");
   }
 
@@ -103,7 +109,8 @@ export function ClientGrants({ userId }: { userId: string }) {
           const grant = data.grants.find((g) => g.clientId === r.clientId);
           const name = c?.name ?? grant?.clientName ?? "";
           return (
-            <li key={r.clientId} className="flex flex-col gap-2 rounded-xl border p-3 sm:flex-row sm:items-center">
+            <li key={r.clientId} className="rounded-xl border p-3">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">{name}</p>
                 {c && <p className="truncate text-xs text-muted-foreground">{relationLabel(c.relation)}</p>}
@@ -134,6 +141,22 @@ export function ClientGrants({ userId }: { userId: string }) {
               >
                 <Trash2 className="size-4" />
               </Button>
+            </div>
+            <button type="button" onClick={() => setOpenRow(openRow === r.clientId ? null : r.clientId)} className="mt-2 flex items-center gap-1.5 text-xs font-medium text-primary">
+              <ChevronDown className={`size-3.5 transition-transform ${openRow === r.clientId ? "rotate-180" : ""}`} /> {t("selfManaged.client.grants.adjust")}
+              {listOf(r.overrides).length > 0 && <span className="rounded-full bg-[color:var(--gold)]/15 px-1.5 py-0.5 text-[10px]">{t("selfManaged.client.grants.adjusted", { count: listOf(r.overrides).length })}</span>}
+            </button>
+            {openRow === r.clientId && (
+              <div className="mt-3 space-y-2 border-t pt-3">
+                <p className="text-xs text-muted-foreground">{t("selfManaged.client.grants.adjustHint")}</p>
+                <OverridesEditor
+                  audience="client"
+                  rolePermissions={[...new Set([...data.homePermissions, ...(c?.roles.find((x) => x.id === r.roleId)?.permissions ?? [])])]}
+                  value={r.overrides}
+                  onChange={(v) => setRows((list) => list.map((x) => (x.clientId === r.clientId ? { ...x, overrides: v } : x)))}
+                />
+              </div>
+            )}
             </li>
           );
         })}

@@ -2795,18 +2795,6 @@ export const quoteLines = pgTable(
   (t) => [index("quote_lines_quote_idx").on(t.quoteId, t.position), index("quote_lines_product_idx").on(t.productId), index("quote_lines_service_idx").on(t.serviceId)],
 );
 
-/** A person's Passbolt private key, still protected by their passphrase (sealed again with the portal's secret). The server never has the passphrase. */
-export const passboltKeys = pgTable("passbolt_keys", {
-  userId: uuid("user_id")
-    .primaryKey()
-    .references(() => users.id, { onDelete: "cascade" }),
-  armoredSealed: text("armored_sealed").notNull(),
-  /** Their user id in Passbolt (needed to sign in) */
-  passboltUserId: text("passbolt_user_id").notNull(),
-  fingerprint: text("fingerprint").notNull(),
-  updatedAt: updated(),
-});
-
 /** The checklist of a ticket: tasks to complete before the ticket can be; an item can wait for another item of the same ticket */
 export const ticketChecklist = pgTable(
   "ticket_checklist",
@@ -3725,6 +3713,25 @@ export const clientUserGrants = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.clientId] })],
 );
 
+/**
+ * Rights adjusted by hand for one company a client user may enter: on top of what the user's home company gives them (inherited by
+ * default), a right added (allow) or taken away (deny) in that company only. A denial wins.
+ */
+export const clientGrantOverrides = pgTable(
+  "client_grant_overrides",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    permission: text("permission").notNull(),
+    effect: text("effect", { enum: ["allow", "deny"] }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.clientId, t.permission] })],
+);
+
 /** Reports: the built-in ones (key set, made at startup) and the custom ones (name, sources, period). */
 export type ReportConfig = { sources?: string[]; period?: 7 | 30 | 90; aiSummary?: boolean };
 export const reportDefinitions = pgTable(
@@ -3811,6 +3818,44 @@ export const personalNotes = pgTable(
     updatedAt: updated(),
   },
   (t) => [index("personal_notes_user_idx").on(t.userId, t.kind)],
+);
+
+/**
+ * A planned ticket: written now, but it only becomes a real ticket on its day (`show_on`, YYYY-MM-DD Québec). Until then it is in
+ * no list, gauge, report or day plan; the only place it shows is Opérations › Planifiés. Fields are kept as typed (names are
+ * snapshots, like on a ticket); `ticket_id` / `ticket_number` say which ticket it became.
+ */
+export const plannedTickets = pgTable(
+  "planned_tickets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    showOn: text("show_on").notNull(),
+    status: text("status", { enum: ["pending", "released", "canceled"] }).notNull().default("pending"),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    companyId: integer("company_id").notNull(),
+    companyName: text("company_name").notNull().default(""),
+    contactId: text("contact_id"),
+    contactName: text("contact_name").notNull().default(""),
+    priority: text("priority").notNull(),
+    queue: text("queue").notNull().default(""),
+    source: text("source").notNull().default("phone"),
+    assigneeId: text("assignee_id"),
+    assigneeName: text("assignee_name"),
+    contractId: text("contract_id"),
+    term: text("term", { enum: ["short", "long"] }).notNull().default("short"),
+    /** The ticket's due day (YYYY-MM-DD), never before `show_on` */
+    dueOn: text("due_on").notNull(),
+    checklist: jsonb("checklist").$type<{ text: string; dependsOn?: number | null }[]>().notNull().default([]),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    ticketId: bigint("ticket_id", { mode: "number" }),
+    ticketNumber: text("ticket_number"),
+    releasedAt: timestamp("released_at", { withTimezone: true }),
+    error: text("error"),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [index("planned_tickets_status_idx").on(t.status, t.showOn)],
 );
 
 /** Snapshot of the quote a new-format project was made from (plain data, kept as it was sold) */
@@ -4123,4 +4168,116 @@ export const vendorCostLinks = pgTable(
     createdAt: created(),
   },
   (t) => [index("vendor_cost_links_item_idx").on(t.itemKey), index("vendor_cost_links_vendor_idx").on(t.vendorKey)],
+);
+
+/**
+ * The extra groups (roles) of a person, on top of the one on the user row and the default group of their company: a client user's
+ * rights are the sum of all their groups, plus their own allowed rights, less their own denied ones.
+ */
+export const userRoles = pgTable(
+  "user_roles",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    roleId: uuid("role_id")
+      .notNull()
+      .references(() => roles.id, { onDelete: "cascade" }),
+    createdAt: created(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.roleId] })],
+);
+
+/**
+ * An integration that belongs to one CLIENT (Google, Monday…): AKAB makes it available to the company (`assigned`), the company's own people
+ * set it up with their own credentials (kept sealed, never shown again) and turn it on (`enabled`). Nothing is shared between clients.
+ */
+export const clientIntegrations = pgTable(
+  "client_integrations",
+  {
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    assigned: boolean("assigned").notNull().default(false),
+    enabled: boolean("enabled").notNull().default(false),
+    /** The values that are not secret (an identifier, a domain), shown back to the company */
+    config: jsonb("config").$type<Record<string, string>>().notNull().default({}),
+    /** The secret values, one sealed JSON object */
+    secret: text("secret"),
+    lastTest: jsonb("last_test").$type<{ ok: boolean; at: string; verified: boolean; detail?: string } | null>(),
+    assignedBy: uuid("assigned_by").references(() => users.id, { onDelete: "set null" }),
+    updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [primaryKey({ columns: [t.clientId, t.type] })],
+);
+
+/** A Monday item tied to a portal ticket (two-way sync, code written per client in server/lib/mondaySync) */
+export const mondayLinks = pgTable(
+  "monday_links",
+  {
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    boardId: text("board_id").notNull(),
+    itemId: text("item_id").notNull(),
+    ticketId: integer("ticket_id").notNull(),
+    /** Monday's own updated_at as of the last sync */
+    itemUpdatedAt: text("item_updated_at").notNull().default(""),
+    /** Hash of the ticket fields as of the last sync, to know the ticket changed since */
+    ticketHash: text("ticket_hash").notNull().default(""),
+    url: text("url"),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: created(),
+  },
+  (t) => [uniqueIndex("monday_links_item_idx").on(t.clientId, t.boardId, t.itemId), uniqueIndex("monday_links_ticket_idx").on(t.ticketId)],
+);
+
+export const mondaySyncState = pgTable("monday_sync_state", {
+  clientId: uuid("client_id")
+    .primaryKey()
+    .references(() => clients.id, { onDelete: "cascade" }),
+  lastRunAt: timestamp("last_run_at", { withTimezone: true }),
+  lastOk: boolean("last_ok"),
+  lastError: text("last_error"),
+  counts: jsonb("counts").$type<Record<string, number>>().notNull().default({}),
+});
+
+/** The alert ticket of a Uniview backup problem (one per customer line while the problem lasts; see server/lib/univiewAuto.ts) */
+export const univiewTickets = pgTable(
+  "uniview_tickets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** The Uniview line: an appliance tag, epb:<customer id>, a domain id */
+    lineId: text("line_id").notNull(),
+    clientId: uuid("client_id").references(() => clients.id, { onDelete: "set null" }),
+    ticketId: integer("ticket_id"),
+    /** pending (seen once, not confirmed) | open | closed */
+    state: text("state").notNull().default("pending"),
+    strikes: integer("strikes").notNull().default(1),
+    healthyStrikes: integer("healthy_strikes").notNull().default(0),
+    signature: text("signature").notNull().default(""),
+    includedSupport: boolean("included_support"),
+    openedAt: timestamp("opened_at", { withTimezone: true }),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    createdAt: created(),
+  },
+  (t) => [index("uniview_tickets_line_idx").on(t.lineId, t.state)],
+);
+
+/** A technician said "OK, seen" to a backup alert: it does not pop up for them again (a new alert is a new row) */
+export const univiewAcks = pgTable(
+  "uniview_acks",
+  {
+    alertId: uuid("alert_id")
+      .notNull()
+      .references(() => univiewTickets.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: created(),
+  },
+  (t) => [primaryKey({ columns: [t.alertId, t.userId] })],
 );

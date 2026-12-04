@@ -14,11 +14,14 @@ import { forgetPasswordLinks, sendPasswordLink } from "../lib/passwordLinks.ts";
 import { ticketSource } from "../lib/ticketSource.ts";
 import { rememberContact } from "../lib/crm.ts";
 import { ensureClientRoles } from "../lib/clientRoles.ts";
+import { ancestorsOf } from "../lib/clientGrants.ts";
+import { DEFAULT_CLIENT_ROLE } from "../lib/clientRoles.ts";
 import { chainOf, grantsOf } from "../lib/clientGrants.ts";
 import { body, zEmail, zName, zOptText, zPhone, zUuid } from "../lib/validate.ts";
 import {
   effectivePermissions,
   isPermissionKey,
+  MODULES,
   MASTER_ROLE,
   permissionsFor,
   type Audience,
@@ -36,20 +39,25 @@ async function grantsView(target: UserRow) {
   const [homeClient] = await d.select({ name: schema.clients.name }).from(schema.clients).where(eq(schema.clients.id, home));
   const [homeRole] = target.roleId ? await d.select({ name: schema.roles.name }).from(schema.roles).where(eq(schema.roles.id, target.roleId)) : [];
   const candidates = [];
+  const rolePerms = new Map<string, string[]>();
   for (const link of await chainOf(home)) {
     const [company] = await d.select({ name: schema.clients.name }).from(schema.clients).where(eq(schema.clients.id, link.id));
     if (!company) continue;
     const roles = await d
-      .select({ id: schema.roles.id, name: schema.roles.name })
+      .select({ id: schema.roles.id, name: schema.roles.name, permissions: schema.roles.permissions })
       .from(schema.roles)
       .where(and(eq(schema.roles.clientId, link.id), eq(schema.roles.audience, "client")))
       .orderBy(asc(schema.roles.name));
-    candidates.push({ id: link.id, name: company.name, relation: link.relation, roles });
+    for (const r of roles) rolePerms.set(r.id, (r.permissions as string[]) ?? []);
+    candidates.push({ id: link.id, name: company.name, relation: link.relation, roles: roles.map((r) => ({ ...r, permissions: rolePerms.get(r.id) ?? [] })) });
   }
   const grants = await grantsOf(target.id);
+  const overrides = await d.select().from(schema.clientGrantOverrides).where(eq(schema.clientGrantOverrides.userId, target.id));
   return {
     home: { clientId: home, clientName: homeClient?.name ?? null, roleId: target.roleId, roleName: homeRole?.name ?? null },
-    grants: grants.map((g) => ({ clientId: g.clientId, clientName: g.clientName, roleId: g.roleId, roleName: g.roleName })),
+    grants: grants.map((g) => ({ clientId: g.clientId, clientName: g.clientName, roleId: g.roleId, roleName: g.roleName, overrides: overrides.filter((o) => o.clientId === g.clientId).map((o) => ({ permission: o.permission, effect: o.effect })) })),
+    /** Everything the user holds in their home company: what they inherit in every other company unless adjusted there */
+    homePermissions: await permissionsOf(target),
     candidates,
   };
 }
@@ -86,12 +94,18 @@ async function withOverrides(rows: UserRow[]) {
     .select()
     .from(schema.userPermissions)
     .where(inArray(schema.userPermissions.userId, rows.map((r) => r.id)));
-  return rows.map((u) =>
-    publicUser(
+  const extra = await db()
+    .select()
+    .from(schema.userRoles)
+    .where(inArray(schema.userRoles.userId, rows.map((r) => r.id)));
+  return rows.map((u) => ({
+    ...publicUser(
       u,
       ov.filter((o) => o.userId === u.id).map((o) => ({ permission: o.permission, effect: o.effect })),
     ),
-  );
+    /** every group the person was given (the company's default group is implied and not listed) */
+    groupIds: [...new Set([...(u.roleId ? [u.roleId] : []), ...extra.filter((e) => e.userId === u.id).map((e) => e.roleId)])],
+  }));
 }
 
 async function getUser(id: string): Promise<UserRow> {
@@ -184,10 +198,14 @@ async function assertRoleFor(roleId: string | null | undefined, audience: Audien
   if (!roleId) return;
   const [r] = await db().select().from(schema.roles).where(eq(schema.roles.id, roleId));
   if (!r || r.audience !== audience) throw new HTTPException(400, { message: "invalid_role" });
-  if (audience === "client" ? r.clientId !== (clientId ?? null) : r.clientId != null) throw new HTTPException(400, { message: "invalid_role" });
+  if (audience === "client") {
+    // the company's own roles, or a role of one of its parent companies (a parent's roles also serve its children)
+    const ok = r.clientId != null && clientId != null && (r.clientId === clientId || (await ancestorsOf(clientId)).includes(r.clientId));
+    if (!ok) throw new HTTPException(400, { message: "invalid_role" });
+  } else if (r.clientId != null) throw new HTTPException(400, { message: "invalid_role" });
 }
 
-async function emailTaken(email: string, exceptId?: string): Promise<boolean> {
+export async function emailTaken(email: string, exceptId?: string): Promise<boolean> {
   const rows = await db()
     .select({ id: schema.users.id })
     .from(schema.users)
@@ -230,7 +248,7 @@ async function assertAdminRemains(change: {
   if (!ok) throw new HTTPException(409, { message: "last_admin" });
 }
 
-const userInput = {
+export const userInput = {
   email: zEmail,
   name: zName,
   title: zOptText(120),
@@ -242,7 +260,7 @@ const userInput = {
   sendWelcome: z.boolean().optional(),
 };
 
-async function createUser(
+export async function createUser(
   actorId: string,
   kind: Audience,
   clientId: string | null,
@@ -288,7 +306,7 @@ async function createUser(
  * name them), tied to the account. An existing contact with that email is
  * linked instead; a failure never undoes the account.
  */
-async function linkContactOf(client: typeof schema.clients.$inferSelect, user: UserRow, a: AuthContext) {
+export async function linkContactOf(client: typeof schema.clients.$inferSelect, user: UserRow, a: AuthContext) {
   try {
     const d = db();
     const email = user.email.toLowerCase();
@@ -390,6 +408,28 @@ export const adminRoutes = new Hono<AppEnv>()
     const id = zUuid.parse(c.req.param("id"));
     const rows = await db().select().from(schema.users).where(eq(schema.users.clientId, id)).orderBy(asc(schema.users.name));
     return c.json(await withOverrides(rows));
+  })
+  /** Replaces the groups of a client user (the company's default group is always theirs and is not part of the list). */
+  .put("/users/:id/groups", requirePermission("admin.clients"), async (c) => {
+    const a = auth(c);
+    const target = await getUser(zUuid.parse(c.req.param("id")));
+    if (target.kind !== "client" || !target.clientId) throw new HTTPException(400, { message: "not_client_user" });
+    const { roleIds } = await body(c, z.object({ roleIds: z.array(zUuid).max(30) }));
+    const ids = [...new Set(roleIds)];
+    for (const id of ids) {
+      await assertRoleFor(id, "client", target.clientId);
+      const [r] = await db().select({ slug: schema.roles.slug }).from(schema.roles).where(eq(schema.roles.id, id));
+      if (r?.slug === DEFAULT_CLIENT_ROLE.slug) throw new HTTPException(400, { message: "invalid_role" });
+    }
+    const before = (await withOverrides([target]))[0].groupIds;
+    await db().transaction(async (tx) => {
+      await tx.update(schema.users).set({ roleId: ids[0] ?? null, updatedAt: new Date() }).where(eq(schema.users.id, target.id));
+      await tx.delete(schema.userRoles).where(eq(schema.userRoles.userId, target.id));
+      if (ids.length > 1) await tx.insert(schema.userRoles).values(ids.slice(1).map((roleId) => ({ userId: target.id, roleId })));
+    });
+    await audit(a.user.id, "user.groups_set", target.id, { before, after: ids });
+    const [fresh] = await db().select().from(schema.users).where(eq(schema.users.id, target.id));
+    return c.json((await withOverrides([fresh]))[0]);
   })
   .post("/clients/:id/users", requirePermission("admin.clients"), async (c) => {
     const id = zUuid.parse(c.req.param("id"));
@@ -606,7 +646,7 @@ export const adminRoutes = new Hono<AppEnv>()
     const a = auth(c);
     const target = await getUser(zUuid.parse(c.req.param("id")));
     if (target.kind !== "client" || !target.clientId) throw new HTTPException(400, { message: "not_client_user" });
-    const { grants } = await body(c, z.object({ grants: z.array(z.object({ clientId: zUuid, roleId: zUuid })).max(20) }));
+    const { grants } = await body(c, z.object({ grants: z.array(z.object({ clientId: zUuid, roleId: zUuid, overrides: z.array(z.object({ permission: z.string().max(100), effect: z.enum(["allow", "deny"]) })).max(400).default([]) })).max(20) }));
     const ids = grants.map((g) => g.clientId);
     if (new Set(ids).size !== ids.length) throw new HTTPException(400, { message: "duplicate_company" });
     const d = db();
@@ -615,13 +655,22 @@ export const adminRoutes = new Hono<AppEnv>()
       const [role] = await d.select().from(schema.roles).where(eq(schema.roles.id, g.roleId));
       if (!company || !role) throw new HTTPException(404, { message: "not_found" });
       if (g.clientId === target.clientId) throw new HTTPException(400, { message: "is_home_company" });
-      if (role.audience !== "client" || role.clientId !== g.clientId) throw new HTTPException(400, { message: "invalid_role" });
+      if (role.audience !== "client" || !role.clientId || (role.clientId !== g.clientId && !(await ancestorsOf(g.clientId)).includes(role.clientId))) throw new HTTPException(400, { message: "invalid_role" });
     }
     const chain = await chainOf(target.clientId);
     if (grants.some((g) => !chain.some((x) => x.id === g.clientId))) throw new HTTPException(400, { message: "company_not_in_chain" });
+    // manual adjustments: only real client rights, once each
+    const clientKeys = new Set(MODULES.filter((m) => m.audience === "client").flatMap((m) => m.permissions.map((p) => p.key as string)));
+    for (const g of grants) {
+      const keys = g.overrides.map((o) => o.permission);
+      if (new Set(keys).size !== keys.length || keys.some((k) => !clientKeys.has(k))) throw new HTTPException(400, { message: "invalid_permission" });
+    }
     const before = (await grantsOf(target.id)).map((g) => ({ clientId: g.clientId, roleId: g.roleId }));
     await d.transaction(async (tx) => {
       await tx.delete(schema.clientUserGrants).where(eq(schema.clientUserGrants.userId, target.id));
+      await tx.delete(schema.clientGrantOverrides).where(eq(schema.clientGrantOverrides.userId, target.id));
+      const adj = grants.flatMap((g) => g.overrides.map((o) => ({ userId: target.id, clientId: g.clientId, permission: o.permission, effect: o.effect })));
+      if (adj.length) await tx.insert(schema.clientGrantOverrides).values(adj);
       if (grants.length) {
         await tx.insert(schema.clientUserGrants).values(grants.map((g) => ({ userId: target.id, clientId: g.clientId, roleId: g.roleId, createdBy: a.user.id })));
       }
@@ -632,7 +681,7 @@ export const adminRoutes = new Hono<AppEnv>()
         if (s.active && !keep.has(s.active)) await tx.update(schema.sessions).set({ activeClientId: null }).where(eq(schema.sessions.id, s.id));
       }
     });
-    await audit(a.user.id, "admin.grants_set", target.id, { before, after: grants.map((g) => ({ clientId: g.clientId, roleId: g.roleId })) });
+    await audit(a.user.id, "admin.grants_set", target.id, { before, after: grants.map((g) => ({ clientId: g.clientId, roleId: g.roleId, overrides: g.overrides })) });
     return c.json(await grantsView(target));
   })
 
@@ -674,7 +723,7 @@ export const adminRoutes = new Hono<AppEnv>()
     const rows = await db()
       .select({
         role: schema.roles,
-        userCount: sql<number>`(select count(*)::int from users u where u.role_id = "roles"."id")`,
+        userCount: sql<number>`(select count(*)::int from users u where case when "roles"."slug" = 'client-default' then u.client_id = "roles"."client_id" else (u.role_id = "roles"."id" or exists (select 1 from user_roles ur where ur.user_id = u.id and ur.role_id = "roles"."id")) end)`,
       })
       .from(schema.roles)
       .orderBy(desc(schema.roles.isSystem), asc(schema.roles.name));
@@ -686,12 +735,16 @@ export const adminRoutes = new Hono<AppEnv>()
     const [client] = await db().select({ id: schema.clients.id }).from(schema.clients).where(eq(schema.clients.id, id));
     if (!client) throw new HTTPException(404, { message: "not_found" });
     await ensureClientRoles(id);
+    // its own roles, then the ones of its parent companies (shared down to it, edited at the parent)
+    const owners = [id, ...(await ancestorsOf(id))];
     const rows = await db()
-      .select({ role: schema.roles, userCount: sql<number>`(select count(*)::int from users u where u.role_id = "roles"."id")` })
+      .select({ role: schema.roles, owner: schema.clients.name, userCount: sql<number>`(select count(*)::int from users u where case when "roles"."slug" = 'client-default' then u.client_id = "roles"."client_id" else (u.role_id = "roles"."id" or exists (select 1 from user_roles ur where ur.user_id = u.id and ur.role_id = "roles"."id")) end)` })
       .from(schema.roles)
-      .where(eq(schema.roles.clientId, id))
+      .innerJoin(schema.clients, eq(schema.clients.id, schema.roles.clientId))
+      .where(inArray(schema.roles.clientId, owners))
       .orderBy(desc(schema.roles.isSystem), asc(schema.roles.name));
-    return c.json(rows.map((r) => ({ ...r.role, userCount: r.userCount })));
+    const out = rows.map((r) => ({ ...r.role, userCount: r.userCount, inherited: r.role.clientId !== id, ownerName: r.owner }));
+    return c.json([...out.filter((r) => !r.inherited), ...out.filter((r) => r.inherited)]);
   })
   .post("/roles", requirePermission("admin.roles", "admin.clients"), async (c) => {
     const a = auth(c);
@@ -766,7 +819,7 @@ export const adminRoutes = new Hono<AppEnv>()
     const [{ n }] = await db()
       .select({ n: sql<number>`count(*)::int` })
       .from(schema.users)
-      .where(eq(schema.users.roleId, id));
+      .where(sql`${schema.users.roleId} = ${id} or exists (select 1 from user_roles ur where ur.user_id = ${schema.users.id} and ur.role_id = ${id})`);
     if (n > 0) throw new HTTPException(409, { message: "role_in_use" });
     await db().delete(schema.roles).where(and(eq(schema.roles.id, id), eq(schema.roles.isSystem, false)));
     await audit(a.user.id, "role.deleted", id, { name: role.name, clientId: role.clientId });
@@ -781,4 +834,53 @@ export const adminRoutes = new Hono<AppEnv>()
       .orderBy(desc(schema.auditLog.createdAt))
       .limit(100);
     return c.json(rows.map((r) => ({ ...r.log, actorName: r.actor })));
+  })
+  /** Server health: is the app up, how long, the database, the memory, who is using it, and the last test of each integration. Nothing secret. */
+  .get("/health", requirePermission("admin.staff", "admin.integrations"), async (c) => {
+    const d = db();
+    const t0 = Date.now();
+    let dbOk = true;
+    let dbMb: number | null = null;
+    try {
+      const r = await d.execute(sql`select pg_database_size(current_database())::bigint as bytes`);
+      const row = ((r as unknown as { rows?: { bytes: string | number }[] }).rows ?? (r as unknown as { bytes: string | number }[]))[0];
+      dbMb = row ? Math.round(Number(row.bytes) / 1048576) : null;
+    } catch {
+      dbOk = false;
+    }
+    const latencyMs = Date.now() - t0;
+    const count = async (q: ReturnType<typeof sql>) => {
+      try {
+        const r = await d.execute(q);
+        const row = ((r as unknown as { rows?: { n: number }[] }).rows ?? (r as unknown as { n: number }[]))[0];
+        return Number(row?.n ?? 0);
+      } catch {
+        return null;
+      }
+    };
+    const integrationRows = await d.select().from(schema.integrations);
+    const m = process.memoryUsage();
+    return c.json({
+      ok: dbOk,
+      now: new Date().toISOString(),
+      uptimeSeconds: Math.round(process.uptime()),
+      node: process.version,
+      environment: config.production ? "production" : "development",
+      memory: { rssMb: Math.round(m.rss / 1048576), heapUsedMb: Math.round(m.heapUsed / 1048576), heapTotalMb: Math.round(m.heapTotal / 1048576) },
+      db: { ok: dbOk, latencyMs, sizeMb: dbMb },
+      mailConfigured: await mailConfigured(),
+      counts: {
+        staff: await count(sql`select count(*)::int as n from users where kind = 'staff' and active`),
+        clientUsers: await count(sql`select count(*)::int as n from users where kind = 'client' and active`),
+        clients: await count(sql`select count(*)::int as n from clients where active`),
+        sessions: await count(sql`select count(*)::int as n from sessions where expires_at > now()`),
+      },
+      integrations: integrationRows
+        .filter((r) => !r.provider.startsWith("workflow:") && !["crm.layout", "billing", "pipeline", "invoice.mail", "time.reports", "vendor.forecast", "proj", "meetings"].includes(r.provider))
+        .map((r) => {
+          const last = (r.config as { lastTest?: { ok: boolean; at: string; error?: string } } | null)?.lastTest ?? null;
+          return { provider: r.provider, enabled: r.enabled, lastTest: last ? { ok: last.ok, at: last.at, error: last.ok ? undefined : (last.error ?? "").slice(0, 160) } : null };
+        })
+        .sort((x, y) => x.provider.localeCompare(y.provider)),
+    });
   });

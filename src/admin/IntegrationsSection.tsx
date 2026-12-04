@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Phone, PhoneCall, Users, Cloud, ArrowLeft, CalendarDays, CheckCircle2, ChevronRight, CreditCard, KeyRound, Loader2, MonitorPlay, Network, RefreshCw, Sparkles, XCircle, type LucideIcon, MessageSquareText } from "lucide-react";
+import { Globe, DatabaseBackup, Phone, PhoneCall, Users, Cloud, ArrowLeft, CalendarDays, CheckCircle2, ChevronRight, CreditCard, KeyRound, Loader2, MonitorPlay, Network, RefreshCw, Sparkles, XCircle, type LucideIcon, MessageSquareText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,8 +23,10 @@ import { QuickBooksPage, QuickBooksStatus, useQuickBooksState } from "./QuickBoo
 import { ITCloudPage, ITCloudStatus, useITCloudState } from "./ITCloudIntegration";
 import { DattoPanel } from "./DattoRmm";
 import { UnifiPage, UnifiStatus, useUnifiState } from "./UnifiIntegration";
+import { UniviewAdminPage, UniviewStatus, useUniviewState } from "./UniviewIntegration";
 import { VoipmsVoicePage, VoipmsVoiceStatus, useVoipmsVoiceState } from "./VoipmsVoiceIntegration";
 import { PhonePage as FreePbxPage, PhoneStatus, usePhoneState } from "./PhoneIntegration";
+import { ClientAvailability, OwnPage, OwnStatus, useOwnState } from "./OwnIntegration";
 import { AI_USAGE_KEY, AiUsagePanel } from "./AiUsage";
 import { shortModel } from "@/components/AiModelPicker";
 
@@ -43,14 +45,17 @@ const INTEGRATIONS: Integration[] = [
   { key: "quickbooks", useState: useQuickBooksState, name: "QuickBooks Online", icon: RefreshCw, Status: QuickBooksStatus, Page: QuickBooksPage, needs: "admin.billing" },
   // a vendor: its customers matched to clients, its products as services, its services kept on contracts
   { key: "itcloud", useState: useITCloudState, name: "ITCloud", icon: Cloud, Status: ITCloudStatus, Page: ITCloudPage },
-  { key: "passbolt", useState: usePassboltState, name: "Passbolt", icon: KeyRound, Status: PassboltStatus, Page: PassboltAdminPage },
   { key: "teams", useState: useTeamsState, name: "Microsoft Teams", icon: Users, Status: TeamsStatus, Page: TeamsPage },
   // the softphone of the VoIP page: the PBX's WSS address, SIP domain and STUN / TURN (each person's extension is in their user sheet)
   // the VoIP.ms account the PBX's trunks come from (the texts have the card above)
   { key: "voipmsVoice", useState: useVoipmsVoiceState, name: "VoIP.ms (voix)", icon: PhoneCall, Status: VoipmsVoiceStatus, Page: VoipmsVoicePage },
   { key: "phone", useState: usePhoneState, name: "Téléphonie (FreePBX)", icon: Phone, Status: PhoneStatus, Page: FreePbxPage },
   { key: "unifi", useState: useUnifiState, name: "UniFi (Ubiquiti)", icon: Network, Status: UnifiStatus, Page: UnifiPage },
+  { key: "uniview", useState: useUniviewState, name: "Uniview (Datto)", icon: DatabaseBackup, Status: UniviewStatus, Page: UniviewAdminPage },
   { key: "rmm", useState: useRmmState, name: "RMM", icon: MonitorPlay, Status: RmmStatus, Page: RmmPage },
+  { key: "cloudflare", useState: () => useOwnState("cloudflare"), name: "Cloudflare", icon: Cloud, Status: () => <OwnStatus type="cloudflare" />, Page: () => <OwnPage type="cloudflare" /> },
+  { key: "godaddy", useState: () => useOwnState("godaddy"), name: "GoDaddy", icon: Globe, Status: () => <OwnStatus type="godaddy" />, Page: () => <OwnPage type="godaddy" /> },
+  { key: "namecheap", useState: () => useOwnState("namecheap"), name: "Namecheap", icon: Globe, Status: () => <OwnStatus type="namecheap" />, Page: () => <OwnPage type="namecheap" /> },
 ];
 
 /** List of integrations; opening one shows its page (?integration=<key>). */
@@ -79,6 +84,7 @@ export function IntegrationsSection() {
           <SectionHeader title={open.name} subtitle={t(`integrations.${open.key}.description`) || undefined} />
         </div>
         <open.Page />
+        {open.key === "o365" && <ClientAvailability type="microsoft365" />}
       </div>
     );
   }
@@ -369,132 +375,41 @@ function AiPage() {
   );
 }
 
-// ── Passbolt: the vault behind Sécurité › Passbolt (the server address only; nothing secret is stored here) ──
-type PassboltView = { enabled: boolean; baseUrl: string; hideMenu: boolean; lastTest: { ok: boolean; at: string; error?: string } | null; spikeAllowed: boolean };
-const PASSBOLT_KEY = ["admin", "integrations", "passbolt"];
-
-function usePassboltState(): string | null {
-  const { data } = useQuery({ queryKey: PASSBOLT_KEY, queryFn: () => api.get<PassboltView>("/admin/integrations/passbolt") });
-  if (!data) return null;
-  return data.enabled && data.baseUrl ? "connected" : data.baseUrl ? "disabled" : "notConfigured";
-}
-
-function PassboltStatus() {
-  const { t } = useTranslation();
-  const { data } = useQuery({ queryKey: PASSBOLT_KEY, queryFn: () => api.get<PassboltView>("/admin/integrations/passbolt") });
-  if (!data) return null;
-  const on = data.enabled && Boolean(data.baseUrl);
-  return (
-    <Badge variant="outline" className={cn("gap-1.5", on ? "border-emerald-500/40 text-emerald-400" : "text-muted-foreground")}>
-      <span className="size-1.5 rounded-full bg-current" />
-      {t(`integrations.status.${on ? "connected" : data.baseUrl ? "disabled" : "notConfigured"}`)}
-    </Badge>
-  );
-}
-
-function PassboltAdminPage() {
-  const { t } = useTranslation();
-  const qc = useQueryClient();
-  const { data: s, isLoading } = useQuery({ queryKey: PASSBOLT_KEY, queryFn: () => api.get<PassboltView>("/admin/integrations/passbolt") });
-  const [url, setUrl] = useState("");
-  useEffect(() => {
-    if (s) setUrl(s.baseUrl);
-  }, [s]);
-  const done = (next: PassboltView) => {
-    qc.setQueryData(PASSBOLT_KEY, next);
-    void qc.invalidateQueries({ queryKey: ["passbolt"] });
-  };
-  const fail = (e: unknown) => toast.error(e instanceof ApiError && e.code === "passbolt_bad_url" ? t("integrations.passbolt.badUrl") : e instanceof ApiError && e.code === "passbolt_incomplete" ? t("integrations.passbolt.needUrl") : t("common.error"));
-  const save = useMutation({
-    mutationFn: (p: { enabled?: boolean; baseUrl?: string; hideMenu?: boolean }) => api.put<PassboltView>("/admin/integrations/passbolt", p),
-    onSuccess: (next) => {
-      done(next);
-      // the sidebar follows the trigger at once
-      void qc.invalidateQueries({ queryKey: ["auth"] });
-      toast.success(t("common.saved"));
-    },
-    onError: fail,
-  });
-  const test = useMutation({
-    mutationFn: () => api.post<PassboltView>("/admin/integrations/passbolt/test"),
-    onSuccess: (next) => {
-      done(next);
-      if (next.lastTest?.ok) toast.success(t("integrations.passbolt.testOk"));
-      else toast.error(t("integrations.passbolt.testFailed", { error: next.lastTest?.error ?? "" }));
-    },
-    onError: fail,
-  });
-  if (isLoading || !s) return <Skeleton className="h-60 rounded-2xl" />;
-  return (
-    <section className="overflow-hidden rounded-2xl border bg-card/80">
-      <div className="flex flex-wrap items-center gap-4 border-b px-6 py-5">
-        <span className="flex size-11 items-center justify-center rounded-xl bg-grad-gold text-[#1a1204]">
-          <KeyRound className="size-5" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h3 className="font-display text-lg font-semibold">{t("integrations.passbolt.title")}</h3>
-          <div className="mt-1">
-            <PassboltStatus />
-          </div>
-        </div>
-        <label className="flex items-center gap-3 text-sm font-medium">
-          {t("integrations.enabled")}
-          <Switch checked={s.enabled} disabled={save.isPending} onCheckedChange={(v) => save.mutate({ enabled: v })} />
-        </label>
-      </div>
-      <form
-        className="space-y-4 px-6 py-6"
-        onSubmit={(e: FormEvent) => {
-          e.preventDefault();
-          save.mutate({ baseUrl: url.trim() });
-        }}
-      >
-        <label className="flex items-start justify-between gap-4 rounded-xl border p-4 text-sm">
-          <span className="space-y-0.5">
-            <span className="block font-medium">{t("integrations.passbolt.hideMenu")}</span>
-            <span className="block text-xs text-muted-foreground">{t("integrations.passbolt.hideMenuHint")}</span>
-          </span>
-          <Switch checked={s.hideMenu} disabled={save.isPending} onCheckedChange={(v) => save.mutate({ hideMenu: v })} aria-label={t("integrations.passbolt.hideMenu")} />
-        </label>
-        {!s.spikeAllowed && <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">{t("integrations.passbolt.spikeOff")}</p>}
-        <div className="space-y-2">
-          <Label htmlFor="pb-url">{t("integrations.passbolt.url")}</Label>
-          <Input id="pb-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://passbolt.exemple.com" className="font-mono text-xs" />
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" disabled={save.isPending} className="bg-grad-gold font-semibold text-[#1a1204] hover:brightness-105">
-            {save.isPending && <Loader2 className="size-4 animate-spin" />} {t("common.save")}
-          </Button>
-          <Button type="button" variant="outline" disabled={!s.baseUrl || test.isPending} onClick={() => test.mutate()}>
-            {test.isPending ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} {t("integrations.passbolt.test")}
-          </Button>
-          {s.lastTest && <span className={cn("text-xs", s.lastTest.ok ? "text-emerald-400" : "text-destructive")}>{s.lastTest.ok ? t("integrations.passbolt.testOk") : t("integrations.passbolt.testFailed", { error: s.lastTest.error ?? "" })}</span>}
-        </div>
-        <p className="text-xs text-muted-foreground">{t("integrations.passbolt.help")}</p>
-      </form>
-    </section>
-  );
-}
-
 // ── Microsoft Teams: one incoming webhook, a card mentioning the technician ──
 type TeamsView = { enabled: boolean; hasUrl: boolean; lastTest: { ok: boolean; at: string; error?: string } | null };
 const TEAMS_KEY = ["admin", "integrations", "teams"];
 
+/**
+ * Teams works two ways: the technician's own Microsoft sign-in (chat messages, set up through the Microsoft 365 card) and,
+ * optionally, a channel webhook. It is connected when either one is; "not configured" only when neither is.
+ */
+function teamsMode(data: TeamsView | undefined, o365: O365View | undefined): "webhook" | "microsoft" | "disabled" | "notConfigured" {
+  if (data?.enabled && data.hasUrl) return "webhook";
+  if (o365 && o365.enabled && o365.tenantId && o365.clientId && o365.hasSecret && o365.lastTest?.ok !== false) return "microsoft";
+  return data?.hasUrl ? "disabled" : "notConfigured";
+}
+function useTeamsMode() {
+  const teams = useQuery({ queryKey: TEAMS_KEY, queryFn: () => api.get<TeamsView>("/admin/integrations/teams") });
+  const o365 = useQuery({ queryKey: O365_KEY, queryFn: () => api.get<O365View>("/admin/integrations/o365") });
+  if (!teams.data || !o365.data) return null;
+  return teamsMode(teams.data, o365.data);
+}
 function useTeamsState(): string | null {
-  const { data } = useQuery({ queryKey: TEAMS_KEY, queryFn: () => api.get<TeamsView>("/admin/integrations/teams") });
-  if (!data) return null;
-  return data.enabled && data.hasUrl ? "connected" : data.hasUrl ? "disabled" : "notConfigured";
+  const mode = useTeamsMode();
+  if (!mode) return null;
+  return mode === "webhook" || mode === "microsoft" ? "connected" : mode;
 }
 
 function TeamsStatus() {
   const { t } = useTranslation();
-  const { data } = useQuery({ queryKey: TEAMS_KEY, queryFn: () => api.get<TeamsView>("/admin/integrations/teams") });
-  if (!data) return null;
-  const on = data.enabled && data.hasUrl;
+  const mode = useTeamsMode();
+  if (!mode) return null;
+  const on = mode === "webhook" || mode === "microsoft";
   return (
     <Badge variant="outline" className={cn("gap-1.5", on ? "border-emerald-500/40 text-emerald-400" : "text-muted-foreground")}>
       <span className="size-1.5 rounded-full bg-current" />
-      {t(`integrations.status.${on ? "connected" : data.hasUrl ? "disabled" : "notConfigured"}`)}
+      {t(`integrations.status.${on ? "connected" : mode}`)}
+      {mode === "microsoft" && <span className="text-muted-foreground"> · {t("integrations.teams.viaMicrosoft")}</span>}
     </Badge>
   );
 }
@@ -542,6 +457,7 @@ function TeamsPage() {
           <Switch checked={s.enabled} disabled={save.isPending} onCheckedChange={(v) => save.mutate({ enabled: v })} />
         </label>
       </div>
+      <p className="border-b bg-emerald-500/5 px-6 py-3 text-xs text-muted-foreground">{t("integrations.teams.microsoftNote")}</p>
       <form
         className="space-y-4 px-6 py-6"
         onSubmit={(e: FormEvent) => {

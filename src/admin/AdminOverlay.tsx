@@ -1,11 +1,9 @@
-import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { AnimatePresence, motion } from "motion/react";
 import { Dialog as DialogPrimitive } from "radix-ui";
-import { Briefcase, Building2, ChevronDown, Clock, Inbox, PanelLeftClose, PanelLeftOpen, History, FileText, ListChecks, ListOrdered, Mail, Tags, Truck, KeyRound, Ticket, PlugZap, Receipt, ShieldCheck, Users, Workflow, X, type LucideIcon } from "lucide-react";
+import { Activity, ArrowLeft, Briefcase, Building2, ChevronRight, Clock, FileText, History, Inbox, KeyRound, ListChecks, ListOrdered, Mail, PlugZap, Receipt, ShieldCheck, Tags, Ticket, Truck, Users, Workflow, X, type LucideIcon } from "lucide-react";
 import { LogoMark } from "@/components/brand/Logo";
-import { TechBackground } from "@/components/brand/TechBackground";
 import { useCan } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import type { PermissionKey } from "@shared/permissions";
@@ -25,6 +23,8 @@ import { TicketSetupSection } from "./TicketSetupSection";
 import { MailIntakeSection } from "./MailIntakeSection";
 import { PipelineSection } from "./PipelineSection";
 import { ClientAccessSection } from "./ClientAccess";
+import { HealthSection } from "./HealthSection";
+import { ClientIntegrationsSection } from "./ClientIntegrationsSection";
 
 type Section = { key: string; labelKey: string; icon: LucideIcon; permission: PermissionKey[]; render: () => React.ReactNode };
 
@@ -45,6 +45,8 @@ const SECTIONS: Section[] = [
   { key: "queues", labelKey: "admin.sections.queues", icon: ListOrdered, permission: ["admin.queues"], render: () => <QueuesSection /> },
   { key: "pipeline", labelKey: "admin.sections.pipeline", icon: ListChecks, permission: ["pipeline.manage"], render: () => <PipelineSection /> },
   { key: "workflows", labelKey: "admin.sections.workflows", icon: Workflow, permission: ["admin.workflows"], render: () => <WorkflowsSection /> },
+  { key: "clientintegrations", labelKey: "admin.sections.clientintegrations", icon: Building2, permission: ["admin.clients"], render: () => <ClientIntegrationsSection /> },
+  { key: "health", labelKey: "admin.sections.health", icon: Activity, permission: ["admin.staff", "admin.integrations"], render: () => <HealthSection /> },
   {
     key: "activity",
     labelKey: "admin.sections.activity",
@@ -55,32 +57,21 @@ const SECTIONS: Section[] = [
 ];
 
 /**
- * How the menu is laid out (the sections themselves are unchanged, and so are
- * their links): people and access, integrations, invoicing, the PSA settings
- * (workflows, email, classifications, queues, time and expenses, tickets), and
- * the activity log. A group folds away; its sections are also tabs on the page.
+ * The settings are one home page of groups (named like the main menu) and one page per setting; no side menu.
+ * A group with several settings shows them as tabs on each of its pages. API keys sit with the integrations.
  */
-type Entry = { kind: "item"; key: string } | { kind: "group"; id: string; labelKey: string; icon: LucideIcon; keys: string[] };
-const MENU: Entry[] = [
-  { kind: "group", id: "people", labelKey: "admin.groups.people", icon: Users, keys: ["staff", "clients", "roles"] },
-  { kind: "item", key: "integrations" },
-  { kind: "item", key: "apikeys" },
-  { kind: "item", key: "billing" },
-  { kind: "item", key: "contracttypes" },
-  { kind: "group", id: "psa", labelKey: "admin.groups.psa", icon: Briefcase, keys: ["workflows", "pipeline", "email", "mailintake", "classes", "queues", "vendors", "time", "ticketsetup"] },
-  { kind: "item", key: "activity" },
+type Group = { id: string; labelKey: string; icon: LucideIcon; keys: string[] };
+const GROUPS: Group[] = [
+  { id: "people", labelKey: "admin.groups.people", icon: Users, keys: ["staff", "clients", "roles"] },
+  { id: "operations", labelKey: "admin.groups.operations", icon: Briefcase, keys: ["ticketsetup", "queues", "classes", "workflows", "pipeline", "mailintake", "time"] },
+  { id: "accounting", labelKey: "admin.groups.accounting", icon: Receipt, keys: ["billing", "contracttypes", "vendors"] },
+  { id: "communications", labelKey: "admin.groups.communications", icon: Mail, keys: ["email"] },
+  { id: "integrations", labelKey: "admin.groups.integrations", icon: PlugZap, keys: ["integrations", "clientintegrations", "apikeys"] },
+  { id: "system", labelKey: "admin.groups.system", icon: Activity, keys: ["health", "activity"] },
 ];
-const GROUPS_KEY = "akab.admin.groups";
-const readGroups = (): Record<string, boolean> => {
-  try {
-    return JSON.parse(localStorage.getItem(GROUPS_KEY) ?? "{}") as Record<string, boolean>;
-  } catch {
-    return {};
-  }
-};
 
 /**
- * Admin settings as a full-screen overlay on top of the app (URL: ?admin=<section>),
+ * Admin settings as a full-screen overlay on top of the app (URL: ?admin=<section>; ?admin=home is the home page of groups),
  * so it never replaces the technician's current page.
  */
 export function AdminOverlay({ section }: { section: string | null }) {
@@ -89,39 +80,11 @@ export function AdminOverlay({ section }: { section: string | null }) {
   const [, setParams] = useSearchParams();
   const allowed = SECTIONS.filter((s) => can(...s.permission));
   const open = section !== null && allowed.length > 0;
-  const active = allowed.find((s) => s.key === section) ?? allowed[0];
-  // the groups the person may see (a group with nothing allowed is left out), and which are folded
   const byKey = new Map(allowed.map((x) => [x.key, x]));
-  const menu = MENU.flatMap((e): Entry[] => (e.kind === "item" ? (byKey.has(e.key) ? [e] : []) : e.keys.some((k) => byKey.has(k)) ? [{ ...e, keys: e.keys.filter((k) => byKey.has(k)) }] : []));
-  const [folded, setFolded] = useState<Record<string, boolean>>(readGroups);
-  const toggleGroup = (id: string, open: boolean) =>
-    setFolded((f) => {
-      const next = { ...f, [id]: open };
-      try {
-        localStorage.setItem(GROUPS_KEY, JSON.stringify(next));
-      } catch {
-        /* not remembered */
-      }
-      return next;
-    });
-  // the whole menu folded to icons (remembered)
-  const [rail, setRail] = useState(() => {
-    try {
-      return localStorage.getItem("akab.admin.rail") === "1";
-    } catch {
-      return false;
-    }
-  });
-  const toggleRail = () =>
-    setRail((v) => {
-      try {
-        localStorage.setItem("akab.admin.rail", v ? "0" : "1");
-      } catch {
-        /* not remembered */
-      }
-      return !v;
-    });
-  const groupOfActive = menu.find((e): e is Extract<Entry, { kind: "group" }> => e.kind === "group" && e.keys.includes(active?.key ?? ""));
+  const active = section ? byKey.get(section) : undefined;
+  // the groups the person may see (a group with nothing allowed is left out)
+  const groups = GROUPS.map((g) => ({ ...g, keys: g.keys.filter((k) => byKey.has(k)) })).filter((g) => g.keys.length);
+  const groupOfActive = groups.find((g) => g.keys.includes(active?.key ?? ""));
 
   const go = (key: string | null) =>
     setParams((p) => {
@@ -139,157 +102,75 @@ export function AdminOverlay({ section }: { section: string | null }) {
         {open && (
           <DialogPrimitive.Portal forceMount>
             <DialogPrimitive.Overlay asChild forceMount>
-              <motion.div
-                className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-              />
+              <motion.div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
             </DialogPrimitive.Overlay>
             <DialogPrimitive.Content asChild forceMount aria-describedby={undefined} onOpenAutoFocus={(e) => e.preventDefault()}>
               <motion.div
-                className="fixed inset-2 z-50 flex overflow-hidden rounded-3xl border bg-background shadow-2xl outline-none sm:inset-4 lg:inset-6"
+                className="fixed inset-2 z-50 flex flex-col overflow-hidden rounded-3xl border bg-background shadow-2xl outline-none sm:inset-4 lg:inset-6"
                 initial={{ opacity: 0, scale: 0.97, y: 16 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{ opacity: 0, scale: 0.98, y: 10 }}
                 transition={{ type: "spring", bounce: 0.12, duration: 0.45 }}
               >
-                <aside className={cn("relative hidden shrink-0 flex-col overflow-hidden border-r bg-sidebar transition-[width] duration-200 md:flex", rail ? "w-[72px]" : "w-64")}>
-                  <TechBackground intensity={0.6} />
-                  <div className={cn("relative flex items-center gap-3", rail ? "justify-center p-4 pt-6" : "p-6")}>
+                <header className="flex shrink-0 items-center gap-3 border-b px-5 py-3 sm:px-8">
+                  <button type="button" onClick={() => go("home")} className="flex items-center gap-3 rounded-lg text-left transition-opacity hover:opacity-80" aria-label={t("admin.home")}>
                     <LogoMark className="h-7" />
-                    {!rail && (
-                      <div>
-                        <DialogPrimitive.Title className="font-display text-base font-bold">{t("admin.title")}</DialogPrimitive.Title>
-                        <p className="text-xs text-muted-foreground">{t("admin.subtitle")}</p>
-                      </div>
-                    )}
-                    {rail && <DialogPrimitive.Title className="sr-only">{t("admin.title")}</DialogPrimitive.Title>}
-                  </div>
-                  <nav className="relative min-h-0 flex-1 space-y-1 overflow-y-auto px-3 pb-4 scrollbar-thin">
-                    {rail &&
-                      menu.flatMap((e) => (e.kind === "item" ? [e.key] : e.keys)).map((k) => {
-                        const x = byKey.get(k)!;
-                        return <NavButton key={k} s={x} active={x.key === active?.key} onClick={() => go(x.key)} label={t(x.labelKey)} iconOnly />;
-                      })}
-                    {!rail &&
-                      menu.map((e) => {
-                      if (e.kind === "item") {
-                        const x = byKey.get(e.key)!;
-                        return <NavButton key={e.key} s={x} active={x.key === active?.key} onClick={() => go(x.key)} label={t(x.labelKey)} />;
-                      }
-                      const holdsActive = e.keys.includes(active?.key ?? "");
-                      // open when it holds the page shown, unless it was folded by hand
-                      const open = folded[e.id] === undefined ? holdsActive : !folded[e.id];
-                      return (
-                        <div key={e.id} className="pt-1">
-                          <button
-                            type="button"
-                            aria-expanded={open}
-                            onClick={() => toggleGroup(e.id, open)}
-                            className={cn(
-                              "flex h-10 w-full items-center gap-3 rounded-lg px-3 text-sm font-semibold transition-colors hover:bg-accent/60",
-                              holdsActive ? "text-foreground" : "text-muted-foreground hover:text-foreground",
-                            )}
-                          >
-                            <e.icon className={cn("size-[18px]", holdsActive && "text-primary")} />
-                            <span className="flex-1 text-left">{t(e.labelKey)}</span>
-                            <ChevronDown className={cn("size-4 transition-transform", !open && "-rotate-90")} />
-                          </button>
-                          <AnimatePresence initial={false}>
-                            {open && (
-                              <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.18 }} className="overflow-hidden">
-                                <div className="ml-4 space-y-0.5 border-l border-border/60 py-1 pl-2">
-                                  {e.keys.map((k) => {
-                                    const x = byKey.get(k)!;
-                                    return <NavButton key={k} s={x} active={x.key === active?.key} onClick={() => go(x.key)} label={t(x.labelKey)} small />;
-                                  })}
-                                </div>
-                              </motion.div>
-                            )}
-                          </AnimatePresence>
-                        </div>
-                      );
-                    })}
-                  </nav>
-                  <button
-                    type="button"
-                    onClick={toggleRail}
-                    title={rail ? t("admin.expandMenu") : t("admin.collapseMenu")}
-                    aria-label={rail ? t("admin.expandMenu") : t("admin.collapseMenu")}
-                    className={cn("relative mx-3 mb-3 mt-1 flex h-10 shrink-0 items-center gap-3 rounded-lg px-3 text-sm text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground", rail && "justify-center px-0")}
-                  >
-                    {rail ? <PanelLeftOpen className="size-[18px]" /> : <PanelLeftClose className="size-[18px]" />}
-                    {!rail && <span>{t("admin.collapseMenu")}</span>}
-                  </button>
-                </aside>
-
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <div className="flex items-center gap-2 border-b px-4 py-3 md:hidden">
-                    <DialogPrimitive.Title className="sr-only">{t("admin.title")}</DialogPrimitive.Title>
-                    <div className="flex flex-1 gap-1 overflow-x-auto scrollbar-thin">
-                      {allowed.map((s) => (
-                        <button
-                          key={s.key}
-                          type="button"
-                          onClick={() => go(s.key)}
-                          className={cn(
-                            "flex shrink-0 items-center gap-2 rounded-lg px-3 py-1.5 text-sm",
-                            s.key === active?.key ? "bg-[color:var(--gold)]/15 text-foreground" : "text-muted-foreground",
-                          )}
-                        >
-                          <s.icon className="size-4" /> {t(s.labelKey)}
-                        </button>
-                      ))}
+                    <div>
+                      <DialogPrimitive.Title className="font-display text-base font-bold leading-tight">{t("admin.title")}</DialogPrimitive.Title>
+                      <p className="hidden text-xs text-muted-foreground sm:block">{t("admin.subtitle")}</p>
                     </div>
-                  </div>
-                  {/* the settings cover the top bar: the bell stays in view */}
-                  <div className="absolute right-16 top-3 z-10 md:right-[4.5rem] md:top-5">
+                  </button>
+                  {active && (
+                    <nav className="ml-2 hidden items-center gap-1.5 text-sm text-muted-foreground md:flex" aria-label="breadcrumb">
+                      <ChevronRight className="size-4" />
+                      {groupOfActive && <span>{t(groupOfActive.labelKey)}</span>}
+                      {groupOfActive && <ChevronRight className="size-4" />}
+                      <span className="font-medium text-foreground">{t(active.labelKey)}</span>
+                    </nav>
+                  )}
+                  <div className="ml-auto flex items-center gap-2">
                     <NotificationBell />
+                    <DialogPrimitive.Close className="flex size-9 items-center justify-center rounded-full border bg-card text-muted-foreground transition-colors hover:border-[color:var(--gold)]/50 hover:text-foreground" aria-label={t("common.close")}>
+                      <X className="size-4" />
+                    </DialogPrimitive.Close>
                   </div>
-                  <DialogPrimitive.Close
-                    className="absolute right-4 top-3 z-10 flex size-9 items-center justify-center rounded-full border bg-card text-muted-foreground transition-colors hover:border-[color:var(--gold)]/50 hover:text-foreground md:right-6 md:top-5"
-                    aria-label={t("common.close")}
-                  >
-                    <X className="size-4" />
-                  </DialogPrimitive.Close>
-                  <div className="flex-1 overflow-y-auto scrollbar-thin">
-                    <AnimatePresence mode="wait">
-                      <motion.div
-                        key={active?.key}
-                        initial={{ opacity: 0, y: 10 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        exit={{ opacity: 0, y: -6 }}
-                        transition={{ duration: 0.2 }}
-                        className="mx-auto max-w-6xl p-5 pt-8 sm:p-8 md:pr-20"
-                      >
-                        {groupOfActive && groupOfActive.keys.length > 1 && (
-                          <div className="mb-6 flex flex-wrap gap-1 border-b" role="tablist" aria-label={t(groupOfActive.labelKey)}>
-                            {groupOfActive.keys.map((k) => {
-                              const x = byKey.get(k)!;
-                              const on = k === active?.key;
-                              return (
-                                <button
-                                  key={k}
-                                  type="button"
-                                  role="tab"
-                                  aria-selected={on}
-                                  onClick={() => go(k)}
-                                  className={cn(
-                                    "-mb-px flex items-center gap-2 border-b-2 px-3 py-2 text-sm font-medium transition-colors",
-                                    on ? "border-[color:var(--gold)] text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
-                                  )}
-                                >
-                                  <x.icon className={cn("size-4", on && "text-primary")} /> {t(x.labelKey)}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                        {active?.render()}
-                      </motion.div>
-                    </AnimatePresence>
-                  </div>
+                </header>
+
+                <div className="flex-1 overflow-y-auto scrollbar-thin">
+                  <AnimatePresence mode="wait">
+                    <motion.div key={active?.key ?? "home"} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }} className="mx-auto max-w-6xl p-5 sm:p-8">
+                      {active ? (
+                        <>
+                          <button type="button" onClick={() => go("home")} className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground">
+                            <ArrowLeft className="size-4" /> {t("admin.backToSettings")}
+                          </button>
+                          {groupOfActive && groupOfActive.keys.length > 1 && (
+                            <div className="mb-6 flex flex-wrap gap-1 border-b" role="tablist" aria-label={t(groupOfActive.labelKey)}>
+                              {groupOfActive.keys.map((k) => {
+                                const x = byKey.get(k)!;
+                                const on = k === active.key;
+                                return (
+                                  <button
+                                    key={k}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={on}
+                                    onClick={() => go(k)}
+                                    className={cn("-mb-px flex items-center gap-2 border-b-2 px-3 py-2 text-sm font-medium transition-colors", on ? "border-[color:var(--gold)] text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}
+                                  >
+                                    <x.icon className={cn("size-4", on && "text-primary")} /> {t(x.labelKey)}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                          {active.render()}
+                        </>
+                      ) : (
+                        <Home groups={groups} byKey={byKey} go={go} />
+                      )}
+                    </motion.div>
+                  </AnimatePresence>
                 </div>
               </motion.div>
             </DialogPrimitive.Content>
@@ -300,25 +181,40 @@ export function AdminOverlay({ section }: { section: string | null }) {
   );
 }
 
-function NavButton({ s, active, onClick, label, small, iconOnly }: { s: Section; active: boolean; onClick: () => void; label: string; small?: boolean; iconOnly?: boolean }) {
+/** The home page: every group with the settings it holds, each a tile with a few words on what it is for. */
+function Home({ groups, byKey, go }: { groups: (Group & { keys: string[] })[]; byKey: Map<string, Section>; go: (key: string) => void }) {
+  const { t } = useTranslation();
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={iconOnly ? label : undefined}
-      aria-label={iconOnly ? label : undefined}
-      className={cn(
-        "relative flex w-full items-center gap-3 rounded-lg px-3 text-sm font-medium transition-colors",
-        iconOnly && "justify-center px-0",
-        small ? "h-9" : "h-10",
-        active ? "text-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-      )}
-    >
-      {active && (
-        <motion.span layoutId="admin-active" className="absolute inset-0 rounded-lg border border-[color:var(--gold)]/25 bg-[color:var(--gold)]/10" transition={{ type: "spring", bounce: 0.15, duration: 0.4 }} />
-      )}
-      <s.icon className={cn("relative size-[18px]", small && "size-4", active && "text-primary")} />
-      {!iconOnly && <span className="relative">{label}</span>}
-    </button>
+    <div className="space-y-8">
+      <div>
+        <h2 className="font-display text-2xl font-bold">{t("admin.title")}</h2>
+        <p className="text-sm text-muted-foreground">{t("admin.homeHint")}</p>
+      </div>
+      <div className="grid gap-6 lg:grid-cols-2">
+        {groups.map((g) => (
+          <section key={g.id} className="rounded-2xl border bg-card/50 p-4">
+            <h3 className="mb-3 flex items-center gap-2 px-1 font-display text-sm font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+              <g.icon className="size-4 text-primary" /> {t(g.labelKey)}
+            </h3>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {g.keys.map((k) => {
+                const x = byKey.get(k)!;
+                return (
+                  <button key={k} type="button" onClick={() => go(k)} className="group flex items-start gap-3 rounded-xl border bg-background/50 p-3 text-left transition-colors hover:border-[color:var(--gold)]/40 hover:bg-[color:var(--gold)]/5">
+                    <span className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground transition-colors group-hover:bg-grad-gold group-hover:text-[#1a1204]">
+                      <x.icon className="size-[18px]" />
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold">{t(x.labelKey)}</span>
+                      <span className="mt-0.5 line-clamp-2 block text-xs text-muted-foreground">{t(`admin.hints.${k}`)}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        ))}
+      </div>
+    </div>
   );
 }

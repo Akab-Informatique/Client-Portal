@@ -2,15 +2,16 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { FileText, ListChecks, Loader2, Paperclip, Ticket, X } from "lucide-react";
+import { CalendarClock, FileText, ListChecks, Loader2, Paperclip, Ticket, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AiTextarea } from "@/components/AiPolish";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { useCan, useMe } from "@/lib/session";
+import type { PlannedItem } from "./planned";
 import { cn } from "@/lib/utils";
 import { fileToBase64 } from "../outlook/shared";
 import { CompanyPicker, ContactPicker, useCompanies, useContracts } from "./pickers";
@@ -30,6 +31,8 @@ export function NewTicketDialog({
   facets,
   onCreated,
   initial,
+  planned = false,
+  editing = null,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -37,6 +40,10 @@ export function NewTicketDialog({
   onCreated: (id: number) => void;
   /** Pre-filled title / description (e.g. a ticket made from an email). */
   initial?: { title?: string; description?: string; companyId?: number | null; contactId?: string | null; source?: string };
+  /** A planned ticket: the same form plus the day it appears; saved as a plan, not as a ticket (no files). */
+  planned?: boolean;
+  /** A planned ticket being changed */
+  editing?: PlannedItem | null;
 }) {
   const { t } = useTranslation();
   const txt = useChoiceText();
@@ -45,19 +52,21 @@ export function NewTicketDialog({
   const me = useMe();
   const can = useCan();
   const empty = () => ({
-    companyId: initial?.companyId ? String(initial.companyId) : "",
-    contactId: (initial?.contactId ?? null) as string | null,
+    companyId: editing ? String(editing.companyId) : initial?.companyId ? String(initial.companyId) : "",
+    contactId: (editing ? editing.contactId : (initial?.contactId ?? null)) as string | null,
     // by hand it is a phone ticket; an email (or a text) says so
-    source: initial?.source ?? "phone",
-    title: (initial?.title ?? "").slice(0, 250),
-    description: (initial?.description ?? "").slice(0, 8000),
-    priority: (facets.priorities.find((p) => p.kind === "medium") ?? facets.priorities[0])?.value ?? "",
+    source: editing?.source ?? initial?.source ?? "phone",
+    title: (editing?.title ?? initial?.title ?? "").slice(0, 250),
+    description: (editing?.description ?? initial?.description ?? "").slice(0, 8000),
+    priority: editing?.priority ?? (facets.priorities.find((p) => p.kind === "medium") ?? facets.priorities[0])?.value ?? "",
     // null: not chosen yet (the client's default contract is picked once loaded); "": none
-    contractId: null as string | null,
-    assigneeId: me.id as string,
-    dueDate: inDays(2),
+    contractId: (editing ? (editing.contractId ?? "") : null) as string | null,
+    assigneeId: (editing ? (editing.assigneeId ?? "none") : me.id) as string,
+    dueDate: editing?.dueOn ?? (planned ? inDays(9) : inDays(2)),
     dueTime: "17:00",
-    term: "short" as TicketTerm,
+    term: (editing?.term ?? "short") as TicketTerm,
+    // planned only: the day the ticket appears
+    showOn: editing?.showOn ?? inDays(7),
   });
   const [checklist, setChecklist] = useState<DraftItem[]>([]);
   const [f, setF] = useState(empty);
@@ -69,7 +78,7 @@ export function NewTicketDialog({
     if (open) {
       setF(empty());
       setFiles([]);
-      setChecklist([]);
+      setChecklist(editing ? editing.checklist.map((x) => ({ text: x.text, dependsOn: x.dependsOn ?? null })) : []);
     }
   }, [open]);
 
@@ -84,6 +93,33 @@ export function NewTicketDialog({
     for (const x of picked.filter((x) => x.size > MAX_FILE)) toast.error(t("tickets.attachTooBig", { name: x.name }));
     setFiles((old) => [...old, ...picked.filter((x) => x.size <= MAX_FILE && !old.some((o) => o.name === x.name && o.size === x.size))]);
   };
+
+  // a planned ticket: saved as a plan (nothing is made until its day, or "create now")
+  const savePlan = useMutation({
+    mutationFn: () => {
+      const payload = {
+        showOn: f.showOn,
+        title: f.title,
+        description: f.description,
+        companyId: Number(f.companyId),
+        contactId: f.contactId,
+        priority: f.priority,
+        source: f.source,
+        assigneeId: f.assigneeId === "none" ? null : f.assigneeId,
+        contractId: f.contractId || null,
+        term: f.term,
+        dueOn: f.dueDate,
+        checklist,
+      };
+      return editing ? api.put<PlannedItem>(`/planned-tickets/${editing.id}`, payload) : api.post<PlannedItem>("/planned-tickets", payload);
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["planned-tickets"] });
+      toast.success(t(editing ? "planned.saved" : "planned.created", { date: f.showOn }));
+      onOpenChange(false);
+    },
+    onError: (e) => toast.error(e instanceof ApiError && ["planned_not_future", "planned_due_before", "planned_not_pending"].includes(e.code) ? t(`planned.errors.${e.code}`) : ticketErrorText(t, e)),
+  });
 
   const create = useMutation({
     mutationFn: () =>
@@ -118,24 +154,42 @@ export function NewTicketDialog({
     },
     onError: (e) => toast.error(ticketErrorText(t, e)),
   });
-  const busy = create.isPending || uploading;
+  const busy = create.isPending || uploading || savePlan.isPending;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Ticket className="size-5 text-primary" /> {t("tickets.new")}
+            {planned ? <CalendarClock className="size-5 text-primary" /> : <Ticket className="size-5 text-primary" />} {planned ? t(editing ? "planned.edit" : "planned.new") : t("tickets.new")}
           </DialogTitle>
-          <DialogDescription>{t("tickets.newText")}</DialogDescription>
+          <DialogDescription>{planned ? t("planned.newText") : t("tickets.newText")}</DialogDescription>
         </DialogHeader>
         <form
           className="space-y-4"
           onSubmit={(e: FormEvent) => {
             e.preventDefault();
-            create.mutate();
+            if (planned) savePlan.mutate();
+            else create.mutate();
           }}
         >
+          {planned && (
+            <div className="space-y-2 rounded-lg border border-[color:var(--gold)]/40 bg-[color:var(--gold)]/[0.06] p-3">
+              <Label htmlFor="nt-show" className="flex items-center gap-1.5">
+                <CalendarClock className="size-3.5 text-primary" /> {t("planned.showOn")}
+              </Label>
+              <Input
+                id="nt-show"
+                type="date"
+                required
+                min={inDays(1)}
+                className="w-48"
+                value={f.showOn}
+                onChange={(e) => setF({ ...f, showOn: e.target.value, dueDate: f.dueDate < e.target.value ? e.target.value : f.dueDate })}
+              />
+              <p className="text-xs text-muted-foreground">{t("planned.showOnHint")}</p>
+            </div>
+          )}
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="nt-company">{t("tickets.fields.company")}</Label>
@@ -178,6 +232,7 @@ export function NewTicketDialog({
             <ChecklistField value={checklist} onChange={setChecklist} />
           </div>
 
+          {!planned && (
           <div className="space-y-2">
             <Label>{t("tickets.attachments")}</Label>
             <button
@@ -232,6 +287,7 @@ export function NewTicketDialog({
               </ul>
             )}
           </div>
+          )}
 
           <div className="space-y-2">
             <Label>{t("tickets.fields.priority")}</Label>
@@ -328,7 +384,7 @@ export function NewTicketDialog({
             <div className="space-y-2">
               <Label htmlFor="nt-due">{t("tickets.fields.due")}</Label>
               <div className="flex gap-2">
-                <Input id="nt-due" type="date" required className="min-w-0 flex-1" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} />
+                <Input id="nt-due" type="date" required min={planned ? f.showOn : undefined} className="min-w-0 flex-1" value={f.dueDate} onChange={(e) => setF({ ...f, dueDate: e.target.value })} />
               </div>
             </div>
           </div>
@@ -338,7 +394,7 @@ export function NewTicketDialog({
               {t("common.cancel")}
             </Button>
             <Button type="submit" disabled={busy || !f.companyId || !f.title.trim()} className="bg-grad-gold font-semibold text-[#1a1204] hover:brightness-105">
-              {busy && <Loader2 className="size-4 animate-spin" />} {uploading ? t("tickets.attaching") : t("tickets.create")}
+              {busy && <Loader2 className="size-4 animate-spin" />} {planned ? t(editing ? "planned.saveChanges" : "planned.save") : uploading ? t("tickets.attaching") : t("tickets.create")}
             </Button>
           </div>
         </form>

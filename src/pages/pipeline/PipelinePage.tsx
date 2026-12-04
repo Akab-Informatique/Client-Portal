@@ -1,7 +1,9 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
-import { CalendarCheck, FolderKanban, ListChecks, Loader2, Ticket, Workflow } from "lucide-react";
+import { CalendarCheck, CalendarClock, FolderKanban, ListChecks, Loader2, Ticket, Workflow } from "lucide-react";
+import { usePlannedCount } from "@/pages/tickets/planned";
+import { PlannedTickets } from "./PlannedTickets";
 import { GlassBackdrop } from "@/components/brand/GlassBackdrop";
 import { useCan } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -15,7 +17,7 @@ const TicketsPage = lazy(() => import("@/pages/tickets/TicketsPage").then((m) =>
 // Gestion de projet, shown here as a tab too (the old /project-management address lands on it)
 const ProjectManagementPage = lazy(() => import("@/pages/proj/ProjectManagementPage").then((m) => ({ default: m.ProjectManagementPage })));
 
-type Tab = "day" | "tickets" | "projects" | "tasks";
+type Tab = "day" | "tickets" | "planned" | "projects" | "tasks";
 
 /**
  * Mon travail (was "Pipeline"): everything a technician works on, in one place. "Ma journée" is the dashboard (the AI's
@@ -27,8 +29,9 @@ export function PipelinePage() {
   const { t } = useTranslation();
   const can = useCan();
   const [params, setParams] = useSearchParams();
-  // order: the day, tickets, project management (with proj.view), tasks
-  const TABS: Tab[] = ["day", "tickets", ...(can("proj.view") ? (["projects"] as const) : []), "tasks"];
+  // order: the day, tickets, project management (with proj.view), tasks, planned tickets (with tickets.view)
+  const planned = usePlannedCount();
+  const TABS: Tab[] = ["day", "tickets", ...(can("proj.view") ? (["projects"] as const) : []), "tasks", ...(can("tickets.view") ? (["planned"] as const) : [])];
   // (`?tab=team` was the old link to the team list)
   // (`?tab=team` and the old `?section=todo` were the team's list: it is now the Tasks tab)
   const asked = params.get("section") ?? (params.get("tab") === "team" ? "tasks" : null);
@@ -65,10 +68,12 @@ export function PipelinePage() {
             ["tickets", Ticket, t("pipeline.tabs.tickets")],
             ...(can("proj.view") ? ([["projects", FolderKanban, t("pipeline.tabs.projects")]] as const) : []),
             ["tasks", ListChecks, t("pipeline.tabs.tasks")],
+            ...(can("tickets.view") ? ([["planned", CalendarClock, t("planned.tab")]] as const) : []),
           ] as const
         ).map(([k, Icon, label]) => (
           <button key={k} type="button" onClick={() => setTab(k)} className={cn("flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-sm font-medium transition-colors", tab === k ? "bg-[color:var(--gold)]/15 text-primary" : "text-muted-foreground hover:text-foreground")}>
             <Icon className="size-4" /> {label}
+            {k === "planned" && (planned.data?.pending ?? 0) > 0 && <span className="rounded-full bg-[color:var(--gold)]/20 px-1.5 text-xs text-primary">{planned.data?.pending}</span>}
           </button>
         ))}
       </div>
@@ -80,6 +85,8 @@ export function PipelinePage() {
           <TicketsPage />
         </Suspense>
       )}
+
+      {tab === "planned" && <PlannedTickets />}
 
       {tab === "projects" && (
         <Suspense fallback={<Loader2 className="mx-auto mt-12 size-6 animate-spin text-muted-foreground" />}>

@@ -60,6 +60,186 @@ export const WHATS_NEW: WhatsNewEntry[] = [
     ],
   },
   {
+    id: "2026-12-03.6",
+    date: "2026-12-03",
+    sections: [
+      {
+        fr: "Consoles TI",
+        en: "IT consoles",
+        items: [
+          { fr: "Uniview : un clic sur un appareil ouvre une fenêtre avec tous les détails et l'historique des sauvegardes des 14 derniers jours. Un nouveau widget « Sauvegardes » du tableau de bord montre la santé d'un coup d'œil et ouvre Uniview ou les billets de sauvegarde.", en: "Uniview: a click on a device opens a window with every detail and the last 14 days of backups. A new \"Backups\" dashboard widget shows the health at a glance and opens Uniview or the backup tickets." },
+          { fr: "Billets d'alerte automatiques (à activer dans Admin › Intégrations › Uniview) : un système en avertissement ou critique deux vérifications de suite ouvre un billet au nom du client, critique et dû le jour même, avec le rapport et la raison dans la description. L'équipe est avisée dans Teams, par la cloche et par une fenêtre où le technicien peut faire OK, prendre en charge ou assigner ; l'admin choisit qui les reçoit. Aucune réponse n'est envoyée au client pour l'instant.", en: "Automatic alert tickets (switch on in Admin › Integrations › Uniview): a system in warning or critical on two checks in a row opens a ticket under the client's name, critical and due the same day, with the report and the reason in its description. The team is told in Teams, by the bell and by a popup where a technician can say OK, take charge or assign it; the admin chooses who receives them. Nothing is sent to the client for now." },
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-03.4",
+    date: "2026-12-03",
+    sections: [
+      {
+        fr: "Consoles TI",
+        en: "IT consoles",
+        items: [
+          { fr: "Nouvelle page « Uniview » : la santé de tous les appareils et systèmes protégés du portail Datto Backup (sauvegardes en échec, en retard ou trop anciennes, alertes, espace), en lecture seule. Branchée avec le Client ID et le Client Secret dans Admin › Intégrations › Uniview (Datto). La surveillance automatique viendra à l'étape suivante.", en: "New \"Uniview\" page: the health of all devices and protected systems of the Datto Backup portal (failed, late or too old backups, alerts, space), read only. Connected with the Client ID and Client Secret in Admin › Integrations › Uniview (Datto). Automatic monitoring comes in the next stage." },
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-03.3",
+    date: "2026-12-03",
+    sections: [
+      {
+        fr: "Billets",
+        en: "Tickets",
+        items: [
+          {
+            fr: "Icodev et ses entreprises : les demandes du tableau Monday « Guichet Interne » dont la catégorie est « Support TI/Monday » deviennent des billets, y compris les anciennes (fermées ou non), et restent synchronisées dans les deux sens (titre, statut).",
+            en: "Icodev and its companies: requests of the Monday board \"Guichet Interne\" whose category is \"Support TI/Monday\" become tickets, old ones included (closed or not), and stay in step both ways (title, status).",
+          },
+          {
+            fr: "Nouvelle colonne « Origine » dans la liste des billets : Monday ou Portail.",
+            en: "New \"Origin\" column in the tickets list: Monday or Portal.",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-03.2",
+    date: "2026-12-03",
+    sections: [
+      {
+        fr: "Intégrations des clients",
+        en: "Client integrations",
+        items: [
+          {
+            fr: "Chaque intégration (Monday, Google, Microsoft 365…) a maintenant son propre droit dans les groupes de rôles du client : on peut donner ou retirer Monday à une personne sans toucher aux autres. Les groupes existants gardent tout ce qu'ils voyaient.",
+            en: "Each integration (Monday, Google, Microsoft 365…) now has its own right in a client's role groups: you can give or take away Monday for a person without touching the others. Existing groups keep everything they saw.",
+          },
+          {
+            fr: "Une entreprise parente peut partager son intégration avec ses entreprises enfants (interrupteur sur sa carte, aussi disponible pour AKAB dans l'admin) : une seule configuration pour tout le groupe.",
+            en: "A parent company can share its integration with its child companies (switch on its card, also available to AKAB in the admin): one setup for the whole group.",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-03.1",
+    date: "2026-12-03",
+    sections: [
+      {
+        fr: "Google Workspace (portail client)",
+        en: "Google Workspace (client portal)",
+        items: [
+          {
+            fr: "Un clic sur un utilisateur ouvre sa fiche : modifier ses informations, ses alias et ses groupes, réinitialiser le mot de passe, le déconnecter partout, désactiver sa double validation ou lui créer des codes de secours.",
+            en: "A click on a user opens their profile: edit their information, aliases and groups, reset the password, sign them out everywhere, turn off two-step verification or create backup codes.",
+          },
+          {
+            fr: "Disques partagés : créer un disque, le renommer, ajouter ou retirer des membres (personnes ou groupes) et changer leur accès. Important : l'autorisation Google (délégation à l'échelle du domaine) doit maintenant inclure les portées « drive » et « admin.directory.user.security ».",
+            en: "Shared drives: create a drive, rename it, add or remove members (people or groups) and change their access. Important: the Google authorization (domain-wide delegation) must now include the \"drive\" and \"admin.directory.user.security\" scopes.",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-02.15",
+    date: "2026-12-02",
+    sections: [
+      {
+        fr: "Intégrations clients",
+        en: "Client integrations",
+        items: [
+          { fr: "Chaque client peut avoir ses propres intégrations (Google et Monday pour commencer), avec ses propres identifiants, jamais partagés ni réaffichés. Le client les branche lui-même, ou AKAB les règle pour lui depuis l'admin. Admin › Intégrations › Intégrations clients rend une intégration disponible à un client (ou à tous) ; le client la configure, la teste et l'active dans Opérations › Intégrations de son portail, où ses données s'affichent. Une personne qui gère plusieurs entreprises voit en haut de la page celle qu'elle gère et peut afficher dans Billets les billets de toutes ses entreprises, avec le nom de l'entreprise sur chacun.", en: "Each client can have its own integrations (Google and Monday to start), with its own credentials, never shared nor shown again. The client connects them itself, or AKAB sets them up for them from the admin. Admin › Integrations › Client integrations makes an integration available to a client (or to all); the client sets it up, tests it and turns it on in Operations › Integrations of their portal, where its data shows. A person managing several companies sees the one they manage at the top of the page and can show the tickets of all their companies together in Tickets, each with its company name." },
+          { fr: "Portail client : les paramètres admin sont maintenant des onglets (Entreprise, Usagers, Intégrations), et un nouveau droit « Gérer les usagers et en ajouter » permet à un client d'ajouter des personnes à son portail avec le groupe par défaut.", en: "Client portal: admin settings are now tabs (Company, Users, Integrations), and a new right \"Manage users and add new ones\" lets a client add people to its portal with the default group." },
+          { fr: "Nouvelles intégrations pour les clients : Cloudflare, GoDaddy et Namecheap (chaque entreprise entre ses propres identifiants), et chaque intégration a un interrupteur « Disponible aux clients » dans l'admin.", en: "New client integrations: Cloudflare, GoDaddy and Namecheap (each company enters its own credentials), and every integration has an \"Available to clients\" switch in the admin." },
+          { fr: "Cloudflare, GoDaddy et Namecheap sont dans vos intégrations (désactivées au départ), et la page de chacune — comme celle de Microsoft 365 — a un interrupteur « Disponible aux clients » : activé, vous l'offrez à un client qui la branche avec ses propres identifiants.", en: "Cloudflare, GoDaddy and Namecheap are in your integrations (off at first), and the page of each — like Microsoft 365's — has an \"Available to clients\" switch: turned on, you offer it to a client who connects it with their own credentials." },
+          { fr: "Portail client : nouvelle page Google Workspace (sous Opérations) — utilisateurs (créer, réinitialiser le mot de passe, suspendre), groupes et listes de distribution, licences et disques partagés — chaque partie avec son propre droit à donner. L'intégration Google utilise maintenant un compte de service et un administrateur délégué.", en: "Client portal: new Google Workspace page (under Operations) — users (create, reset password, suspend), groups and distribution lists, licenses and shared drives — each part with its own right to grant. The Google integration now uses a service account and a delegated administrator." },
+          { fr: "Portail client : nouvelle page « Gestion O365 » (sous Opérations, comme Google Workspace) — utilisateurs actifs avec licence, abonnements payants, création d'utilisateurs et attribution ou retrait de licences — avec un droit pour chaque partie.", en: "Client portal: new \"Microsoft 365 management\" page (under Operations, like Google Workspace) — active licensed users, paid subscriptions, creating users and giving or taking back licenses — with a right for each part." },
+          { fr: "Accès à d'autres entreprises : les droits qu'un usager a dans son entreprise principale s'appliquent aussi dans ses autres entreprises, et vous pouvez ajuster à la main les droits d'une entreprise (en accorder ou en retirer là seulement).", en: "Access to other companies: the rights a user has in their main company now also apply in their other companies, and you can adjust a company's rights by hand (grant or remove some there only)." },
+          { fr: "Intégration Monday des clients : synchronisation dans les deux sens entre un tableau Monday et les billets (les billets venant de Monday portent une étiquette « Monday »). Le client entre seulement son jeton ; le comportement est programmé par AKAB pour chaque client.", en: "Client Monday integration: two-way sync between a Monday board and tickets (tickets coming from Monday carry a \"Monday\" badge). The client only enters its token; the behaviour is coded by AKAB for each client." },
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-02.14",
+    date: "2026-12-02",
+    sections: [
+      {
+        fr: "Paramètres admin",
+        en: "Admin settings",
+        items: [
+          { fr: "Les paramètres admin n'ont plus de menu latéral : une page d'accueil montre des groupes (comme le menu principal) avec chaque réglage en tuile, et les réglages d'un même groupe sont des onglets. Le groupe PSA est devenu Opérations, les clés d'API sont dans Intégrations, et une page Santé du serveur s'ajoute au Système.", en: "Admin settings no longer have a side menu: a home page shows groups (like the main menu) with each setting as a tile, and the settings of one group are tabs. The PSA group became Operations, API keys sit in Integrations, and a Server health page joins System." },
+          { fr: "Passbolt est retiré. Microsoft Teams n'affiche plus « Non configuré » quand la connexion Microsoft de chaque technicien est en place.", en: "Passbolt is removed. Microsoft Teams no longer says \"Not configured\" when each technician's Microsoft sign-in is set up." },
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-02.13",
+    date: "2026-12-02",
+    sections: [
+      {
+        fr: "Portail client",
+        en: "Client portal",
+        items: [
+          { fr: "Chaque client a un groupe par défaut (babillard et ses propres billets) dont tous les usagers font partie. Un usager peut avoir plusieurs groupes : leurs droits s'additionnent, avec les droits donnés ou retirés à la personne.", en: "Every client has a default group (message board and own tickets) that all users are in. A user can have several groups: their rights add up, with the rights given or taken from the person." },
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-02.12",
+    date: "2026-12-02",
+    sections: [
+      {
+        fr: "Portail client",
+        en: "Client portal",
+        items: [
+          { fr: "Admin › Rôles et usagers › Clients : les filiales sont rangées sous leur maison mère (dépliables), les rôles d'une maison mère servent aussi à ses filiales et un onglet Filiales permet de les gérer depuis la maison mère.", en: "Admin › Roles and users › Clients: child companies are listed under their parent (foldable), a parent's roles also serve its children, and a Child companies tab manages them from the parent." },
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-02.11",
+    date: "2026-12-02",
+    sections: [
+      {
+        fr: "Portail client",
+        en: "Client portal",
+        items: [
+          { fr: "Les rôles d'accès de tous les clients sont retirés : ils ne se recréent plus seuls, on les refait à la main dans Admin › Rôles et usagers › Clients (Nouveau rôle).", en: "The access roles of every client are removed: they are no longer recreated on their own, make them by hand in Admin › Roles and users › Clients (New role)." },
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-02.3",
+    date: "2026-12-02",
+    sections: [
+      {
+        fr: "Billets planifiés",
+        en: "Planned tickets",
+        items: [
+          {
+            fr: "Nouvel onglet « Planifiés » dans Opérations : un billet écrit maintenant qui n'apparaîtra que plus tard. Il n'existe dans aucune liste, jauge ni rapport tant que sa date n'est pas venue ; au début de cette journée (heure du Québec) il devient un vrai billet et la personne assignée est avisée.",
+            en: "New \"Planned\" tab in Operations: a ticket written now that only shows up later. It is in no list, gauge or report until its day; at the start of that day (Québec time) it becomes a real ticket and the person it is assigned to is told.",
+          },
+          {
+            fr: "On en crée un avec le bouton + en haut à droite (« Nouveau billet planifié »). Dans l'onglet, vous pouvez le modifier, le créer tout de suite, l'annuler (et le remettre).",
+            en: "Create one with the + button at the top right (\"New planned ticket\"). In the tab you can change it, create it right away, cancel it (and put it back).",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-02.2",
     date: "2026-12-02",
     sections: [

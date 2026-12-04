@@ -30,11 +30,11 @@ const HrPage = lazy(() => pageLoaders.hr().then((m) => ({ default: m.HrPage })))
 const SopsPage = lazy(() => pageLoaders.sops().then((m) => ({ default: m.SopsPage })));
 const DocumentationPage = lazy(() => pageLoaders.documentation().then((m) => ({ default: m.DocumentationPage })));
 const ChatPage = lazy(() => pageLoaders.chat().then((m) => ({ default: m.ChatPage })));
-const PassboltPage = lazy(() => pageLoaders.passbolt().then((m) => ({ default: m.PassboltPage })));
 const StorePage = lazy(() => pageLoaders.store().then((m) => ({ default: m.StorePage })));
 const OutlookPage = lazy(() => pageLoaders.outlook().then((m) => ({ default: m.OutlookPage })));
 const VaultPage = lazy(() => pageLoaders.vault().then((m) => ({ default: m.VaultPage })));
 const UnifiPage = lazy(() => pageLoaders.unifi().then((m) => ({ default: m.UnifiPage })));
+const UniviewPage = lazy(() => pageLoaders.uniview().then((m) => ({ default: m.UniviewPage })));
 const PhonePage = lazy(() => pageLoaders.voip().then((m) => ({ default: m.PhonePage })));
 const TvPage = lazy(() => pageLoaders.tv().then((m) => ({ default: m.TvPage })));
 const MeetingsPage = lazy(() => pageLoaders.meetings().then((m) => ({ default: m.MeetingsPage })));
@@ -56,6 +56,8 @@ const AccountingPage = lazy(() => pageLoaders.accounting().then((m) => ({ defaul
 const ClientHome = lazy(() => import("@/pages/client/ClientHome").then((m) => ({ default: m.ClientHome })));
 const ClientLayout = lazy(() => import("@/layouts/ClientLayout").then((m) => ({ default: m.ClientLayout })));
 const ClientTicketsPage = lazy(() => import("@/pages/client/ClientTicketsPage").then((m) => ({ default: m.ClientTicketsPage })));
+const ClientGooglePage = lazy(() => import("@/pages/client/ClientGooglePage").then((m) => ({ default: m.ClientGooglePage })));
+const ClientO365Page = lazy(() => import("@/pages/client/ClientO365Page").then((m) => ({ default: m.ClientO365Page })));
 const ClientSettingsPage = lazy(() => import("@/pages/client/ClientSettingsPage").then((m) => ({ default: m.ClientSettingsPage })));
 const DelegatePage = lazy(() => import("@/pages/client/DelegatePage").then((m) => ({ default: m.DelegatePage })));
 const ClientInvoicesPage = lazy(() => import("@/pages/client/ClientBillingPages").then((m) => ({ default: m.ClientInvoicesPage })));
@@ -108,6 +110,17 @@ function OldVendorPayments() {
   return <Navigate to={`/accounting/cash-flow${qs ? `?${qs}` : ""}`} replace />;
 }
 
+/** A delegated technician of a self-managed company gets the full ticket view in Billets; everyone else the usual one. */
+function TicketsEntry() {
+  const can = useCan();
+  return can("clientTickets.delegate") ? <DelegatePage fallback={<ClientTicketsPage />} /> : <ClientTicketsPage />;
+}
+/** The old /manage address (notifications) lands on Billets with the same ticket. */
+function ManageRedirect() {
+  const loc = useLocation();
+  return <Navigate to={`/tickets${loc.search}`} replace />;
+}
+
 function Guard({ permission, orRight, children }: { permission: PermissionKey; orRight?: PermissionKey; children: React.ReactNode }) {
   const { t } = useTranslation();
   const can = useCan();
@@ -144,7 +157,6 @@ function StaffApp() {
         <Route path="store" element={<Guard permission="store.view"><StorePage /></Guard>} />
         <Route path="pipeline" element={<Guard permission="pipeline.view"><PipelinePage /></Guard>} />
         <Route path="projects" element={<Guard permission="projects.view"><ProjectsPage /></Guard>} />
-        <Route path="security/passbolt" element={<Guard permission="passbolt.use"><PassboltPage /></Guard>} />
         <Route path="newsletter" element={<Guard permission="newsletter.view"><NewsletterPage /></Guard>} />
         <Route path="reports" element={<Guard permission="reports.view"><ReportsPage /></Guard>} />
         <Route path="devices" element={<Guard permission="crm.view"><DevicesPage /></Guard>} />
@@ -156,6 +168,7 @@ function StaffApp() {
         <Route path="outlook" element={<Guard permission="outlook.view"><OutlookPage /></Guard>} />
         <Route path="meetings" element={<Guard permission="meetings.view"><MeetingsPage /></Guard>} />
         <Route path="it/unifi" element={<Guard permission="unifi.view"><UnifiPage /></Guard>} />
+        <Route path="it/uniview" element={<Guard permission="uniview.view"><UniviewPage /></Guard>} />
         <Route path="voip" element={<Guard permission="phone.use"><PhonePage /></Guard>} />
         <Route path="it/vault" element={<Guard permission="vault.use"><VaultPage /></Guard>} />
         <Route path="tv" element={<Guard permission="tv.view"><TvPage /></Guard>} />
@@ -208,11 +221,14 @@ function Root() {
             <Route element={<ClientLayout />}>
               <Route index element={<ClientHome />} />
               <Route path="settings" element={<ClientSettingsPage />} />
-              <Route path="tickets" element={<Guard permission="clientTickets.view"><ClientTicketsPage /></Guard>} />
-              <Route path="manage" element={<Guard permission="clientTickets.delegate"><DelegatePage /></Guard>} />
+              <Route path="google" element={<Guard permission="clientGoogle.view"><ClientGooglePage /></Guard>} />
+              <Route path="o365" element={<Guard permission="clientO365.view"><ClientO365Page /></Guard>} />
+              <Route path="tickets" element={<Guard permission="clientTickets.view"><TicketsEntry /></Guard>} />
+              <Route path="manage" element={<ManageRedirect />} />
               <Route path="invoices" element={<Guard permission="clientInvoices.view"><ClientInvoicesPage /></Guard>} />
               <Route path="vault" element={<Guard permission="clientVault.use"><VaultPage client /></Guard>} />
               <Route path="contracts" element={<Guard permission="clientContracts.view"><ClientContractsPage /></Guard>} />
+              <Route path="integrations" element={<Navigate to="/settings?tab=integrations" replace />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>
           </Routes>

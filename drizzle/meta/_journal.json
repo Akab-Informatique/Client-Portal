@@ -1433,29 +1433,85 @@
     {
       "idx": 204,
       "version": "7",
-      "when": 1796416911830,
-      "tag": "0204_numerous_dexter_bennett",
+      "when": 1796245161099,
+      "tag": "0204_mushy_red_hulk",
       "breakpoints": true
     },
     {
       "idx": 205,
       "version": "7",
-      "when": 1796418053378,
-      "tag": "0205_chilly_eternity",
+      "when": 1796259916135,
+      "tag": "0205_remove_client_roles",
       "breakpoints": true
     },
     {
       "idx": 206,
       "version": "7",
-      "when": 1796418111041,
-      "tag": "0206_tidy_vampiro",
+      "when": 1796262278303,
+      "tag": "0206_user_roles",
       "breakpoints": true
     },
     {
       "idx": 207,
       "version": "7",
-      "when": 1796418232224,
-      "tag": "0207_bizarre_roland_deschain",
+      "when": 1796262773170,
+      "tag": "0207_drop_passbolt",
+      "breakpoints": true
+    },
+    {
+      "idx": 208,
+      "version": "7",
+      "when": 1796263793528,
+      "tag": "0208_client_integrations",
+      "breakpoints": true
+    },
+    {
+      "idx": 209,
+      "version": "7",
+      "when": 1796269491868,
+      "tag": "0209_client_grant_overrides",
+      "breakpoints": true
+    },
+    {
+      "idx": 210,
+      "version": "7",
+      "when": 1796270043162,
+      "tag": "0210_monday_sync",
+      "breakpoints": true
+    },
+    {
+      "idx": 211,
+      "version": "7",
+      "when": 1796315797211,
+      "tag": "0211_google_manage_drives_right",
+      "breakpoints": true
+    },
+    {
+      "idx": 212,
+      "version": "7",
+      "when": 1796318066605,
+      "tag": "0212_client_integration_rights",
+      "breakpoints": true
+    },
+    {
+      "idx": 213,
+      "version": "7",
+      "when": 1796352618173,
+      "tag": "0213_uniview_tickets",
+      "breakpoints": true
+    },
+    {
+      "idx": 214,
+      "version": "7",
+      "when": 1796354983638,
+      "tag": "0214_uniview_acks",
+      "breakpoints": true
+    },
+    {
+      "idx": 215,
+      "version": "7",
+      "when": 1796419620701,
+      "tag": "0215_odd_stone_men",
       "breakpoints": true
     }
   ]

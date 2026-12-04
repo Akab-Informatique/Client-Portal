@@ -1,0 +1,49 @@
+import type { Choice, NewTicket, NTicket, StatusKind, TicketPatch } from "../ticketSource.ts";
+
+/** What the portal tells a handler about itself (its ticket statuses) */
+export type SyncCtx = { statuses: Choice<StatusKind>[] };
+
+/** A Monday item as the handlers see it: its columns by id, each with the title, type and the text Monday shows. */
+export type MondayItem = {
+  id: string;
+  boardId: string;
+  name: string;
+  updatedAt: string;
+  url: string | null;
+  /** The group (section) of the board the item is in */
+  group?: { id: string; title: string } | null;
+  /** Every group of the board (to move an item) */
+  boardGroups?: { id: string; title: string }[];
+  columns: Record<string, { title: string; type: string; text: string | null; value: unknown; /** a status / dropdown column: the labels the board offers */ labels?: string[] }>;
+};
+
+/** What goes back to Monday when a ticket changed: new column values and/or an update (comment) on the item. */
+export type MondayPush = { columnValues?: Record<string, unknown>; update?: string; /** move the item to this group (id) */ moveToGroup?: string };
+
+/**
+ * What the sync does for ONE client. Written in code by AKAB (server/lib/mondaySync/handlers),
+ * because every client uses Monday differently. The client only gives its connection (API token).
+ */
+export interface MondayHandler {
+  /** Which CRM client this is for (its name, normalised, or its id) */
+  match(client: { id: string; name: string }): boolean;
+  /** Board ids to read */
+  boards: string[];
+  /** Boards read by their name (accents and case ignored), when the id is not known */
+  boardNames?: string[];
+  /** The company (a child of the matched client, by name) an item belongs to; none = the matched client itself */
+  companyHint?(item: MondayItem): string | null;
+  /** Items read per board (500 by default) and tickets made per pass (100 by default: a big history comes over in several passes) */
+  maxItems?: number;
+  maxCreates?: number;
+  /** Minutes between two passes (5 by default) */
+  everyMinutes?: number;
+  /** Who wins when both sides changed since the last pass (Monday by default) */
+  prefer?: "monday" | "portal";
+  /** A new Monday item → the ticket to make (null = ignore this item). companyId, source and queue are set by the runner. */
+  toTicket(item: MondayItem, ctx: SyncCtx): Omit<NewTicket, "companyId" | "source" | "queue"> | null;
+  /** Monday changed → the changes to apply on the linked ticket (null = nothing) */
+  toPatch?(item: MondayItem, ticket: NTicket, ctx: SyncCtx): TicketPatch | null;
+  /** The ticket changed → what to write in Monday (null = nothing) */
+  toMonday?(ticket: NTicket, item: MondayItem, ctx: SyncCtx): MondayPush | null;
+}

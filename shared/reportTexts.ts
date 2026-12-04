@@ -39,7 +39,6 @@ const modules: Record<string, string> = {
   hr: "Ressources humaines",
   newsletter: "Infolettre",
   services: "Services",
-  passbolt: "Passbolt",
   documentation: "Documentation",
   reports: "Rapports",
 };
@@ -144,7 +143,6 @@ export const en: typeof fr = {
     hr: "Human resources",
     newsletter: "Newsletter",
     services: "Services",
-    passbolt: "Passbolt",
     documentation: "Documentation",
     reports: "Reports",
   },
