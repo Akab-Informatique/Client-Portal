@@ -45,7 +45,7 @@ const TimesheetPage = lazy(() => pageLoaders.timesheet().then((m) => ({ default:
 const ExpensesPage = lazy(() => pageLoaders.expenses().then((m) => ({ default: m.ExpensesPage })));
 const ApprovalsPage = lazy(() => pageLoaders.approvals().then((m) => ({ default: m.ApprovalsPage })));
 const ContractsPage = lazy(() => pageLoaders.contracts().then((m) => ({ default: m.ContractsPage })));
-const VendorPaymentsPage = lazy(() => pageLoaders.vendorPayments().then((m) => ({ default: m.VendorPaymentsPage })));
+const CashFlowPage = lazy(() => pageLoaders.cashFlow().then((m) => ({ default: m.CashFlowPage })));
 const PaymentsPage = lazy(() => pageLoaders.payments().then((m) => ({ default: m.PaymentsPage })));
 const SalesPage = lazy(() => pageLoaders.sales().then((m) => ({ default: m.SalesPage })));
 const OppsPage = lazy(() => pageLoaders.opps().then((m) => ({ default: m.OppsPage })));
@@ -95,6 +95,17 @@ function InOperations({ section, children }: { section: "tickets" | "projects"; 
   const q = new URLSearchParams(search);
   q.set("section", section);
   return <Navigate to={`/pipeline?${q.toString()}`} replace />;
+}
+
+/** The old address of the page (Paiements fournisseurs) goes to the cash flow page, its query and tab kept. */
+function OldVendorPayments() {
+  const { search } = useLocation();
+  const q = new URLSearchParams(search);
+  const tab = q.get("tab");
+  const map: Record<string, string> = { calendar: "bills", forecast: "overview" };
+  if (tab) q.set("tab", map[tab] ?? tab);
+  const qs = q.toString();
+  return <Navigate to={`/accounting/cash-flow${qs ? `?${qs}` : ""}`} replace />;
 }
 
 function Guard({ permission, orRight, children }: { permission: PermissionKey; orRight?: PermissionKey; children: React.ReactNode }) {
@@ -156,7 +167,8 @@ function StaffApp() {
         <Route path="expenses" element={<Guard permission="timesheets.use"><ExpensesPage /></Guard>} />
         <Route path="accounting/approvals" element={<Guard permission="accounting.view"><ApprovalsPage /></Guard>} />
         <Route path="accounting/contracts" element={<Guard permission="accounting.view"><ContractsPage /></Guard>} />
-        <Route path="accounting/vendor-payments" element={<Guard permission="accounting.view"><VendorPaymentsPage /></Guard>} />
+        <Route path="accounting/cash-flow" element={<Guard permission="accounting.view"><CashFlowPage /></Guard>} />
+        <Route path="accounting/vendor-payments" element={<OldVendorPayments />} />
         <Route path="accounting/payments" element={<Guard permission="accounting.view"><PaymentsPage /></Guard>} />
         <Route path="sales" element={<Guard permission="opportunities.view"><SalesPage /></Guard>} />
         <Route path="project-management" element={<Guard permission="proj.view"><InOperations section="projects"><ProjectManagementPage /></InOperations></Guard>} />

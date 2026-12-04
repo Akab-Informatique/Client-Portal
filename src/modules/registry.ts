@@ -59,7 +59,7 @@ export const STAFF_MODULES: NavModule[] = [
   { key: "crm", path: "/crm", labelKey: "nav.crmClients", icon: Building2, section: "management", permission: "crm.view" },
   { key: "invoices", path: "/accounting/invoices", labelKey: "nav.invoices", icon: Receipt, section: "accounting", permission: "accounting.view" },
   { key: "contracts", path: "/accounting/contracts", labelKey: "nav.contracts", icon: FileText, section: "accounting", permission: "accounting.view" },
-  { key: "vendorPayments", path: "/accounting/vendor-payments", labelKey: "nav.vendorPayments", icon: CalendarClock, section: "accounting", permission: "accounting.view" },
+  { key: "vendorPayments", path: "/accounting/cash-flow", labelKey: "nav.vendorPayments", icon: CalendarClock, section: "accounting", permission: "accounting.view" },
   { key: "approvals", path: "/accounting/approvals", labelKey: "nav.approvals", icon: ClipboardCheck, section: "accounting", permission: "accounting.view" },
   { key: "opps", path: "/opps", labelKey: "nav.opps", icon: Flag, section: "sales", permission: "opps.view", badge: "opps" },
   { key: "sales", path: "/sales", labelKey: "nav.salesDashboard", icon: TrendingUp, section: "sales", permission: "opportunities.view" },

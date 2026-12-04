@@ -18,10 +18,16 @@ export type ForecastSettings = {
   lateDelayDays: number;
   /** Payday, every week: ISO weekday, 1 = Monday … 7 = Sunday (Friday by default) */
   payrollWeekday: number;
+  /** Where "cash now" comes from: the bank accounts read in QuickBooks, or the balance typed by hand */
+  balanceSource: "quickbooks" | "manual";
+  /** The QuickBooks bank accounts that count (none ticked = all of them) */
+  bankAccountIds: string[];
+  /** When the spending found in QuickBooks' history was last refreshed (ISO) */
+  detectedAt: string | null;
 };
 
 const PROVIDER = "vendor.forecast";
-const DEFAULTS: ForecastSettings = { balanceCents: 0, balanceOn: null, payDelayDays: 0, lateDelayDays: 14, payrollWeekday: 5 };
+const DEFAULTS: ForecastSettings = { balanceCents: 0, balanceOn: null, payDelayDays: 0, lateDelayDays: 14, payrollWeekday: 5, balanceSource: "quickbooks", bankAccountIds: [], detectedAt: null };
 
 export async function forecastSettings(): Promise<ForecastSettings> {
   const [r] = await db().select().from(schema.integrations).where(eq(schema.integrations.provider, PROVIDER));
@@ -31,7 +37,7 @@ export async function forecastSettings(): Promise<ForecastSettings> {
 export async function saveForecastSettings(actorId: string | null, p: Partial<ForecastSettings>) {
   const cur = await forecastSettings();
   const n = { ...cur, ...p };
-  const config = { balanceCents: n.balanceCents, balanceOn: n.balanceOn, payDelayDays: n.payDelayDays, lateDelayDays: n.lateDelayDays, payrollWeekday: n.payrollWeekday };
+  const config = { balanceCents: n.balanceCents, balanceOn: n.balanceOn, payDelayDays: n.payDelayDays, lateDelayDays: n.lateDelayDays, payrollWeekday: n.payrollWeekday, balanceSource: n.balanceSource, bankAccountIds: n.bankAccountIds, detectedAt: n.detectedAt };
   const set = { config, updatedBy: actorId, updatedAt: new Date() };
   await db()
     .insert(schema.integrations)
@@ -43,14 +49,13 @@ export async function saveForecastSettings(actorId: string | null, p: Partial<Fo
 const todayQc = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
 export const addDay = (iso: string, n: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-export type ForecastEvent = { kind: "in" | "out"; date: string; cents: number; label: string; ref: string | null; late: boolean };
+export type FlowCategory = "bills" | "recurring" | "detected" | "payroll" | "invoices" | "contracts";
+export type ForecastEvent = { kind: "in" | "out"; date: string; cents: number; label: string; ref: string | null; late: boolean; category?: FlowCategory; /** Worked out from the history or the contracts, not a bill or invoice on hand */ estimated?: boolean };
 export type ForecastDay = { date: string; inCents: number; outCents: number; balanceCents: number };
 
-/** The events of the horizon, day by day, the running balance and the verdict (first day the money runs out). */
-export async function cashForecast(days: number, today = todayQc()) {
-  const s = await forecastSettings();
+/** The money in and out that is on hand: unpaid invoices, unpaid vendor bills, recurring payments and payroll, up to `horizon` (events beyond it are kept so they can be counted apart). */
+export async function baseEvents(s: ForecastSettings, today: string, horizon: string) {
   const d = db();
-  const horizon = addDay(today, days);
 
   // money in: what is still owed on the invoices (not voided, not paid), on the due day plus the clients' usual delay
   const invoices = await d
@@ -74,7 +79,7 @@ export async function cashForecast(days: number, today = todayQc()) {
     }
     const expected = addDay(i.dueOn, s.payDelayDays);
     const late = expected < today;
-    events.push({ kind: "in", date: late ? addDay(today, s.lateDelayDays) : expected, cents: balance, label: `${client} · #${i.number}`, ref: i.id, late });
+    events.push({ kind: "in", date: late ? addDay(today, s.lateDelayDays) : expected, cents: balance, label: `${client} · #${i.number}`, ref: i.id, late, category: "invoices" });
   }
 
   // money out: the vendors' unpaid bills, on their due day (a late one is paid today)
@@ -87,7 +92,7 @@ export async function cashForecast(days: number, today = todayQc()) {
       continue;
     }
     const late = b.dueOn < today;
-    events.push({ kind: "out", date: late ? today : b.dueOn, cents: b.balanceCents, label: `${b.vendorName}${b.docNumber ? ` · #${b.docNumber}` : ""}`, ref: b.id, late });
+    events.push({ kind: "out", date: late ? today : b.dueOn, cents: b.balanceCents, label: `${b.vendorName}${b.docNumber ? ` · #${b.docNumber}` : ""}`, ref: b.id, late, category: "bills" });
   }
 
   // money out: the recurring payments (rent, insurance, subscriptions, payroll…) on the days they fall, from today on
@@ -99,17 +104,25 @@ export async function cashForecast(days: number, today = todayQc()) {
       noAmount++;
       continue;
     }
-    if (days.length === 0 && r.frequency !== "weekly" && (!r.dayOfMonth || (r.frequency === "yearly" && !r.month))) noDay++;
-    for (const date of days) events.push({ kind: "out", date, cents: r.amountCents, label: r.name, ref: `r:${r.id}`, late: false });
+    if (days.length === 0 && r.frequency !== "weekly" && (!r.dayOfMonth || ((r.frequency === "yearly" || r.frequency === "quarterly") && !r.month))) noDay++;
+    for (const date of days) events.push({ kind: "out", date, cents: r.amountCents, label: r.name, ref: `r:${r.id}`, late: false, category: "recurring" });
   }
 
   // money out: payroll, the planned weekly amounts of all the employees together, on payday every week
   const payroll = await plannedWeekly();
   if (payroll.cents > 0) {
     for (const date of occurrences({ frequency: "weekly", dayOfMonth: null, weekday: s.payrollWeekday, month: null }, today, horizon)) {
-      events.push({ kind: "out", date, cents: payroll.cents, label: String(payroll.people), ref: "payroll", late: false });
+      events.push({ kind: "out", date, cents: payroll.cents, label: String(payroll.people), ref: "payroll", late: false, category: "payroll" });
     }
   }
+  return { events, noAmount, noDay, noDueIn, noDueOut, payroll };
+}
+
+/** The events of the horizon, day by day, the running balance and the verdict (first day the money runs out). */
+export async function cashForecast(days: number, today = todayQc()) {
+  const s = await forecastSettings();
+  const horizon = addDay(today, days);
+  const { events, noAmount, noDay, noDueIn, noDueOut, payroll } = await baseEvents(s, today, horizon);
 
   const inside = events.filter((e) => e.date <= horizon).sort((a, b) => a.date.localeCompare(b.date) || (a.kind === "in" ? -1 : 1));
   const series: ForecastDay[] = [];

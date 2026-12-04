@@ -17,7 +17,7 @@ import { useCan } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { money } from "@/pages/crm/shared";
 
-type Frequency = "weekly" | "monthly" | "yearly";
+type Frequency = "weekly" | "monthly" | "quarterly" | "yearly";
 export type Recurring = {
   id: string;
   name: string;
@@ -36,7 +36,7 @@ type Preview = { rows: { name: string; amountCents: number | null; frequency: Fr
 
 const key = ["vendor-bills", "recurring"];
 /** What a recurring payment lacks to be counted by the forecast, if anything */
-const missing = (r: Recurring) => (r.amountCents === null ? "amount" : r.frequency !== "weekly" && !r.dayOfMonth ? "day" : r.frequency === "yearly" && !r.month ? "month" : null);
+const missing = (r: Recurring) => (r.amountCents === null ? "amount" : r.frequency !== "weekly" && !r.dayOfMonth ? "day" : (r.frequency === "yearly" || r.frequency === "quarterly") && !r.month ? "month" : null);
 
 /** Accounting › Paiements fournisseurs › Paiements récurrents: rent, insurance, subscriptions, payroll… counted by the forecast. */
 export function RecurringPayments() {
@@ -52,6 +52,7 @@ export function RecurringPayments() {
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: key });
     void qc.invalidateQueries({ queryKey: ["vendor-bills", "forecast"] });
+    void qc.invalidateQueries({ queryKey: ["cash-flow"] });
   };
   const remove = useMutation({
     mutationFn: (id: string) => api.del(`/vendor-payments/recurring/${id}`),
@@ -65,10 +66,14 @@ export function RecurringPayments() {
   const rows = list.data ?? [];
   const perMonth = rows
     .filter((r) => r.active && !r.inQuickbooks && r.amountCents)
-    .reduce((x, r) => x + (r.amountCents ?? 0) * (r.frequency === "weekly" ? 52 / 12 : r.frequency === "yearly" ? 1 / 12 : 1), 0);
+    .reduce((x, r) => x + (r.amountCents ?? 0) * (r.frequency === "weekly" ? 52 / 12 : r.frequency === "yearly" ? 1 / 12 : r.frequency === "quarterly" ? 1 / 3 : 1), 0);
   const when = (r: Recurring) =>
     r.frequency === "weekly"
       ? t("vendorBills.recurring.everyWeek", { day: t(`vendorBills.recurring.weekdays.${r.weekday ?? 5}`) })
+      : r.frequency === "quarterly"
+        ? r.dayOfMonth && r.month
+          ? t("cashFlow.everyQuarter", { day: r.dayOfMonth, month: t(`vendorBills.recurring.months.${r.month}`) })
+          : t("cashFlow.quarterlyTbd")
       : r.frequency === "yearly"
         ? r.dayOfMonth && r.month
           ? t("vendorBills.recurring.everyYear", { day: r.dayOfMonth, month: t(`vendorBills.recurring.months.${r.month}`) })
@@ -188,7 +193,7 @@ function EditDialog({ item, onClose, onSaved }: { item: Recurring | null; onClos
         frequency: f.frequency,
         dayOfMonth: f.frequency === "weekly" || !f.day ? null : Number(f.day),
         weekday: f.frequency === "weekly" ? Number(f.weekday) : null,
-        month: f.frequency === "yearly" && f.month ? Number(f.month) : null,
+        month: (f.frequency === "yearly" || f.frequency === "quarterly") && f.month ? Number(f.month) : null,
         account: f.account,
         method: f.method,
         notes: f.notes,
@@ -231,9 +236,9 @@ function EditDialog({ item, onClose, onSaved }: { item: Recurring | null; onClos
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {(["weekly", "monthly", "yearly"] as const).map((x) => (
+                {(["weekly", "monthly", "quarterly", "yearly"] as const).map((x) => (
                   <SelectItem key={x} value={x}>
-                    {t(`vendorBills.recurring.freq.${x}`)}
+                    {x === "quarterly" ? t("cashFlow.freqQuarterly") : t(`vendorBills.recurring.freq.${x}`)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -257,9 +262,9 @@ function EditDialog({ item, onClose, onSaved }: { item: Recurring | null; onClos
             </div>
           ) : (
             <>
-              {f.frequency === "yearly" && (
+              {(f.frequency === "yearly" || f.frequency === "quarterly") && (
                 <div className="space-y-1">
-                  <Label>{t("vendorBills.recurring.month")}</Label>
+                  <Label>{f.frequency === "quarterly" ? t("cashFlow.quarterMonth") : t("vendorBills.recurring.month")}</Label>
                   <Select value={f.month || "none"} onValueChange={(v) => set({ month: v === "none" ? "" : v })}>
                     <SelectTrigger>
                       <SelectValue />

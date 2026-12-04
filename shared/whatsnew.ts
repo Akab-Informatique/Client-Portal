@@ -8,6 +8,26 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-04.2",
+    date: "2026-12-04",
+    sections: [
+      {
+        fr: "Comptabilité",
+        en: "Accounting",
+        items: [
+          {
+            fr: "Paiements fournisseurs devient « Suivi du cash flow » : l'encaisse lue dans les comptes bancaires QuickBooks, ce qu'il faut pour tout payer ce mois-ci, dans 30 jours, 90 jours et 12 mois, et un calendrier jour par jour pour chaque mois. Les entrées comptent les factures impayées et les charges futures des contrats.",
+            en: "Vendor payments becomes \"Cash flow tracking\": cash read from the QuickBooks bank accounts, what it takes to pay everything this month, in 30 days, 90 days and 12 months, and a day-by-day calendar for each month. Income counts unpaid invoices and the contracts' future charges.",
+          },
+          {
+            fr: "Nouvel onglet Détectés : les dépenses récurrentes trouvées dans l'historique QuickBooks (loyer, abonnements...). Confirmez-les pour en faire un paiement récurrent, ou ignorez-les ; en attendant, elles sont comptées comme estimées.",
+            en: "New Detected tab: recurring spending found in the QuickBooks history (rent, subscriptions...). Confirm them to make a recurring payment, or ignore them; until then they are counted as estimates.",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-04.1",
     date: "2026-12-04",
     sections: [

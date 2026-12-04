@@ -3,7 +3,7 @@
  * payroll… Typed by hand or pasted from the spreadsheet the accounting follows them in, then counted as money out in
  * the cash forecast on the days they fall.
  */
-export type Frequency = "weekly" | "monthly" | "yearly";
+export type Frequency = "weekly" | "monthly" | "quarterly" | "yearly";
 
 export type RecurringRow = {
   name: string;
@@ -98,11 +98,13 @@ export function occurrences(p: Pick<RecurringRow, "frequency" | "dayOfMonth" | "
     }
     return out;
   }
-  if (!p.dayOfMonth || (p.frequency === "yearly" && !p.month)) return out;
+  if (!p.dayOfMonth || ((p.frequency === "yearly" || p.frequency === "quarterly") && !p.month)) return out;
   const [y0, m0] = from.split("-").map(Number);
   const [y1, m1] = to.split("-").map(Number);
   for (let y = y0, m = m0; y < y1 || (y === y1 && m <= m1); m === 12 ? (y++, (m = 1)) : m++) {
     if (p.frequency === "yearly" && m !== p.month) continue;
+    // quarterly: every third month from the month given
+    if (p.frequency === "quarterly" && (((m - p.month!) % 3) + 3) % 3 !== 0) continue;
     const d = `${y}-${pad(m)}-${pad(Math.min(p.dayOfMonth, lastDay(y, m)))}`;
     if (d >= from && d <= to) out.push(d);
   }

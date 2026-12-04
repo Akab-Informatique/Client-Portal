@@ -2,8 +2,7 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { CalendarClock, ChevronLeft, ChevronRight, Loader2, RefreshCw } from "lucide-react";
-import { GlassBackdrop } from "@/components/brand/GlassBackdrop";
+import { ChevronLeft, ChevronRight, Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, ApiError } from "@/lib/api";
@@ -11,11 +10,6 @@ import { useCan } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { money } from "@/pages/crm/shared";
 import { shortDate, longDateTime } from "@/pages/tickets/shared";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { useSearchParams } from "react-router-dom";
-import { PayrollPlan } from "./PayrollPlan";
-import { RecurringPayments } from "./RecurringPayments";
-import { VendorForecast } from "./VendorForecast";
 
 type Bill = { id: string; vendor: string; number: string | null; issuedOn: string; dueOn: string | null; totalCents: number; balanceCents: number; memo: string | null; status: "open" | "overdue" | "paid"; daysLate: number };
 type Bucket = { count: number; cents: number };
@@ -25,15 +19,12 @@ type Status = { connected: boolean; syncOn: boolean; last: { at: string; added: 
 const pad = (n: number) => String(n).padStart(2, "0");
 const iso = (y: number, m: number, d: number) => `${y}-${pad(m + 1)}-${pad(d)}`;
 
-/** Accounting › Paiements fournisseurs: the vendors' bills of QuickBooks laid out on a calendar by due date. */
-export function VendorPaymentsPage() {
+/** Suivi du cash flow › Factures fournisseurs: the vendors' bills of QuickBooks laid out on a calendar by due date. */
+export function VendorBills() {
   const { t, i18n } = useTranslation();
   const can = useCan();
   const qc = useQueryClient();
   const lang = i18n.language;
-  const [sp, setSp] = useSearchParams();
-  const tabs = ['calendar', 'forecast', 'recurring', ...(can('hr.manage') ? ['payroll'] : [])];
-  const tab = tabs.includes(sp.get('tab') ?? '') ? sp.get('tab')! : 'calendar';
   const [cursor, setCursor] = useState(() => {
     const n = new Date();
     return { y: n.getFullYear(), m: n.getMonth() };
@@ -49,6 +40,7 @@ export function VendorPaymentsPage() {
     onSuccess: (r) => {
       toast.success(t("vendorBills.synced", r));
       void qc.invalidateQueries({ queryKey: ["vendor-bills"] });
+      void qc.invalidateQueries({ queryKey: ["cash-flow"] });
     },
     onError: (e) => toast.error(t(`vendorBills.errors.${e instanceof ApiError ? e.message : "other"}`, { defaultValue: t("vendorBills.errors.other") })),
   });
@@ -83,35 +75,16 @@ export function VendorPaymentsPage() {
   ];
 
   return (
-    <div className="relative isolate space-y-6">
-      <GlassBackdrop className="-inset-x-8 -top-6" />
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="flex items-center gap-2 text-2xl font-bold">
-            <CalendarClock className="size-6 text-primary" /> {t("vendorBills.title")}
-          </h1>
-          <p className="text-sm text-muted-foreground">{t("vendorBills.subtitle")}</p>
+    <div className="space-y-6">
+      {can("accounting.manage") && (
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <p className="text-xs text-muted-foreground">{status.data?.last ? t("vendorBills.last", { when: longDateTime(status.data.last.at), total: status.data.last.total }) : t("vendorBills.never")}</p>
+          <Button size="sm" variant="outline" disabled={sync.isPending || status.data?.connected === false} onClick={() => sync.mutate()}>
+            {sync.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />} {t("vendorBills.refresh")}
+          </Button>
         </div>
-        {can("accounting.manage") && (
-          <div className="flex items-center gap-3">
-            <p className="text-xs text-muted-foreground">{status.data?.last ? t("vendorBills.last", { when: longDateTime(status.data.last.at), total: status.data.last.total }) : t("vendorBills.never")}</p>
-            <Button size="sm" variant="outline" disabled={sync.isPending || status.data?.connected === false} onClick={() => sync.mutate()}>
-              {sync.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />} {t("vendorBills.refresh")}
-            </Button>
-          </div>
-        )}
-      </div>
+      )}
 
-      <Tabs value={tab} onValueChange={(v) => setSp((p) => { const n = new URLSearchParams(p); n.set("tab", v); return n; }, { replace: true })}>
-        <TabsList>
-          {tabs.map((k) => (
-            <TabsTrigger key={k} value={k}>
-              {t(`vendorBills.tabs.${k}`)}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-
-        <TabsContent value="calendar" className="space-y-6">
       {status.data && !status.data.connected && (
         <div className="glass rounded-2xl border border-dashed p-4 text-sm">
           <p className="font-semibold">{t("vendorBills.notConnected")}</p>
@@ -192,20 +165,6 @@ export function VendorPaymentsPage() {
           {noDue.length > 0 && <BillList title={t("vendorBills.noDueTitle", { count: noDue.length })} bills={noDue} empty="" lang={lang} />}
         </section>
       </div>
-        </TabsContent>
-
-        <TabsContent value="forecast">
-          <VendorForecast />
-        </TabsContent>
-        <TabsContent value="recurring">
-          <RecurringPayments />
-        </TabsContent>
-        {tabs.includes("payroll") && (
-          <TabsContent value="payroll">
-            <PayrollPlan />
-          </TabsContent>
-        )}
-      </Tabs>
     </div>
   );
 }

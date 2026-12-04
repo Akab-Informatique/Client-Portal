@@ -26,6 +26,7 @@ export function PayrollPlan() {
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: key });
     void qc.invalidateQueries({ queryKey: ["vendor-bills", "forecast"] });
+    void qc.invalidateQueries({ queryKey: ["cash-flow"] });
   };
   const day = useMutation({
     mutationFn: (weekday: number) => api.put("/vendor-payments/payroll-day", { weekday }),

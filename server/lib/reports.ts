@@ -271,7 +271,7 @@ const USAGE: UsageModule[] = [
   { key: "contracts", prefixes: ["crm.contract", "contract_type.", "crm.bank_"] },
   { key: "invoices", prefixes: ["billing.invoice", "billing.payment", "billing.reminder", "billing.statement", "billing.credit", "billing.stripe", "billing.quickbooks", "billing.card", "billing.autopay", "billing.settings", "billing.mail"], records: (f) => since(f, schema.clientInvoices.createdAt, schema.clientInvoices) },
   { key: "approvals", prefixes: ["billing.item", "billing.items", "billing.labour", "billing.cleanup"] },
-  { key: "vendorPayments", prefixes: ["vendor_bills."] },
+  { key: "vendorPayments", prefixes: ["vendor_bills.", "cash_flow."] },
   { key: "sales", prefixes: ["sales."], records: (f) => since(f, schema.salesOpportunities.createdAt, schema.salesOpportunities) },
   { key: "quotes", prefixes: ["quote."], records: (f) => since(f, schema.quotes.createdAt, schema.quotes) },
   { key: "store", prefixes: ["store."] },

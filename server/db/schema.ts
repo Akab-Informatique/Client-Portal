@@ -3428,6 +3428,36 @@ export const payrollPlans = pgTable("payroll_plans", {
   updatedAt: updated(),
 });
 
+/** Recurring spending found in QuickBooks' history (Accounting › Suivi du cash flow › Détectés): pending ones are projected as estimates, confirmed ones became a recurring payment */
+export const cashflowDetections = pgTable(
+  "cashflow_detections",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** "v:<QuickBooks vendor id>" or "n:<normalized name>" */
+    vendorKey: text("vendor_key").notNull(),
+    vendorName: text("vendor_name").notNull(),
+    qbVendorId: text("qb_vendor_id"),
+    /** weekly | biweekly | monthly | quarterly | yearly */
+    cadence: text("cadence").notNull(),
+    /** The usual amount (median), cents */
+    amountCents: bigint("amount_cents", { mode: "number" }).notNull().default(0),
+    /** Usual day of the month (1–31), or ISO weekday (1–7) for weekly / biweekly */
+    day: integer("day"),
+    /** Yearly: the month (1–12) */
+    month: integer("month"),
+    /** The last occurrence seen, YYYY-MM-DD */
+    lastDate: text("last_date").notNull(),
+    occurrences: integer("occurrences").notNull().default(0),
+    /** pending | confirmed | ignored */
+    status: text("status").notNull().default("pending"),
+    recurringPaymentId: uuid("recurring_payment_id").references(() => recurringPayments.id, { onDelete: "set null" }),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [uniqueIndex("cashflow_detections_vendor_idx").on(t.vendorKey)],
+);
+
 /** A procedure (SOP): a step-by-step guide made by recording a screen. Drafts are the author's (and managers'), published ones the team's. */
 export const sops = pgTable(
   "sops",

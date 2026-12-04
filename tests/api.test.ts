@@ -11158,6 +11158,184 @@ describe("vendor payments: the vendors' bills of QuickBooks on a calendar", () =
   });
 });
 
+describe("cash flow: cash now, twelve months, spending found in QuickBooks history", () => {
+  const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
+  let accounts: any[] = [];
+  let purchases: any[] = [];
+  let accountsFail = false;
+  const purchase = (Id: string, vendor: string, date: string, total: number) => ({ Id, TxnDate: date, TotalAmt: total, EntityRef: { value: `vp-${vendor}`, name: vendor, type: "Vendor" } });
+  /** every day of the next months with the events of one label */
+  const eventsOf = async (admin: Agent, label: string) => {
+    const out: any[] = [];
+    for (const m of [...new Set([day(0), day(32), day(63), day(95), day(125)].map((d) => d.slice(0, 7)))]) {
+      const r = (await admin.get(`/api/cash-flow?month=${m}`)).json;
+      for (const d of r.days) for (const e of d.events) if (e.label.startsWith(label)) out.push({ ...e, date: d.date });
+    }
+    return out;
+  };
+  const cleanSlate = async () => {
+    await db().delete(schema.cashflowDetections);
+    await db().delete(schema.recurringPayments);
+    await db().delete(schema.vendorBills);
+  };
+  beforeAll(async () => {
+    const { saveQuickBooksSettings } = await import("../server/lib/billing.ts");
+    await saveQuickBooksSettings(null, { clientId: "ABcf", environment: "sandbox" });
+    await saveQuickBooksSettings(null, { clientId: "ABcf", clientSecret: "qb-secret", environment: "sandbox", realmId: "9132", refreshToken: "qb-refresh", connectedAt: new Date().toISOString(), enabled: true });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown) => {
+        const url = decodeURIComponent(String(input));
+        if (url.startsWith("https://oauth.platform.intuit.com/")) return json({ access_token: "qb-access", refresh_token: "qb-refresh" });
+        if (url.includes("select * from Account")) return accountsFail ? new Response("boom", { status: 500 }) : json({ QueryResponse: accounts.length ? { Account: accounts } : {} });
+        if (url.includes("select * from Purchase")) return json({ QueryResponse: purchases.length ? { Purchase: purchases } : {} });
+        return json({ QueryResponse: {} });
+      }),
+    );
+  });
+  afterAll(() => vi.unstubAllGlobals());
+
+  it("reads the cash from the QuickBooks bank accounts, with the hand-typed balance as fallback and override", async () => {
+    const admin = await signIn("admin@akab.local");
+    const tech = await signIn("tech@akab.local");
+    expect((await tech.get("/api/cash-flow")).status).toBe(403);
+    expect((await admin.get("/api/cash-flow?month=1999-01")).status).toBe(400);
+    accounts = [
+      { Id: "b1", Name: "Chèque AKAB", CurrentBalance: 12000.5 },
+      { Id: "b2", Name: "Épargne", CurrentBalance: 3000 },
+    ];
+    await admin.put("/api/cash-flow/settings", { balanceSource: "quickbooks", bankAccountIds: [], balance: 100 });
+    let r = (await admin.get("/api/cash-flow?refresh=1")).json;
+    expect(r.cashNow).toMatchObject({ source: "quickbooks", totalCents: 1500050, fallback: null, connected: true });
+    expect(r.cashNow.accounts.map((a: any) => a.name)).toEqual(["Chèque AKAB", "Épargne"]);
+    expect(r.months).toHaveLength(12);
+    expect(r.months[0].startCents).toBe(1500050);
+    // kept ten minutes: a change in the bank shows only when asked again
+    accounts[0].CurrentBalance = 1;
+    expect((await admin.get("/api/cash-flow")).json.cashNow.totalCents).toBe(1500050);
+    expect((await admin.get("/api/cash-flow/cash-now?refresh=1")).json.totalCents).toBe(300100);
+    // one account ticked
+    await admin.put("/api/cash-flow/settings", { bankAccountIds: ["b2"] });
+    expect((await admin.get("/api/cash-flow?refresh=1")).json.cashNow).toMatchObject({ totalCents: 300000, source: "quickbooks" });
+    // a technician cannot change it
+    expect((await tech.put("/api/cash-flow/settings", { balanceSource: "manual" })).status).toBe(403);
+    // typed by hand wins when chosen
+    await admin.put("/api/cash-flow/settings", { balanceSource: "manual", balance: 250 });
+    expect((await admin.get("/api/cash-flow")).json.cashNow).toMatchObject({ source: "manual", totalCents: 25000 });
+    // QuickBooks wanted but no account, or a failure: the typed balance, with the reason
+    await admin.put("/api/cash-flow/settings", { balanceSource: "quickbooks", bankAccountIds: [] });
+    accounts = [];
+    expect((await admin.get("/api/cash-flow?refresh=1")).json.cashNow).toMatchObject({ source: "manual", totalCents: 25000, fallback: "no_accounts" });
+    accounts = [{ Id: "b1", Name: "Chèque AKAB", CurrentBalance: 5 }];
+    accountsFail = true;
+    expect((await admin.get("/api/cash-flow?refresh=1")).json.cashNow).toMatchObject({ source: "manual", fallback: "failed" });
+    accountsFail = false;
+    r = (await admin.get("/api/cash-flow?refresh=1")).json;
+    expect(r.cashNow).toMatchObject({ source: "quickbooks", totalCents: 500 });
+    // the old address of the page keeps its routes
+    expect((await admin.get("/api/vendor-payments/summary")).status).toBe(200);
+    expect((await admin.get("/api/vendor-payments/forecast?days=30")).status).toBe(200);
+    expect((await admin.get("/api/vendor-payments/recurring")).status).toBe(200);
+  });
+
+  it("detects a vendor paid monthly, projects it as an estimate, confirms it into a recurring payment (not counted twice) and ignores another", async () => {
+    const admin = await signIn("admin@akab.local");
+    const tech = await signIn("tech@akab.local");
+    await cleanSlate();
+    accounts = [{ Id: "b1", Name: "Chèque AKAB", CurrentBalance: 1000 }];
+    purchases = [
+      ...[30, 60, 90, 120].map((n, i) => purchase(`h${i}`, "Hydro-Test", day(-n), 110)),
+      ...[30, 60, 90].map((n, i) => purchase(`c${i}`, "Café Lune", day(-n), 45)),
+      // a one-off is not recurring
+      purchase("g1", "Garage Test", day(-40), 900),
+    ];
+    expect((await tech.post("/api/cash-flow/detections/refresh")).status).toBe(403);
+    const refreshed = await admin.post("/api/cash-flow/detections/refresh");
+    expect(refreshed.status).toBe(200);
+    expect(refreshed.json).toMatchObject({ added: 2, found: 2 });
+    const list = (await admin.get("/api/cash-flow/detections")).json.detections;
+    expect(list.map((d: any) => d.vendorName).sort()).toEqual(["Café Lune", "Hydro-Test"]);
+    const hydro = list.find((d: any) => d.vendorName === "Hydro-Test");
+    expect(hydro).toMatchObject({ cadence: "monthly", amountCents: 11000, status: "pending", occurrences: 4 });
+    // a second pass changes nothing
+    expect((await admin.post("/api/cash-flow/detections/refresh")).json).toMatchObject({ added: 0, removed: 0 });
+
+    // pending: projected as an estimate, month after month
+    let found = await eventsOf(admin, "Hydro-Test");
+    expect(found.length).toBeGreaterThanOrEqual(3);
+    expect(found.every((e) => e.kind === "out" && e.estimated === true && e.category === "detected" && e.cents === 11000)).toBe(true);
+    expect(new Set(found.map((e) => e.date.slice(0, 7))).size).toBe(found.length);
+
+    // confirmed (amount edited): a recurring payment, and no longer an estimate of its own: never twice
+    expect((await tech.post(`/api/cash-flow/detections/${hydro.id}/confirm`, {})).status).toBe(403);
+    const confirmed = await admin.post(`/api/cash-flow/detections/${hydro.id}/confirm`, { amountCents: 12000 });
+    expect(confirmed.status).toBe(200);
+    expect(confirmed.json.recurring).toMatchObject({ name: "Hydro-Test", frequency: "monthly", amountCents: 12000 });
+    expect((await admin.post(`/api/cash-flow/detections/${hydro.id}/confirm`, {})).status).toBe(409);
+    found = await eventsOf(admin, "Hydro-Test");
+    expect(found.length).toBeGreaterThanOrEqual(3);
+    expect(found.every((e) => e.category === "recurring" && !e.estimated && e.cents === 12000)).toBe(true);
+    expect(new Set(found.map((e) => e.date.slice(0, 7))).size).toBe(found.length);
+    // a refresh keeps the decision
+    await admin.post("/api/cash-flow/detections/refresh");
+    expect((await admin.get("/api/cash-flow/detections")).json.detections.find((d: any) => d.vendorName === "Hydro-Test")).toMatchObject({ status: "confirmed" });
+
+    // ignored: never projected
+    const cafe = list.find((d: any) => d.vendorName === "Café Lune");
+    expect((await eventsOf(admin, "Café Lune")).length).toBeGreaterThan(0);
+    expect((await admin.post(`/api/cash-flow/detections/${cafe.id}/ignore`)).status).toBe(200);
+    expect(await eventsOf(admin, "Café Lune")).toEqual([]);
+    await admin.post("/api/cash-flow/detections/refresh");
+    expect((await admin.get("/api/cash-flow/detections")).json.detections.find((d: any) => d.vendorName === "Café Lune")).toMatchObject({ status: "ignored" });
+    await cleanSlate();
+  });
+
+  it("does not count a detected payment where an unpaid bill of the same vendor already falls", async () => {
+    const admin = await signIn("admin@akab.local");
+    await cleanSlate();
+    purchases = [30, 60, 90].map((n, i) => purchase(`l${i}`, "Loyer-Test", day(-n), 2000));
+    await admin.post("/api/cash-flow/detections/refresh");
+    const [det] = await db().select().from(schema.cashflowDetections);
+    const { projectDetection } = await import("../server/lib/recurringDetect.ts");
+    const dates = projectDetection({ cadence: det.cadence as any, day: det.day ?? 1, lastDate: det.lastDate }, day(0), day(125));
+    expect(dates.length).toBeGreaterThanOrEqual(3);
+    const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+    // the first coming payment is already a bill of the vendor, due three days later
+    await db().insert(schema.vendorBills).values({ quickbooksId: "bill-loyer", qbVendorId: det.qbVendorId, vendorName: "Loyer-Test", issuedOn: day(-5), dueOn: addDays(dates[0], 3), totalCents: 200000, balanceCents: 200000 });
+    const found = await eventsOf(admin, "Loyer-Test");
+    expect(found.some((e) => e.category === "detected" && e.date === dates[0])).toBe(false);
+    expect(found.filter((e) => e.category === "bills")).toHaveLength(1);
+    expect(found.some((e) => e.category === "detected" && e.date === dates[1])).toBe(true);
+    await cleanSlate();
+  });
+
+  it("counts the contracts future recurring charges as money in, and shows only the payroll total", async () => {
+    const admin = await signIn("admin@akab.local");
+    const tech = await signIn("tech@akab.local");
+    await cleanSlate();
+    const [client] = await db().select().from(schema.clients).limit(1);
+    const [k] = await db().insert(schema.clientContracts).values({ clientId: client.id, name: "Soutien flux", billingMode: "monthly", startDate: "2025-01-01", endDate: "2036-12-31", billingPeriod: "monthly" }).returning();
+    await db().insert(schema.contractServices).values({ contractId: k.id, name: "Poste géré", kind: "recurring", priceCents: 5000, quantity: 3, addedOn: "2025-01-01" });
+    try {
+      const nextMonth = day(35).slice(0, 7);
+      const r = (await admin.get(`/api/cash-flow?month=${nextMonth}`)).json;
+      const ev = r.days.flatMap((d: any) => d.events).filter((e: any) => e.category === "contracts" && e.label.includes("Soutien flux"));
+      expect(ev).toHaveLength(1);
+      expect(ev[0]).toMatchObject({ kind: "in", cents: 15000, estimated: true });
+      const card = r.months.find((m: any) => m.month === nextMonth);
+      expect(card.byCategory.contracts).toBeGreaterThanOrEqual(15000);
+      expect(card.inCents).toBeGreaterThanOrEqual(15000);
+      // payroll: only the total, never a person
+      expect(r.payroll).toHaveProperty("cents");
+      expect(JSON.stringify(r)).not.toContain("employees");
+      expect((await tech.get("/api/vendor-payments/payroll")).status).toBe(403);
+    } finally {
+      await db().delete(schema.clientContracts).where(eq(schema.clientContracts.id, k.id));
+    }
+  });
+});
+
 describe("quotes feed the sales pipeline", () => {
   const find = async (admin: Agent, quoteId: string) => {
     const q = (await admin.get(`/api/quotes/${quoteId}`)).json;

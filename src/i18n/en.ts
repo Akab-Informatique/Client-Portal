@@ -422,7 +422,7 @@ const en: Dict = {
     tv: "Dashboard TV",
     approvals: "Approvals",
     contracts: "Contracts",
-    vendorPayments: "Vendor payments",
+    vendorPayments: "Cash flow tracking",
     team: "Team",
     pipeline: "Operations",
     myTools: "Utilities",

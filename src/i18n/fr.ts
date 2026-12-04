@@ -420,7 +420,7 @@ const fr = {
     tv: "Dashboard TV",
     approvals: "Approbation",
     contracts: "Contrats",
-    vendorPayments: "Paiements fournisseurs",
+    vendorPayments: "Suivi du cash flow",
     team: "Équipe",
     pipeline: "Opérations",
     myTools: "Utilitaires",

@@ -10,6 +10,7 @@ import { quickbooksSettings } from "../lib/billing.ts";
 import { errText, QuickBooksError } from "../lib/quickbooks.ts";
 import { billsSummary, billView, pullBills } from "../lib/vendorBills.ts";
 import { cashForecast, forecastSettings, saveForecastSettings } from "../lib/cashForecast.ts";
+import { resetCashNowCache } from "../lib/cashNow.ts";
 import { AVERAGE_WEEKS, payrollTable } from "../lib/payroll.ts";
 import { parseSheet } from "../lib/recurringPayments.ts";
 
@@ -30,7 +31,7 @@ const zRecurring = z.object({
   name: z.string().trim().min(1).max(200),
   /** dollars, as typed; none = not known yet */
   amountCents: z.number().int().min(0).max(10_000_000_000).nullable().optional(),
-  frequency: z.enum(["weekly", "monthly", "yearly"]).default("monthly"),
+  frequency: z.enum(["weekly", "monthly", "quarterly", "yearly"]).default("monthly"),
   dayOfMonth: z.number().int().min(1).max(31).nullable().optional(),
   weekday: z.number().int().min(1).max(7).nullable().optional(),
   month: z.number().int().min(1).max(12).nullable().optional(),
@@ -100,6 +101,7 @@ export const vendorPaymentRoutes = new Hono<AppEnv>()
       ...(p.lateDelayDays !== undefined ? { lateDelayDays: p.lateDelayDays } : {}),
       ...(p.payrollWeekday !== undefined ? { payrollWeekday: p.payrollWeekday } : {}),
     });
+    resetCashNowCache();
     await audit(a.user.id, "vendor_forecast.settings", null, { payDelayDays: n.payDelayDays, lateDelayDays: n.lateDelayDays });
     return c.json(n);
   })
