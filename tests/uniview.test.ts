@@ -77,6 +77,8 @@ describe("Uniview (Datto Backup portal, read only)", () => {
       seen.push(`${init.method} ${init.headers.authorization}`);
       if (u.includes("/v1/customers")) return json([{ id: "c1", name: "Icodev" }]);
       if (u.includes("/v1/appliances")) return json([{ customer_id: "c1", asset_tag: "A1", name: "Recovery-Series", is_online: true, total_mb_size: 1000, total_mb_free: 80, version: "10.1" }, { customer_id: "c1", asset_tag: "A2", name: "Hors ligne", is_online: false, total_mb_size: 1000, total_mb_free: 900 }]);
+      if (u.includes("/api/epb/v1/assets")) return json([{ id: "e1", name: "PORTABLE-1", customerId: "c1", customerName: "Icodev", licenseType: "Workstation", status: "Active", os: "Windows 11", backupEnabled: true, lastSuccessfulBackupTimestamp: ago(30) }, { id: "e2", name: "PORTABLE-2", customerId: "c1", status: "Active", backupEnabled: true, lastSuccessfulBackupTimestamp: ago(300) }, { id: "e3", name: "VIEUX", customerId: "c1", backupEnabled: false }]);
+      if (u.includes("/v1/entra/domains")) return json([{ msId: "m1", internalId: "i1", name: "icodev.com", mappedCustomerName: "Icodev", backupStatusForLast7Days: "Successful", last30Backups: [{ backupStatus: "Successful", backupTimestamp: ago(60) }, { backupStatus: "Successful", backupTimestamp: ago(4) }] }]);
       if (u.includes("/v1/assets")) {
         return json([
           { asset_tag: "A1", name: "SRV-OK", type: "Windows", key: "k1", last_backup: { complete_time: ago(3), status: "Successful" } },
@@ -100,6 +102,12 @@ describe("Uniview (Datto Backup portal, read only)", () => {
       expect(ov.devices.find((d: any) => d.id === "A2")).toMatchObject({ health: "critical", reasons: ["device_offline"] });
       expect(ov.devices.find((d: any) => d.id === "CLOUD")).toMatchObject({ kind: "assets", health: "critical" });
       expect(ov.devices.find((d: any) => d.id === "d1")).toMatchObject({ kind: "saas", health: "critical" });
+      // endpoints: 30 h is fine for a laptop, 300 h is not; a disabled one is paused; one line per customer
+      const epb = ov.devices.find((d: any) => d.id === "epb:c1");
+      expect(epb).toMatchObject({ kind: "endpoint", client: "Icodev", health: "critical" });
+      expect(epb.assets.map((x: any) => [x.name, x.health])).toEqual([["PORTABLE-1", "ok"], ["PORTABLE-2", "critical"], ["VIEUX", "paused"]]);
+      // 365 backup domain: the latest of the last 30 runs decides
+      expect(ov.devices.find((d: any) => d.id === "i1")).toMatchObject({ kind: "saas", health: "ok" });
       // one token for the test and one for the page (calls made together share it), only GETs, always the bearer
       expect(tokenCalls).toBe(2);
       expect(seen.every((s) => s === "GET Bearer TOK")).toBe(true);

@@ -10,6 +10,7 @@ export const fr = {
     health: { ok: "OK", warning: "À surveiller", critical: "Critique", paused: "En pause" },
     reason: {
       no_backup: "Aucune sauvegarde",
+      backup_disabled: "Sauvegarde désactivée",
       backup_failed: "Dernière sauvegarde en échec",
       backup_warning: "Dernière sauvegarde avec avertissement",
       replication_failed: "Réplication en échec",
@@ -31,7 +32,7 @@ export const fr = {
     assets: "système(s) protégé(s)",
     free: "{{pct}} % libre",
     alertsCount: "{{count}} alerte(s)",
-    kind: { appliance: "Appareil", assets: "Systèmes", saas: "Nuage (365 / Google)" },
+    kind: { appliance: "Appareil", assets: "Systèmes", saas: "Nuage (365 / Google)", endpoint: "Postes (Endpoint Backup)" },
     lastBackup: "Dernière sauvegarde",
     never: "jamais",
     updatedAt: "Mis à jour {{when}}",
@@ -65,6 +66,7 @@ export const en = {
     health: { ok: "OK", warning: "Watch", critical: "Critical", paused: "Paused" },
     reason: {
       no_backup: "No backup",
+      backup_disabled: "Backup disabled",
       backup_failed: "Last backup failed",
       backup_warning: "Last backup had a warning",
       replication_failed: "Replication failed",
@@ -86,7 +88,7 @@ export const en = {
     assets: "protected system(s)",
     free: "{{pct}} % free",
     alertsCount: "{{count}} alert(s)",
-    kind: { appliance: "Appliance", assets: "Systems", saas: "Cloud (365 / Google)" },
+    kind: { appliance: "Appliance", assets: "Systems", saas: "Cloud (365 / Google)", endpoint: "Computers (Endpoint Backup)" },
     lastBackup: "Last backup",
     never: "never",
     updatedAt: "Updated {{when}}",

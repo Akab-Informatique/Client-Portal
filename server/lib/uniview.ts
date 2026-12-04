@@ -171,7 +171,7 @@ export type UniviewAlert = { severity: string; type: string; message: string; at
 export type UniviewDevice = {
   /** appliance asset tag, the tag of cloud / endpoint assets, or a Spanning domain id */
   id: string;
-  kind: "appliance" | "assets" | "saas";
+  kind: "appliance" | "assets" | "saas" | "endpoint";
   name: string;
   client: string;
   online: boolean | null;
@@ -185,9 +185,11 @@ export type UniviewDevice = {
 
 const WARN_H = 26;
 const CRIT_H = 50;
+/** Laptops are often off: an endpoint is late after 3 days and critical after 7 */
+const ENDPOINT_LIMITS = { warn: 72, crit: 168 };
 
 /** A protected system: failed = critical, warning = warning, a backup older than 26 h = warning, older than 50 h or none = critical, a failed replication = warning */
-export function assetHealth(a: { lastBackup: string | null; status: string; replication: string }, now = Date.now()): { health: Health; reasons: string[]; ageHours: number | null } {
+export function assetHealth(a: { lastBackup: string | null; status: string; replication: string }, now = Date.now(), limits: { warn: number; crit: number } = { warn: WARN_H, crit: CRIT_H }): { health: Health; reasons: string[]; ageHours: number | null } {
   const age = a.lastBackup ? (now - Date.parse(a.lastBackup)) / 3_600_000 : null;
   const reasons: string[] = [];
   let health: Health = "ok";
@@ -202,10 +204,10 @@ export function assetHealth(a: { lastBackup: string | null; status: string; repl
   if (age == null) {
     health = worst(health, "critical");
     reasons.push("no_backup");
-  } else if (age > CRIT_H) {
+  } else if (age > limits.crit) {
     health = worst(health, "critical");
     reasons.push("backup_old");
-  } else if (age > WARN_H) {
+  } else if (age > limits.warn) {
     health = worst(health, "warning");
     reasons.push("backup_late");
   }
@@ -259,6 +261,28 @@ export function mapDomain(d: Record<string, unknown>, customers: Map<string, str
   return mapDevice({ id: str(d.id), kind: "saas", name: str(d.name), client: customers.get(str(d.customerId)) ?? "", online: null, freePct: null, version: "" }, [asset], []);
 }
 
+const norm = (status: string) => (/fail|error/i.test(status) ? "Failed" : /warn|partial|problem/i.test(status) ? "Warning" : status);
+
+/** Endpoint Backup (/api/epb/v1/assets): the computers protected by the agent, one line per customer */
+export function mapEndpoint(raw: Record<string, unknown>, now = Date.now()): UniviewAsset {
+  const lastBackup = when(raw.lastSuccessfulBackupTimestamp);
+  const status = norm(str(raw.status));
+  const off = raw.backupEnabled === false;
+  const h = off ? { health: "paused" as Health, reasons: ["backup_disabled"], ageHours: lastBackup ? (now - Date.parse(lastBackup)) / 3_600_000 : null } : assetHealth({ lastBackup, status, replication: "" }, now, ENDPOINT_LIMITS);
+  return { id: str(raw.id), name: first(raw.name, raw.id), kind: first(raw.licenseType, "Endpoint"), ip: first(raw.os), lastBackup, ageHours: hoursOf(h.ageHours), status: str(raw.status), replication: "", health: h.health, reasons: h.reasons };
+}
+
+/** Microsoft Entra / 365 backup domains (/v1/entra/domains): health from the latest of the last 30 backups */
+export function mapEntra(d: Record<string, unknown>, now = Date.now()): UniviewDevice {
+  const runs = (Array.isArray(d.last30Backups) ? (d.last30Backups as unknown[]) : []).map(rec).sort((a, b) => Date.parse(str(b.backupTimestamp)) - Date.parse(str(a.backupTimestamp)));
+  const last = runs[0];
+  const lastBackup = when(last?.backupTimestamp);
+  const status = norm(first(last?.backupStatus, d.backupStatusForLast7Days));
+  const h = assetHealth({ lastBackup, status, replication: "" }, now);
+  const asset: UniviewAsset = { id: str(d.msId), name: str(d.name), kind: "saas", ip: first(d.licenseSubtype), lastBackup, ageHours: hoursOf(h.ageHours), status, replication: "", health: h.health, reasons: h.reasons };
+  return mapDevice({ id: first(d.internalId, d.msId), kind: "saas", name: str(d.name), client: first(d.mappedCustomerName), online: null, freePct: null, version: "" }, [asset], []);
+}
+
 export async function univiewOverview() {
   const s = await univiewSettings();
   if (!univiewReady(s)) throw new UniviewError("uniview_not_configured");
@@ -268,12 +292,14 @@ export async function univiewOverview() {
       if (e instanceof UniviewError && e.code === "uniview_unauthorized") throw e;
       return empty;
     });
-  const [customers, appliances, assets, alerts, domains] = await Promise.all([
+  const [customers, appliances, assets, alerts, domains, epb, entra] = await Promise.all([
     all(s, "/v1/customers"),
     all(s, "/v1/appliances"),
     all(s, "/v1/assets?include[backups]=last"),
     soft(all(s, "/v1/backupiq/alerts?is_dismissed=false&is_muted=false"), [] as Record<string, unknown>[]),
     soft(all(s, "/v2/spanning/domains"), [] as Record<string, unknown>[]),
+    soft(all(s, "/api/epb/v1/assets"), [] as Record<string, unknown>[]),
+    soft(all(s, "/v1/entra/domains"), [] as Record<string, unknown>[]),
   ]);
   const names = new Map(customers.map((c) => [str(c.id), str(c.name)]));
   const alertsBy = new Map<string, UniviewAlert[]>();
@@ -304,8 +330,16 @@ export async function univiewOverview() {
     devices.push(mapDevice({ id: tag, kind: "assets", name: tag || "—", client: names.get(str(rows[0]?.customer_id)) ?? "", online: null, freePct: null, version: "" }, rows.map((r) => mapAsset(r, now)), alertsBy.get(tag) ?? []));
   }
   for (const d of domains) devices.push(mapDomain(d, names, now));
+  for (const d of entra) devices.push(mapEntra(d, now));
+  // Endpoint Backup: one line per customer with its computers
+  const byCustomer = new Map<string, Record<string, unknown>[]>();
+  for (const a of epb) byCustomer.set(str(a.customerId), [...(byCustomer.get(str(a.customerId)) ?? []), a]);
+  for (const [cid, rows] of byCustomer) {
+    const client = first(names.get(cid), rows[0]?.customerName);
+    devices.push(mapDevice({ id: `epb:${cid}`, kind: "endpoint", name: client || "Endpoint Backup", client, online: null, freePct: null, version: "" }, rows.map((r) => mapEndpoint(r, now)), []));
+  }
   // what each call returned: shown when the page is empty, to tell which one comes back with nothing
-  const diag = { customers: customers.length, appliances: appliances.length, assets: assets.length, alerts: alerts.length, domains: domains.length, shapes: Object.fromEntries(shapes) };
+  const diag = { customers: customers.length, appliances: appliances.length, assets: assets.length, alerts: alerts.length, domains: domains.length, endpoints: epb.length, entra: entra.length, shapes: Object.fromEntries(shapes) };
   return { devices, diag, fetchedAt: new Date().toISOString() };
 }
 

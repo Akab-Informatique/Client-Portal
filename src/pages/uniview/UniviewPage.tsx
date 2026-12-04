@@ -12,8 +12,8 @@ import { cn } from "@/lib/utils";
 type Health = "ok" | "warning" | "critical" | "paused";
 type Asset = { id: string; name: string; kind: string; ip: string; lastBackup: string | null; ageHours: number | null; status: string; replication: string; health: Health; reasons: string[] };
 type Alert = { severity: string; type: string; message: string; at: string | null; asset: string };
-type Device = { id: string; kind: "appliance" | "assets" | "saas"; name: string; client: string; online: boolean | null; freePct: number | null; version: string; alerts: Alert[]; assets: Asset[]; health: Health; reasons: string[] };
-type Overview = { devices: Device[]; diag?: { customers: number; appliances: number; assets: number; alerts: number; domains: number; shapes: Record<string, string> }; fetchedAt: string };
+type Device = { id: string; kind: "appliance" | "assets" | "saas" | "endpoint"; name: string; client: string; online: boolean | null; freePct: number | null; version: string; alerts: Alert[]; assets: Asset[]; health: Health; reasons: string[] };
+type Overview = { devices: Device[]; diag?: { customers: number; appliances: number; assets: number; alerts: number; domains: number; endpoints: number; entra: number; shapes: Record<string, string> }; fetchedAt: string };
 type Status = { configured: boolean; enabled: boolean; ready: boolean };
 type Filter = "all" | "ok" | "warning" | "critical";
 
