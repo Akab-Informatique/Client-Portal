@@ -4166,3 +4166,40 @@ export const mondaySyncState = pgTable("monday_sync_state", {
   lastError: text("last_error"),
   counts: jsonb("counts").$type<Record<string, number>>().notNull().default({}),
 });
+
+/** The alert ticket of a Uniview backup problem (one per customer line while the problem lasts; see server/lib/univiewAuto.ts) */
+export const univiewTickets = pgTable(
+  "uniview_tickets",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** The Uniview line: an appliance tag, epb:<customer id>, a domain id */
+    lineId: text("line_id").notNull(),
+    clientId: uuid("client_id").references(() => clients.id, { onDelete: "set null" }),
+    ticketId: integer("ticket_id"),
+    /** pending (seen once, not confirmed) | open | closed */
+    state: text("state").notNull().default("pending"),
+    strikes: integer("strikes").notNull().default(1),
+    healthyStrikes: integer("healthy_strikes").notNull().default(0),
+    signature: text("signature").notNull().default(""),
+    includedSupport: boolean("included_support"),
+    openedAt: timestamp("opened_at", { withTimezone: true }),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    createdAt: created(),
+  },
+  (t) => [index("uniview_tickets_line_idx").on(t.lineId, t.state)],
+);
+
+/** A technician said "OK, seen" to a backup alert: it does not pop up for them again (a new alert is a new row) */
+export const univiewAcks = pgTable(
+  "uniview_acks",
+  {
+    alertId: uuid("alert_id")
+      .notNull()
+      .references(() => univiewTickets.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: created(),
+  },
+  (t) => [primaryKey({ columns: [t.alertId, t.userId] })],
+);

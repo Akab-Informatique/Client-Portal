@@ -4011,6 +4011,7 @@ const en: Dict = {
       quickActions: "Quick actions",
       clock: "Clock",
       systemStatus: "Service status",
+      backups: "Backups",
     },
     widgetDesc: {
       welcome: "Greeting and summary of the day",
@@ -4020,6 +4021,7 @@ const en: Dict = {
       quickActions: "Shortcuts to common tasks",
       clock: "Local time and date",
       systemStatus: "Portal service status",
+      backups: "Uniview backup health at a glance",
     },
     stats: {
       clients: "Active clients",
@@ -4030,6 +4032,9 @@ const en: Dict = {
     noMessages: "No messages yet.",
     viewAll: "View all",
     portalApi: "Portal API",
+    backupsOpen: "Open Uniview",
+    backupsOff: "Uniview is not connected or not answering.",
+    backupTickets: "{{count}} open backup ticket(s)",
     database: "Database",
     email: "Email",
     online: "Online",

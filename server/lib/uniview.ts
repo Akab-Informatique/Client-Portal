@@ -33,18 +33,20 @@ export type UniviewSettings = {
   clientId: string;
   clientSecret: string | null;
   lastTest?: { ok: boolean; at: string; error?: string; detail?: string; devices?: number };
+  /** Alert tickets made by the portal itself (off until switched on; server/lib/univiewAuto.ts) */
+  automation: { enabled: boolean; /** user ids who get the alerts; none = everyone with the Uniview right */ recipients?: string[] | null; lastRun?: { at: string; ok: boolean; opened: number; closed: number; updated: number; unmatched: string[]; error?: string } };
 };
 
 export async function univiewSettings(): Promise<UniviewSettings> {
   const [row] = await db().select().from(schema.integrations).where(eq(schema.integrations.provider, UNIVIEW_PROVIDER));
-  const c = (row?.config ?? {}) as { clientId?: string; lastTest?: UniviewSettings["lastTest"] };
+  const c = (row?.config ?? {}) as { clientId?: string; lastTest?: UniviewSettings["lastTest"]; automation?: UniviewSettings["automation"] };
   let secret: string | null = null;
   try {
     secret = row?.secret ? unseal(row.secret) : null;
   } catch {
     secret = null;
   }
-  return { enabled: row?.enabled ?? false, clientId: c.clientId ?? "", clientSecret: secret, lastTest: c.lastTest };
+  return { enabled: row?.enabled ?? false, clientId: c.clientId ?? "", clientSecret: secret, lastTest: c.lastTest, automation: c.automation ?? { enabled: false } };
 }
 
 const cache = new Map<string, { at: number; value: unknown }>();
@@ -58,7 +60,7 @@ export async function saveUniviewSettings(actorId: string | null, p: Partial<Uni
   const next = { ...(await univiewSettings()), ...p };
   const values = {
     enabled: next.enabled,
-    config: { clientId: next.clientId, lastTest: next.lastTest },
+    config: { clientId: next.clientId, lastTest: next.lastTest, automation: next.automation },
     secret: next.clientSecret ? seal(next.clientSecret) : null,
     updatedBy: actorId,
     updatedAt: new Date(),
@@ -67,7 +69,7 @@ export async function saveUniviewSettings(actorId: string | null, p: Partial<Uni
     .insert(schema.integrations)
     .values({ provider: UNIVIEW_PROVIDER, ...values })
     .onConflictDoUpdate({ target: schema.integrations.provider, set: values });
-  forgetUniviewCache();
+  if (Object.keys(p).some((k) => k !== "automation")) forgetUniviewCache();
 }
 
 export const univiewReady = (s: UniviewSettings) => s.enabled && Boolean(s.clientId && s.clientSecret);
@@ -166,6 +168,8 @@ export type UniviewAsset = {
   replication: string;
   health: Health;
   reasons: string[];
+  /** Everything else the portal says about it (shown in the window), keys are text keys of the page */
+  info: Record<string, string>;
 };
 export type UniviewAlert = { severity: string; type: string; message: string; at: string | null; asset: string };
 export type UniviewDevice = {
@@ -218,6 +222,9 @@ export function assetHealth(a: { lastBackup: string | null; status: string; repl
   return { health, reasons, ageHours: age };
 }
 
+const bytesText = (n: number) => (n >= 1024 ** 4 ? `${(n / 1024 ** 4).toFixed(2)} TB` : n >= 1024 ** 3 ? `${(n / 1024 ** 3).toFixed(1)} GB` : n > 0 ? `${Math.round(n / 1024 ** 2)} MB` : "");
+/** Keeps only the filled values */
+const info = (o: Record<string, unknown>): Record<string, string> => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === "boolean" ? (v ? "yes" : "no") : str(v)]).filter(([, v]) => v));
 const hoursOf = (h: number | null) => (h == null ? null : Math.round(h * 10) / 10);
 
 export const mapAsset = (raw: Record<string, unknown>, now = Date.now()): UniviewAsset => {
@@ -226,7 +233,7 @@ export const mapAsset = (raw: Record<string, unknown>, now = Date.now()): Univie
   const status = str(lb.status);
   const replication = str(lb.replication_status);
   const h = assetHealth({ lastBackup, status, replication }, now);
-  return { id: first(raw.key, raw.name), name: first(raw.name, raw.ip, raw.key), kind: str(raw.type), ip: str(raw.ip), lastBackup, ageHours: hoursOf(h.ageHours), status, replication, health: h.health, reasons: h.reasons };
+  return { id: first(raw.key, raw.name), name: first(raw.name, raw.ip, raw.key), kind: str(raw.type), ip: str(raw.ip), lastBackup, ageHours: hoursOf(h.ageHours), status, replication, health: h.health, reasons: h.reasons, info: info({ mac: raw.mac, key: raw.key, started: when(lb.start_time), backupType: lb.type, size: bytesText(num(lb.size)), assetTag: raw.asset_tag }) };
 };
 
 const sev = (s: string): Health => (/alarm|critical/i.test(s) ? "critical" : "warning");
@@ -257,7 +264,7 @@ export function mapDomain(d: Record<string, unknown>, customers: Map<string, str
   const rawStatus = first(lb.status, d.lastBackupStatus);
   const status = /fail|error/i.test(rawStatus) ? "Failed" : /warn|partial/i.test(rawStatus) ? "Warning" : rawStatus;
   const h = assetHealth({ lastBackup, status, replication: "" }, now);
-  const asset: UniviewAsset = { id: str(d.id), name: str(d.name), kind: "saas", ip: "", lastBackup, ageHours: hoursOf(h.ageHours), status, replication: "", health: h.health, reasons: h.reasons };
+  const asset: UniviewAsset = { id: str(d.id), name: str(d.name), kind: "saas", ip: "", lastBackup, ageHours: hoursOf(h.ageHours), status, replication: "", health: h.health, reasons: h.reasons, info: info({ region: d.region, seats: d.numberOfUsers, licensesUsed: d.numberOfLicensesInUse, expires: when(d.expirationDate) }) };
   return mapDevice({ id: str(d.id), kind: "saas", name: str(d.name), client: customers.get(str(d.customerId)) ?? "", online: null, freePct: null, version: "" }, [asset], []);
 }
 
@@ -269,7 +276,7 @@ export function mapEndpoint(raw: Record<string, unknown>, now = Date.now()): Uni
   const status = norm(str(raw.status));
   const off = raw.backupEnabled === false;
   const h = off ? { health: "paused" as Health, reasons: ["backup_disabled"], ageHours: lastBackup ? (now - Date.parse(lastBackup)) / 3_600_000 : null } : assetHealth({ lastBackup, status, replication: "" }, now, ENDPOINT_LIMITS);
-  return { id: str(raw.id), name: first(raw.name, raw.id), kind: first(raw.licenseType, "Endpoint"), ip: first(raw.os), lastBackup, ageHours: hoursOf(h.ageHours), status: str(raw.status), replication: "", health: h.health, reasons: h.reasons };
+  return { id: str(raw.id), name: first(raw.name, raw.id), kind: first(raw.licenseType, "Endpoint"), ip: first(raw.os), lastBackup, ageHours: hoursOf(h.ageHours), status: str(raw.status), replication: "", health: h.health, reasons: h.reasons, info: info({ os: raw.os, license: raw.licenseType, storage: bytesText(num(raw.storageUsedBytes)), backupEnabled: raw.backupEnabled, lastOnline: when(raw.lastOnlineTimestamp), created: when(raw.createdTimestamp), policy: raw.policyId, mac: raw.mac, id: raw.id }) };
 }
 
 /** Microsoft Entra / 365 backup domains (/v1/entra/domains): health from the latest of the last 30 backups */
@@ -279,7 +286,7 @@ export function mapEntra(d: Record<string, unknown>, now = Date.now()): UniviewD
   const lastBackup = when(last?.backupTimestamp);
   const status = norm(first(last?.backupStatus, d.backupStatusForLast7Days));
   const h = assetHealth({ lastBackup, status, replication: "" }, now);
-  const asset: UniviewAsset = { id: str(d.msId), name: str(d.name), kind: "saas", ip: first(d.licenseSubtype), lastBackup, ageHours: hoursOf(h.ageHours), status, replication: "", health: h.health, reasons: h.reasons };
+  const asset: UniviewAsset = { id: str(d.msId), name: str(d.name), kind: "saas", ip: first(d.licenseSubtype), lastBackup, ageHours: hoursOf(h.ageHours), status, replication: "", health: h.health, reasons: h.reasons, info: info({ region: d.region, seats: d.numberOfSeats, licensesUsed: d.numberOfUsedLicenses, expires: when(d.expirationDate), problems: last?.problemsCount }) };
   return mapDevice({ id: first(d.internalId, d.msId), kind: "saas", name: str(d.name), client: first(d.mappedCustomerName), online: null, freePct: null, version: "" }, [asset], []);
 }
 
@@ -341,6 +348,28 @@ export async function univiewOverview() {
   // what each call returned: shown when the page is empty, to tell which one comes back with nothing
   const diag = { customers: customers.length, appliances: appliances.length, assets: assets.length, alerts: alerts.length, domains: domains.length, endpoints: epb.length, entra: entra.length, shapes: Object.fromEntries(shapes) };
   return { devices, diag, fetchedAt: new Date().toISOString() };
+}
+
+export type UniviewBackup = { start: string | null; end: string | null; sizeBytes: number; type: string; status: string; replication: string };
+
+/** The last two weeks of backups of one protected system (appliance assets only; the key comes from the page's own data) */
+export async function univiewBackups(assetKey: string): Promise<UniviewBackup[]> {
+  const s = await univiewSettings();
+  if (!univiewReady(s)) throw new UniviewError("uniview_not_configured");
+  const from = new Date(Date.now() - 14 * 86_400_000).toISOString();
+  const rows = await all(s, `/v1/backups?asset_key=${encodeURIComponent(assetKey)}&start_time_from=${encodeURIComponent(from)}`);
+  return rows
+    .map((r) => ({ start: when(r.start_time), end: when(r.complete_time), sizeBytes: num(r.size), type: str(r.type), status: str(r.status), replication: str(r.replication_status) }))
+    .sort((a, b) => Date.parse(b.start ?? "") - Date.parse(a.start ?? ""))
+    .slice(0, 30);
+}
+
+/** Counts for the dashboard widget (devices = protected systems; a line with none counts as one) */
+export async function univiewSummary() {
+  const o = await univiewOverview();
+  const units = o.devices.flatMap((d) => (d.assets.length ? d.assets.map((a) => a.health) : [d.health]));
+  const n = (h: Health) => units.filter((x) => x === h).length;
+  return { ok: n("ok"), warning: n("warning"), critical: n("critical"), paused: n("paused"), total: units.length, customers: o.devices.length, fetchedAt: o.fetchedAt };
 }
 
 export async function testUniview(actorId: string | null) {

@@ -4009,6 +4009,7 @@ const fr = {
       quickActions: "Actions rapides",
       clock: "Horloge",
       systemStatus: "État des services",
+      backups: "Sauvegardes",
     },
     widgetDesc: {
       welcome: "Salutation et résumé du jour",
@@ -4018,6 +4019,7 @@ const fr = {
       quickActions: "Raccourcis vers les tâches courantes",
       clock: "Heure locale et date",
       systemStatus: "Statut des services du portail",
+      backups: "Santé des sauvegardes Uniview en un coup d'œil",
     },
     stats: {
       clients: "Clients actifs",
@@ -4028,6 +4030,9 @@ const fr = {
     noMessages: "Aucun message pour le moment.",
     viewAll: "Tout voir",
     portalApi: "API du portail",
+    backupsOpen: "Ouvrir Uniview",
+    backupsOff: "Uniview n'est pas branché ou ne répond pas.",
+    backupTickets: "{{count}} billet(s) de sauvegarde ouvert(s)",
     database: "Base de données",
     email: "Courriel",
     online: "En ligne",

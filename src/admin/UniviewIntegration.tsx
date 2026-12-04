@@ -13,7 +13,7 @@ import { api, ApiError } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-type View = { enabled: boolean; clientId: string; hasSecret: boolean; ready: boolean; lastTest: { ok: boolean; at: string; error?: string; detail?: string; devices?: number } | null };
+type View = { enabled: boolean; clientId: string; hasSecret: boolean; ready: boolean; lastTest: { ok: boolean; at: string; error?: string; detail?: string; devices?: number } | null; automation?: { enabled: boolean; lastRun?: { at: string; ok: boolean; opened: number; closed: number; unmatched: string[]; error?: string } } };
 const KEY = ["admin", "uniview"];
 
 /** The state of the integration (the same rules as its badge) */
@@ -37,6 +37,47 @@ export function UniviewStatus() {
 }
 
 /** Admin > Integrations > UniFi: the API key (sealed, never shown again), on / off and a test. Read only. */
+function Recipients({ enabled }: { enabled: boolean }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const { data } = useQuery({ queryKey: ["admin", "uniview", "recipients"], queryFn: () => api.get<{ recipients: string[] | null; users: { id: string; name: string; email: string }[] }>("/admin/uniview/recipients") });
+  const save = useMutation({
+    mutationFn: (userIds: string[] | null) => api.put("/admin/uniview/recipients", { userIds }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["admin", "uniview", "recipients"] }),
+    onError: () => toast.error(t("common.error")),
+  });
+  if (!data) return null;
+  const all = data.recipients === null;
+  const chosen = new Set(data.recipients ?? data.users.map((u) => u.id));
+  const toggle = (id: string) => {
+    const next = new Set(chosen);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    save.mutate([...next]);
+  };
+  return (
+    <div className="space-y-2 rounded-xl border p-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm font-medium">{t("uniview.admin.recipients")}</p>
+        <label className="flex items-center gap-2 text-xs">
+          {t("uniview.admin.recipientsAll")}
+          <Switch checked={all} disabled={!enabled || save.isPending} onCheckedChange={(v) => save.mutate(v ? null : data.users.map((u) => u.id))} />
+        </label>
+      </div>
+      {!all && (
+        <div className="grid gap-1 sm:grid-cols-2">
+          {data.users.map((u) => (
+            <label key={u.id} className="flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={chosen.has(u.id)} disabled={save.isPending} onChange={() => toggle(u.id)} />
+              {u.name}
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function UniviewAdminPage() {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -60,6 +101,20 @@ export function UniviewAdminPage() {
     onSuccess: (r) => {
       if (r.ok) toast.success(t("uniview.admin.testOk", { count: r.devices ?? 0 }));
       else toast.error(t(`uniview.errors.${r.error}`, { defaultValue: t("uniview.errors.generic") }));
+      void qc.invalidateQueries({ queryKey: KEY });
+    },
+    onError: err,
+  });
+  const auto = useMutation({
+    mutationFn: (enabled: boolean) => api.put<View>("/admin/uniview/automation", { enabled }),
+    onSuccess: (n) => { qc.setQueryData(KEY, n); toast.success(t("common.saved")); },
+    onError: err,
+  });
+  const run = useMutation({
+    mutationFn: () => api.post<{ ok: boolean; opened: number; closed: number; error?: string }>("/admin/uniview/automation/run"),
+    onSuccess: (r) => {
+      if (r.ok) toast.success(t("uniview.admin.runResult", { opened: r.opened, closed: r.closed }));
+      else toast.error(r.error ?? t("common.error"));
       void qc.invalidateQueries({ queryKey: KEY });
     },
     onError: err,
@@ -126,6 +181,22 @@ export function UniviewAdminPage() {
           )}
         </div>
       </form>
+      <div className="space-y-3 border-t px-6 py-5">
+        <label className="flex items-center justify-between gap-4 text-sm font-medium">
+          {t("uniview.admin.automation")}
+          <Switch checked={s.automation?.enabled ?? false} disabled={!s.ready || auto.isPending} onCheckedChange={(v) => auto.mutate(v)} />
+        </label>
+        <p className="text-xs text-muted-foreground">{t("uniview.admin.automationHelp")}</p>
+        <Recipients enabled={s.automation?.enabled ?? false} />
+        <div className="flex flex-wrap items-center gap-3">
+          <Button type="button" variant="outline" size="sm" disabled={!s.ready || !s.automation?.enabled || run.isPending} onClick={() => run.mutate()}>
+            {run.isPending && <Loader2 className="mr-1 size-4 animate-spin" />}
+            {t("uniview.admin.runNow")}
+          </Button>
+          {s.automation?.lastRun && <span className="text-xs text-muted-foreground">{t("uniview.admin.lastRun", { when: relativeTime(s.automation.lastRun.at) })}</span>}
+        </div>
+        {!!s.automation?.lastRun?.unmatched?.length && <p className="text-xs text-amber-300">{t("uniview.admin.unmatched", { names: s.automation.lastRun.unmatched.join(", ") })}</p>}
+      </div>
     </section>
   );
 }

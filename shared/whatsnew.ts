@@ -8,6 +8,20 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-03.6",
+    date: "2026-12-03",
+    sections: [
+      {
+        fr: "Consoles TI",
+        en: "IT consoles",
+        items: [
+          { fr: "Uniview : un clic sur un appareil ouvre une fenêtre avec tous les détails et l'historique des sauvegardes des 14 derniers jours. Un nouveau widget « Sauvegardes » du tableau de bord montre la santé d'un coup d'œil et ouvre Uniview ou les billets de sauvegarde.", en: "Uniview: a click on a device opens a window with every detail and the last 14 days of backups. A new \"Backups\" dashboard widget shows the health at a glance and opens Uniview or the backup tickets." },
+          { fr: "Billets d'alerte automatiques (à activer dans Admin › Intégrations › Uniview) : un système en avertissement ou critique deux vérifications de suite ouvre un billet au nom du client, critique et dû le jour même, avec le rapport et la raison dans la description. L'équipe est avisée dans Teams, par la cloche et par une fenêtre où le technicien peut faire OK, prendre en charge ou assigner ; l'admin choisit qui les reçoit. Aucune réponse n'est envoyée au client pour l'instant.", en: "Automatic alert tickets (switch on in Admin › Integrations › Uniview): a system in warning or critical on two checks in a row opens a ticket under the client's name, critical and due the same day, with the report and the reason in its description. The team is told in Teams, by the bell and by a popup where a technician can say OK, take charge or assign it; the admin chooses who receives them. Nothing is sent to the client for now." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-03.4",
     date: "2026-12-03",
     sections: [

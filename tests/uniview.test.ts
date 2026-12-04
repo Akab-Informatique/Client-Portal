@@ -120,3 +120,85 @@ describe("Uniview (Datto Backup portal, read only)", () => {
     }
   });
 });
+
+describe("Uniview alert tickets (automation)", () => {
+  it("opens one ticket after two bad checks with the report in its description, never replies to the client, and notes the recovery", async () => {
+    const { runUniviewAutomation } = await import("../server/lib/univiewAuto.ts");
+    const { ticketSource } = await import("../server/lib/ticketSource.ts");
+    const [cl] = await db().insert(schema.clients).values({ name: "Zz Sauvegarde inc.", autotaskId: 300, active: true }).returning();
+    await db().delete(schema.clientContracts).where(eq(schema.clientContracts.clientId, cl!.id));
+    await db().update(schema.clients).set({ active: true }).where(eq(schema.clients.id, cl!.id));
+    await call("PUT", "/api/admin/uniview", { cookie: admin, body: { enabled: true, clientId: "CLIENT-ID-1", clientSecret: "SECRET-DATTO-VALUE" } });
+    // off by default: nothing happens
+    expect(await runUniviewAutomation(null)).toMatchObject({ ok: false, error: "off" });
+    expect((await call("PUT", "/api/admin/uniview/automation", { cookie: tech, body: { enabled: true } })).status).toBe(403);
+    expect((await call("PUT", "/api/admin/uniview/automation", { cookie: admin, body: { enabled: true } })).json.automation.enabled).toBe(true);
+
+    let status = "Failed";
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: any, init: any) => {
+      const u = String(url);
+      const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "paging-total-pages": "1" } });
+      if (u.includes("login.backup.net")) return json({ access_token: "TOK", expires_in: 3600 });
+      if (!u.startsWith("https://public-api.backup.net/")) return realFetch(url, init);
+      if (u.includes("/v1/customers")) return json([{ id: "c1", name: cl!.name }]);
+      if (u.includes("/v1/appliances")) return json([{ customer_id: "c1", asset_tag: "A1", name: "Recovery", is_online: true, total_mb_size: 1000, total_mb_free: 500 }]);
+      if (u.includes("/api/epb/")) return json([]);
+      if (u.includes("/v1/assets")) return json([{ asset_tag: "A1", name: "SRV-X", type: "Windows", key: "kx", last_backup: { complete_time: new Date().toISOString(), status } }]);
+      if (u.includes("/v1/backups")) return json([{ start_time: new Date().toISOString(), status, type: "Full", size: 10 }]);
+      return json([]);
+    }) as typeof fetch;
+    try {
+      const first = await runUniviewAutomation(null);
+      expect(first).toMatchObject({ ok: true, opened: 0 });
+      const second = await runUniviewAutomation(null);
+      expect(second.error).toBeUndefined();
+      expect(second).toMatchObject({ ok: true, opened: 1 });
+      const [row] = await db().select().from(schema.univiewTickets).where(eq(schema.univiewTickets.state, "open"));
+      expect(row).toMatchObject({ includedSupport: false });
+      const src = await ticketSource({ all: true });
+      const tk = await src.get(row!.ticketId!);
+      expect(tk?.title).toContain("SRV-X");
+      const o = await src.options();
+      expect(o.statuses.find((s) => s.value === tk?.status)?.kind).not.toBe("waitingCustomer");
+      expect(tk?.description).toContain("Constat");
+      expect(tk?.description).toContain("autorisation");
+      expect(o.priorities.find((p) => p.value === tk?.priority)?.kind).toBe("critical");
+      expect(tk?.dueAt.slice(0, 10)).toBe(new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto" }).format(new Date()));
+      // the popup: the technician sees it, can say OK (only for them), a client cannot see it
+      expect((await call("GET", "/api/uniview/alerts", { cookie: client })).status).toBe(403);
+      const pend = (await call("GET", "/api/uniview/alerts", { cookie: tech })).json;
+      expect(pend.alerts).toHaveLength(1);
+      const aid = pend.alerts[0].id;
+      expect((await call("POST", `/api/uniview/alerts/${aid}/ack`, { cookie: tech, body: {} })).status).toBe(200);
+      expect((await call("GET", "/api/uniview/alerts", { cookie: tech })).json.alerts).toHaveLength(0);
+      expect((await call("GET", "/api/uniview/alerts", { cookie: admin })).json.alerts).toHaveLength(1);
+      // the admin chooses who receives them
+      const rec = (await call("GET", "/api/admin/uniview/recipients", { cookie: admin })).json;
+      expect(rec.recipients).toBeNull();
+      const adminId = rec.users.find((u: any) => u.email === "admin@akab.local").id;
+      expect((await call("PUT", "/api/admin/uniview/recipients", { cookie: admin, body: { userIds: [adminId] } })).status).toBe(200);
+      expect((await call("GET", "/api/admin/uniview/recipients", { cookie: tech })).status).toBe(403);
+      // taking charge / assigning closes it for everybody
+      const person = pend.technicians[0].id;
+      expect((await call("POST", `/api/uniview/alerts/${aid}/assign`, { cookie: admin, body: { personId: "nobody-here" } })).status).toBe(400);
+      expect((await call("POST", `/api/uniview/alerts/${aid}/assign`, { cookie: admin, body: { personId: person } })).status).toBe(200);
+      expect((await call("GET", "/api/uniview/alerts", { cookie: admin })).json.alerts).toHaveLength(0);
+      // not opened twice
+      expect(await runUniviewAutomation(null)).toMatchObject({ opened: 0 });
+      // the page and the widget know about it
+      expect((await call("GET", "/api/uniview/summary", { cookie: tech })).json).toMatchObject({ critical: 1, tickets: 1 });
+      expect((await call("GET", "/api/uniview/backups?key=kx", { cookie: tech })).json.backups).toHaveLength(1);
+      // healthy twice in a row: noted, client told, closed
+      status = "Successful";
+      (await import("../server/lib/uniview.ts")).forgetUniviewCache();
+      expect(await runUniviewAutomation(null)).toMatchObject({ closed: 0 });
+      expect(await runUniviewAutomation(null)).toMatchObject({ closed: 1 });
+      const done = await src.get(row!.ticketId!);
+      expect(o.statuses.find((s) => s.value === done?.status)?.kind).not.toBe("complete");
+      expect(done?.notes.some((n) => n.text.includes("bon état") && n.internal)).toBe(true);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+});
