@@ -15268,3 +15268,291 @@ describe("cost check: vendor costs against billing", () => {
     expect(logs.some((l) => l.action === "cost_check.unlinked")).toBe(true);
   });
 });
+
+describe("GoDaddy (read only)", () => {
+  it("seals the token, tests, syncs domains (removed ones dropped), shows them as unmatched costs, links them and warns about an unlinked domain expiring soon", async () => {
+    const admin = await signIn("admin@akab.local");
+    const tech = await signIn("tech@akab.local");
+    const ymd = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString();
+    let domains = [
+      { domain: "Soon-Expiring.CA", status: "ACTIVE", expiresAt: ymd(10), autoRenew: false },
+      { domain: "late-year.com", status: "ACTIVE", expiresAt: ymd(300), autoRenew: true },
+    ];
+    const calls: { url: string; method: string; auth: string | null }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown, init: RequestInit = {}) => {
+        const u = String(url);
+        calls.push({ url: u, method: init.method ?? "GET", auth: (init.headers as Record<string, string> | undefined)?.authorization ?? null });
+        if (u.startsWith("https://api.godaddy.com/v3/domains/domain-names")) {
+          // two pages: the first carries a next link
+          if (!u.includes("pageToken")) return new Response(JSON.stringify({ items: domains.slice(0, 1), links: [{ rel: "next", href: "/v3/domains/domain-names?pageSize=200&pageToken=abc" }] }), { status: 200 });
+          return new Response(JSON.stringify({ items: domains.slice(1), links: [] }), { status: 200 });
+        }
+        return new Response("{}", { status: 404 });
+      }),
+    );
+    try {
+      expect((await tech.get("/api/admin/godaddy")).status).toBe(403);
+      expect((await tech.put("/api/admin/godaddy", { enabled: true, token: "GODADDY-SECRET-PAT" })).status).toBe(403);
+      expect((await admin.put("/api/admin/godaddy", { enabled: true })).json.error).toBe("godaddy_incomplete");
+      const saved = await admin.put("/api/admin/godaddy", { enabled: true, token: "GODADDY-SECRET-PAT" });
+      expect(saved.json).toMatchObject({ enabled: true, hasToken: true, ready: true });
+      expect(JSON.stringify(saved.json)).not.toContain("GODADDY-SECRET-PAT");
+      const [row] = await db().select().from(schema.integrations).where(eq(schema.integrations.provider, "godaddy"));
+      expect(row.secret).toBeTruthy();
+      expect(row.secret).not.toContain("GODADDY-SECRET-PAT");
+      expect(JSON.stringify(row.config)).not.toContain("GODADDY-SECRET-PAT");
+
+      expect((await admin.post("/api/admin/godaddy/test")).json).toMatchObject({ ok: true, domains: 2 });
+      const sync = await admin.post("/api/admin/godaddy/sync");
+      expect(sync.json).toMatchObject({ ok: true, domains: 2, removed: 0 });
+      let items = (await admin.get("/api/admin/godaddy/items")).json.items;
+      expect(items.map((x: any) => x.name).sort()).toEqual(["late-year.com", "soon-expiring.ca"]);
+      expect(items.find((x: any) => x.name === "soon-expiring.ca")).toMatchObject({ kind: "domain", autoRenew: false, status: "ACTIVE" });
+
+      // the connector: both unmatched, amount unknown; the one expiring within 45 days is an alert
+      let rep = (await admin.get("/api/cost-check/report")).json;
+      expect(rep.unmatched.filter((x: any) => x.connector === "godaddy").map((x: any) => x.itemKey).sort()).toEqual(["godaddy:late-year.com", "godaddy:soon-expiring.ca"]);
+      expect(rep.unmatched.find((x: any) => x.itemKey === "godaddy:late-year.com")).toMatchObject({ amountUnknown: true, vendorName: "GoDaddy" });
+      expect(rep.expiring.map((x: any) => x.itemKey)).toEqual(["godaddy:soon-expiring.ca"]);
+      expect(rep.expiring[0]).toMatchObject({ reason: "unlinked" });
+      expect(rep.expiring[0].daysLeft).toBeLessThanOrEqual(10);
+
+      // linked to a client contract line: no longer unmatched; its contract inactive: still an alert
+      const [cl] = await db().insert(schema.clients).values({ name: "Zz GoDaddy inc." }).returning();
+      const [k] = await db().insert(schema.clientContracts).values({ clientId: cl.id, name: "Services GD", type: "recurring", startDate: "2025-01-01", active: false }).returning();
+      const [line] = await db().insert(schema.contractServices).values({ contractId: k.id, name: "Domaine", kind: "recurring_yearly", priceCents: 3000, costCents: 0, addedOn: "2025-01-01" }).returning();
+      const link = await admin.post("/api/cost-check/links", { itemKey: "godaddy:soon-expiring.ca", kind: "contract_service", clientId: cl.id, targetId: line.id });
+      expect(link.status).toBe(201);
+      rep = (await admin.get("/api/cost-check/report")).json;
+      expect(rep.unmatched.some((x: any) => x.itemKey === "godaddy:soon-expiring.ca")).toBe(false);
+      expect(rep.expiring[0]).toMatchObject({ itemKey: "godaddy:soon-expiring.ca", reason: "contract_inactive" });
+      // an active contract: no alert any more
+      await db().update(schema.clientContracts).set({ active: true }).where(eq(schema.clientContracts.id, k.id));
+      rep = (await admin.get("/api/cost-check/report")).json;
+      expect(rep.expiring.some((x: any) => x.itemKey === "godaddy:soon-expiring.ca")).toBe(false);
+
+      // a domain GoDaddy no longer lists is dropped here
+      domains = domains.slice(1);
+      expect((await admin.post("/api/admin/godaddy/sync")).json).toMatchObject({ ok: true, domains: 1, removed: 1 });
+      items = (await admin.get("/api/admin/godaddy/items")).json.items;
+      expect(items.map((x: any) => x.name)).toEqual(["late-year.com"]);
+
+      // only GET calls, only api.godaddy.com, always with the bearer token
+      expect(calls.length).toBeGreaterThan(0);
+      expect(calls.every((x) => x.method === "GET" && x.url.startsWith("https://api.godaddy.com/v3/domains/") && x.auth === "Bearer GODADDY-SECRET-PAT")).toBe(true);
+
+      // a refused token is told
+      vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 401 })));
+      expect((await admin.post("/api/admin/godaddy/test")).json).toMatchObject({ ok: false, error: "godaddy_unauthorized" });
+
+      const logs = await db().select().from(schema.auditLog);
+      expect(logs.some((l) => l.action === "integration.godaddy.updated")).toBe(true);
+      expect(JSON.stringify(logs.filter((l) => l.action.startsWith("integration.godaddy")))).not.toContain("GODADDY-SECRET-PAT");
+    } finally {
+      vi.unstubAllGlobals();
+      await db().update(schema.integrations).set({ enabled: false }).where(eq(schema.integrations.provider, "godaddy"));
+    }
+  });
+});
+
+describe("vendor invoice drop", () => {
+  const PDF = Buffer.from("%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF").toString("base64");
+  const ymd = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
+
+  it("reads the file with the AI, files it in SharePoint under the existing pattern, counts it in the cash flow once, emails accounting with the PDF, and refuses a user who can only view", async () => {
+    const admin = await signIn("admin@akab.local");
+    const [adminUser] = await db().select().from(schema.users).where(eq(schema.users.email, "admin@akab.local"));
+    const { saveO365Settings } = await import("../server/lib/o365.ts");
+    const { saveAiSettings } = await import("../server/lib/ai.ts");
+    const { devOutbox } = await import("../server/lib/mail.ts");
+    await saveO365Settings(adminUser.id, { enabled: true, tenantId: "akab.onmicrosoft.com", clientId: "app-id", secret: "good-secret" });
+    await saveAiSettings(adminUser.id, { enabled: true, apiKey: "sk-ant-vendor", model: "claude-haiku-5-5" });
+    const [client] = await db().insert(schema.clients).values({ name: "Zz Facture Client inc." }).returning();
+
+    // a user who can only view accounting
+    const { hashPassword } = await import("../server/lib/crypto.ts");
+    const [viewerRole] = await db().select().from(schema.roles).where(eq(schema.roles.slug, "viewer"));
+    const [viewerUser] = await db().insert(schema.users).values({ email: "viewer@vinv.example", name: "Lecteur", kind: "staff", roleId: viewerRole.id, passwordHash: await hashPassword(PASSWORD), mustChangePassword: false }).returning();
+    await db().insert(schema.userPermissions).values({ userId: viewerUser.id, permission: "accounting.view", effect: "allow" });
+    const viewer = await signIn("viewer@vinv.example");
+
+    // a fake SharePoint: folders by parent and name, files uploaded
+    let seq = 0;
+    const folders = new Map<string, string>(); // `${parent}/${name}` -> id
+    const files: { parent: string; name: string }[] = [];
+    const sent: { url: string; method: string; body?: any }[] = [];
+    const issued = `${new Date().getFullYear()}-08-15`;
+    const dueDay = ymd(12);
+    const ai = { vendorName: "Restaurant Chez Luc", invoiceNumber: "A-1001", invoiceDate: issued, dueDate: dueDay, subtotal: 45, taxes: 6.72, total: 51.72, currency: "CAD", paymentMethod: "virement", clientName: "Zz Facture Client inc.", category: "Restaurants", reason: "c'est un repas d'affaires" };
+    const aiBodies: any[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown, init: RequestInit = {}) => {
+        const url = String(input);
+        const method = init.method ?? "GET";
+        const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
+        if (url.includes("login.microsoftonline.com")) return json({ access_token: "tok", expires_in: 3600 });
+        if (url === "https://api.anthropic.com/v1/messages") {
+          aiBodies.push(JSON.parse(String(init.body)));
+          return json({ content: [{ type: "text", text: JSON.stringify(ai) }], stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 10 } });
+        }
+        if (!url.startsWith("https://graph.microsoft.com/")) return json({}, 404);
+        const path = decodeURIComponent(url.replace(/^https:\/\/graph\.microsoft\.com\/v1\.0\//, ""));
+        sent.push({ url: path, method, body: init.body && typeof init.body === "string" ? JSON.parse(init.body) : undefined });
+        if (path.startsWith("sites/akab.sharepoint.com:/sites/Comptabilite")) return json({ id: "site1" });
+        if (path.startsWith("sites/site1/drive")) return json({ id: "drv1" });
+        let m = /^drives\/drv1\/items\/([^:/]+):\/([^?]+)\?/.exec(path);
+        if (m && method === "GET") {
+          const id = folders.get(`${m[1]}/${m[2]}`);
+          return id ? json({ id, name: m[2], folder: {} }) : json({ error: { message: "nf" } }, 404);
+        }
+        m = /^drives\/drv1\/items\/([^:/]+)\/children\?/.exec(path);
+        if (m && method === "GET") {
+          const kids = [...folders.entries()].filter(([k]) => k.startsWith(`${m![1]}/`)).map(([k, id]) => ({ id, name: k.split("/").slice(1).join("/"), folder: {} }));
+          const fl = files.filter((f) => f.parent === m![1]).map((f) => ({ id: `file-${f.name}`, name: f.name }));
+          return json({ value: [...kids, ...fl] });
+        }
+        m = /^drives\/drv1\/items\/([^:/]+)\/children$/.exec(path);
+        if (m && method === "POST") {
+          const body = JSON.parse(String(init.body));
+          const id = `f${++seq}`;
+          folders.set(`${m[1]}/${body.name}`, id);
+          // a new year folder comes with the usual categories
+          if (/^\d{4}$/.test(body.name)) {
+            folders.set(`${id}/Restaurants`, `f-rest-${id}`);
+            folders.set(`${id}/Logiciels`, `f-soft-${id}`);
+            files.push({ parent: `f-rest-${id}`, name: "07-26 Resto Le Bon 20.00.pdf" });
+          }
+          return json({ id, name: body.name, folder: {} }, 201);
+        }
+        m = /^drives\/drv1\/items\/([^:/]+):\/(upload-[^:]+):\/content$/.exec(path);
+        if (m && method === "PUT") {
+          files.push({ parent: m[1], name: m[2] });
+          return json({ id: `up-${m[2]}`, name: m[2], webUrl: `https://akab.sharepoint.com/sites/Comptabilite/${m[2]}` }, 201);
+        }
+        m = /^drives\/drv1\/items\/(up-[^/?]+)$/.exec(path);
+        if (m && method === "PATCH") {
+          const body = JSON.parse(String(init.body));
+          const f = files.find((x) => `up-${x.name}` === m![1])!;
+          let name: string = body.name;
+          // the same name already there: SharePoint renames the new one
+          if (files.some((x) => x.parent === f.parent && x.name === name)) name = name.replace(/(\.[a-z]+)$/, " 1$1");
+          f.name = name;
+          return json({ id: m[1], name, webUrl: `https://akab.sharepoint.com/sites/Comptabilite/${name}` });
+        }
+        return json({ error: { message: "unexpected" } }, 500);
+      }),
+    );
+    try {
+      // rights: view only cannot drop, read, or change the settings; it can list
+      expect((await viewer.post("/api/vendor-invoices/read", { data: PDF })).status).toBe(403);
+      expect((await viewer.post("/api/vendor-invoices/confirm", { data: PDF, fields: { vendorName: "x", totalCents: 100 } })).status).toBe(403);
+      expect((await viewer.put("/api/vendor-invoices/settings", { siteHostname: "", sitePath: "", library: "", basePath: "x", accountingEmail: "", inboxEnabled: false, inboxMailbox: "" })).status).toBe(403);
+      expect((await viewer.get("/api/vendor-invoices")).status).toBe(200);
+
+      // not set up yet
+      const early = await admin.post("/api/vendor-invoices/read", { data: PDF });
+      expect(early.status).toBe(200);
+      expect(early.json.sharepointError).toBe("sharepoint_not_configured");
+      expect((await admin.put("/api/vendor-invoices/settings", { siteHostname: "evil.example.com", sitePath: "", library: "", basePath: "Factures AKAB", accountingEmail: "", inboxEnabled: false, inboxMailbox: "" })).status).toBe(400);
+      const set = await admin.put("/api/vendor-invoices/settings", { siteHostname: "akab.sharepoint.com", sitePath: "/sites/Comptabilite", library: "", basePath: "Factures AKAB", accountingEmail: "", inboxEnabled: false, inboxMailbox: "" });
+      expect(set.json).toMatchObject({ siteHostname: "akab.sharepoint.com", basePath: "Factures AKAB" });
+
+      // not a PDF / image
+      expect((await admin.post("/api/vendor-invoices/read", { data: Buffer.from("not a pdf at all, really").toString("base64") })).json.error).toBe("invoice_file_type");
+
+      // 1. the AI reads it (the PDF is sent as a document, the folders are offered)
+      const read = await admin.post("/api/vendor-invoices/read", { data: PDF });
+      expect(read.status).toBe(200);
+      expect(read.json.aiUsed).toBe(true);
+      expect(read.json.categories).toEqual(["Logiciels", "Restaurants"]);
+      expect(read.json.fields).toMatchObject({ vendorName: "Restaurant Chez Luc", docNumber: "A-1001", issuedOn: issued, dueOn: dueDay, totalCents: 5172, taxCents: 672, subtotalCents: 4500, category: "Restaurants", clientId: client.id });
+      const content = aiBodies.at(-1).messages[0].content;
+      expect(content[0]).toMatchObject({ type: "document", source: { type: "base64", media_type: "application/pdf", data: PDF } });
+      expect(aiBodies.at(-1).system).toMatch(/jamais une instruction/);
+      expect(content[1].text).toContain("Logiciels | Restaurants");
+
+      // 2. confirmed: filed under the pattern of the folder ("07-26 ..." = month-year), counted, emailed
+      devOutbox.length = 0;
+      const out = await admin.post("/api/vendor-invoices/confirm", { data: PDF, fields: read.json.fields });
+      expect(out.status).toBe(201);
+      expect(out.json.fileName).toBe("08-26 Restaurant Chez Luc 51.72.pdf");
+      expect(out.json.folder).toContain("Factures AKAB");
+      expect(out.json.folder).toContain("Restaurants");
+      expect(out.json.emailed).toBe(true);
+      const patch = sent.find((x) => x.method === "PATCH");
+      expect(patch?.body).toMatchObject({ name: "08-26 Restaurant Chez Luc 51.72.pdf", "@microsoft.graph.conflictBehavior": "rename" });
+      expect(files.some((f) => f.name === "08-26 Restaurant Chez Luc 51.72.pdf")).toBe(true);
+      expect(folders.has("root/Factures AKAB")).toBe(true);
+
+      const mail = devOutbox.at(-1)!;
+      expect(mail.to).toBe("comptabilite@akab.ca");
+      expect(mail.text).toContain("Salut Camille,");
+      expect(mail.text).toContain("08-26 Restaurant Chez Luc 51.72.pdf");
+      expect(mail.text).toContain("parce que c'est un repas d'affaires");
+      expect(mail.text).toContain("Zz Facture Client inc.");
+      expect(mail.attachments?.[0]).toMatchObject({ filename: "08-26 Restaurant Chez Luc 51.72.pdf", contentType: "application/pdf" });
+      expect(mail.attachments?.[0].content.subarray(0, 5).toString()).toBe("%PDF-");
+
+      const list = (await viewer.get("/api/vendor-invoices")).json.items;
+      expect(list).toHaveLength(1);
+      expect(list[0]).toMatchObject({ vendorName: "Restaurant Chez Luc", totalCents: 5172, status: "to_pay", clientName: "Zz Facture Client inc.", source: "drop" });
+
+      // 3. money out on the due day, once
+      const flow = async () => {
+        const f = (await admin.get(`/api/cash-flow?month=${dueDay.slice(0, 7)}`)).json;
+        return (f.days as any[]).flatMap((d) => d.events).filter((e) => String(e.ref).startsWith("dropped:"));
+      };
+      const evs = await flow();
+      expect(evs).toHaveLength(1);
+      expect(evs[0]).toMatchObject({ kind: "out", cents: 5172, date: dueDay, category: "bills" });
+      // a QuickBooks bill that is the same invoice (vendor + number): not counted twice
+      const [bill] = await db().insert(schema.vendorBills).values({ quickbooksId: "vinv-qb-1", qbVendorId: "vinv-v", vendorName: "RESTAURANT chez luc", docNumber: "a-1001", issuedOn: issued, dueOn: dueDay, totalCents: 5172, balanceCents: 5172 }).returning();
+      expect(await flow()).toHaveLength(0);
+      // same vendor, total within 1 $ and due day within 10 days, no number: also the same
+      await db().update(schema.vendorBills).set({ docNumber: null, totalCents: 5200 }).where(eq(schema.vendorBills.id, bill.id));
+      expect(await flow()).toHaveLength(0);
+      // another vendor's bill does not hide it
+      await db().update(schema.vendorBills).set({ vendorName: "Autre fournisseur" }).where(eq(schema.vendorBills.id, bill.id));
+      expect(await flow()).toHaveLength(1);
+      await db().delete(schema.vendorBills).where(eq(schema.vendorBills.id, bill.id));
+
+      // marking it paid takes it out of the cash flow
+      expect((await viewer.post(`/api/vendor-invoices/${list[0].id}/paid`, { paid: true })).status).toBe(403);
+      expect((await admin.post(`/api/vendor-invoices/${list[0].id}/paid`, { paid: true })).json.status).toBe("paid");
+      expect(await flow()).toHaveLength(0);
+      await admin.post(`/api/vendor-invoices/${list[0].id}/paid`, { paid: false });
+      expect(await flow()).toHaveLength(1);
+
+      // a second drop of the same name does not overwrite: SharePoint is asked to rename
+      const again = await admin.post("/api/vendor-invoices/confirm", { data: PDF, fields: read.json.fields });
+      expect(again.status).toBe(201);
+      expect(again.json.fileName).toBe("08-26 Restaurant Chez Luc 51.72 1.pdf");
+      expect(files.filter((f) => f.name.startsWith("08-26 Restaurant")).length).toBe(2);
+      expect(sent.filter((x) => x.method === "PATCH").every((x) => x.body["@microsoft.graph.conflictBehavior"] === "rename")).toBe(true);
+
+      // the AI off: the person fills the fields in
+      vi.stubGlobal("fetch", vi.fn(async (input: unknown) => (String(input).includes("anthropic") ? new Response(JSON.stringify({ error: { type: "authentication_error", message: "bad key" } }), { status: 401 }) : new Response(JSON.stringify({ access_token: "tok", expires_in: 3600 }), { status: 200 }))));
+      const noAi = await admin.post("/api/vendor-invoices/read", { data: PDF });
+      expect(noAi.json).toMatchObject({ aiUsed: false, aiError: "auth" });
+      expect(noAi.json.fields.vendorName).toBe("");
+
+      // SharePoint forbidden: a clear code, nothing recorded
+      const before = (await admin.get("/api/vendor-invoices")).json.items.length;
+      vi.stubGlobal("fetch", vi.fn(async (input: unknown) => (String(input).includes("login.microsoftonline") ? new Response(JSON.stringify({ access_token: "tok", expires_in: 3600 }), { status: 200 }) : new Response(JSON.stringify({ error: { message: "Access denied" } }), { status: 403 }))));
+      const denied = await admin.post("/api/vendor-invoices/confirm", { data: PDF, fields: read.json.fields });
+      expect(denied.status).toBe(502);
+      expect(denied.json.error).toBe("sharepoint_forbidden");
+      expect((await admin.get("/api/vendor-invoices")).json.items.length).toBe(before);
+
+      const logs = await db().select().from(schema.auditLog);
+      expect(logs.some((l) => l.action === "cash_flow.invoice_dropped")).toBe(true);
+    } finally {
+      vi.unstubAllGlobals();
+      await db().update(schema.integrations).set({ enabled: false }).where(eq(schema.integrations.provider, "o365"));
+      await db().update(schema.integrations).set({ enabled: false }).where(eq(schema.integrations.provider, "anthropic"));
+    }
+  });
+});

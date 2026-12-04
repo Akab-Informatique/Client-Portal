@@ -1,5 +1,6 @@
 import { and, eq, gte } from "drizzle-orm";
 import { db, schema } from "../db/index.ts";
+import { godaddyReady, godaddySettings } from "./godaddy.ts";
 import { itcloudReady, itcloudSettings } from "./itcloud.ts";
 import { addDays, normName, vendorKeyOf } from "./recurringDetect.ts";
 
@@ -30,6 +31,10 @@ export type CostItem = {
   auto?: { kind: "contract_service" | "charge" | "contract"; clientId: string; targetId: string };
   /** Nothing to bill here, and why (ITCloud bills that customer directly) */
   covered?: string;
+  /** YYYY-MM-DD: when the thing bought expires (a domain) */
+  expires?: string;
+  /** The amount is not known (GoDaddy gives none): shown as "montant inconnu" */
+  amountUnknown?: boolean;
 };
 
 export interface CostConnector {
@@ -169,8 +174,32 @@ const itcloud: CostConnector = {
   },
 };
 
+const godaddy: CostConnector = {
+  key: "godaddy",
+  label: { fr: "GoDaddy", en: "GoDaddy" },
+  ready: async () => godaddyReady(await godaddySettings()),
+  async items() {
+    const rows = await db().select().from(schema.godaddyItems);
+    return rows.map((r) => ({
+      key: `godaddy:${r.externalId}`,
+      connector: "godaddy",
+      vendorKey: "n:godaddy",
+      vendorName: "GoDaddy",
+      label: `${r.kind === "mailbox" ? "Boîte" : "Domaine"} ${r.name}${r.autoRenew ? "" : " (sans renouvellement auto)"}`,
+      // GoDaddy's API gives no price: linked or marked internal, amount unknown
+      amountCents: 0,
+      amountUnknown: true,
+      cadence: "yearly" as const,
+      monthlyCents: 0,
+      date: r.expiresOn ?? r.seenAt.toISOString().slice(0, 10),
+      clientHint: r.name,
+      ...(r.expiresOn ? { expires: r.expiresOn } : {}),
+    }));
+  },
+};
+
 /** Add a vendor portal's connector here */
-export const CONNECTORS: CostConnector[] = [recurring, detection, bill, itcloud];
+export const CONNECTORS: CostConnector[] = [recurring, detection, bill, itcloud, godaddy];
 
 export const sinceOf = (days: number) => addDays(todayQc(), -days);
 export { normName };

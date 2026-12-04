@@ -19,6 +19,16 @@ export const fr = {
       belowCostHint: "Le prix facturé est plus bas que ce que ça nous coûte.",
     },
     none: "Rien à signaler.",
+    amountUnknown: "montant inconnu",
+    expiring: {
+      title: "À renouveler bientôt, sans client",
+      hint: "Un domaine ou un service qui expire dans 45 jours ou moins et qu'aucun client ne paie (ou lié à un contrat inactif).",
+      inDays_one: "expire dans {{count}} jour",
+      inDays_other: "expire dans {{count}} jours",
+      expired: "expiré",
+      unlinked: "aucun client lié",
+      contract_inactive: "contrat inactif",
+    },
     cadence: { weekly: "Chaque semaine", biweekly: "Aux 2 semaines", monthly: "Chaque mois", quarterly: "Chaque trimestre", yearly: "Chaque année", once: "Une fois" },
     reason: {
       line_missing: "Ligne de contrat introuvable",
@@ -95,6 +105,16 @@ export const en = {
       belowCostHint: "The price billed is lower than what it costs us.",
     },
     none: "Nothing to report.",
+    amountUnknown: "amount unknown",
+    expiring: {
+      title: "Expiring soon, no client",
+      hint: "A domain or service that expires within 45 days and that no client pays for (or tied to an inactive contract).",
+      inDays_one: "expires in {{count}} day",
+      inDays_other: "expires in {{count}} days",
+      expired: "expired",
+      unlinked: "no client linked",
+      contract_inactive: "inactive contract",
+    },
     cadence: { weekly: "Weekly", biweekly: "Every 2 weeks", monthly: "Monthly", quarterly: "Quarterly", yearly: "Yearly", once: "One time" },
     reason: {
       line_missing: "Contract line not found",

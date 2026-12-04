@@ -3,6 +3,7 @@ import { db, schema } from "../db/index.ts";
 import { plannedWeekly } from "./payroll.ts";
 import { occurrences, type Frequency } from "./recurringPayments.ts";
 import { applyCredits, openCredits } from "./vendorBills.ts";
+import { normName } from "./recurringDetect.ts";
 
 /**
  * Cash forecast (Accounting › Paiements fournisseurs): the money in (the portal's unpaid client invoices, on their due
@@ -94,6 +95,25 @@ export async function baseEvents(s: ForecastSettings, today: string, horizon: st
     }
     const late = b.dueOn < today;
     events.push({ kind: "out", date: late ? today : b.dueOn, cents: b.balanceCents, label: `${b.vendorName}${b.docNumber ? ` · #${b.docNumber}` : ""}`, ref: b.id, late, category: "bills" });
+  }
+
+  // money out: vendor invoices dropped for payment by bank transfer, on their due day (a late one is paid today).
+  // Never counted twice: skipped when a QuickBooks bill is the same invoice (same vendor and number, or the same vendor, a total
+  // within 1 $ and a due day within 10 days)
+  const dropped = (await d.select().from(schema.vendorDroppedInvoices).where(eq(schema.vendorDroppedInvoices.status, "to_pay"))).filter((x) => x.totalCents > 0);
+  if (dropped.length) {
+    const allBills = await d.select().from(schema.vendorBills);
+    const near = (a: string, b: string) => Math.abs(Date.parse(`${a}T12:00:00Z`) - Date.parse(`${b}T12:00:00Z`)) <= 10 * 86_400_000;
+    for (const x of dropped) {
+      const same = allBills.some((b) => normName(b.vendorName) === normName(x.vendorName) && ((x.docNumber && b.docNumber && x.docNumber.trim().toLowerCase() === b.docNumber.trim().toLowerCase()) || (Math.abs(b.totalCents - x.totalCents) <= 100 && x.dueOn && b.dueOn && near(x.dueOn, b.dueOn))));
+      if (same) continue;
+      if (!x.dueOn) {
+        noDueOut += x.totalCents;
+        continue;
+      }
+      const late = x.dueOn < today;
+      events.push({ kind: "out", date: late ? today : x.dueOn, cents: x.totalCents, label: `${x.vendorName}${x.docNumber ? ` · #${x.docNumber}` : ""}`, ref: `dropped:${x.id}`, late, category: "bills" });
+    }
   }
 
   // money out: the recurring payments (rent, insurance, subscriptions, payroll…) on the days they fall, from today on

@@ -9,6 +9,7 @@ import { addDays } from "./recurringDetect.ts";
  * `unmatched` (a cost nothing is billed for), `notBilled` (linked, but the billing is missing or stopped) and
  * `belowCost` (billed under what it costs).
  */
+export const EXPIRY_ALERT_DAYS = 45;
 const todayQc = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
 type Kind = "contract_service" | "charge" | "contract" | "internal";
 type LinkRow = typeof schema.vendorCostLinks.$inferSelect;
@@ -158,6 +159,8 @@ export async function costReport(opts: { days?: number } = {}) {
     monthlyCents: it.monthlyCents,
     date: it.date,
     clientHint: it.clientHint ?? null,
+    amountUnknown: it.amountUnknown ?? false,
+    expires: it.expires ?? null,
   });
 
   const unmatched: ReturnType<typeof base>[] = [];
@@ -200,6 +203,19 @@ export async function costReport(opts: { days?: number } = {}) {
       });
     }
   }
+
+  // a domain (or anything with an expiry) expiring within 45 days that no client pays for, or tied to an inactive contract
+  const expiring: (ReturnType<typeof base> & { reason: "unlinked" | "contract_inactive"; daysLeft: number })[] = [];
+  const soon = addDays(today, EXPIRY_ALERT_DAYS);
+  for (const { it } of perItem) {
+    if (!it.expires || it.expires > soon) continue;
+    const daysLeft = Math.round((Date.parse(`${it.expires}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86_400_000);
+    const un = unmatched.some((u) => u.itemKey === it.key);
+    const inactive = notBilled.some((n) => n.itemKey === it.key && n.reason === "contract_inactive");
+    if (un) expiring.push({ ...base(it), reason: "unlinked", daysLeft });
+    else if (inactive) expiring.push({ ...base(it), reason: "contract_inactive", daysLeft });
+  }
+  expiring.sort((a, b) => a.daysLeft - b.daysLeft);
 
   // contract lines priced under their cost
   const activeContracts = await d.select().from(schema.clientContracts).where(eq(schema.clientContracts.active, true));
@@ -278,11 +294,13 @@ export async function costReport(opts: { days?: number } = {}) {
       unmatched: { count: unmatched.length, monthlyCents: sum(unmatched) },
       notBilled: { count: notBilled.length, monthlyCents: sum(notBilled) },
       belowCost: { count: belowCost.length, lossCents: belowCost.reduce((s, r) => s + r.lossCents, 0) },
+      expiring: { count: expiring.length },
     },
     unmatched,
     links,
     notBilled,
     belowCost,
+    expiring,
     byConnector,
     connectors: connectors.map(({ c, ready }) => ({ key: c.key, label: c.label, ready })),
   };

@@ -363,6 +363,19 @@ export const TOOLS: Tool[] = [
     },
   },
   {
+    name: "list_dropped_invoices",
+    title: "Vendor invoices dropped for payment",
+    description: PRE + "Vendor invoices dropped in the cash flow page to pay by bank transfer (filed in SharePoint): vendor, number, due day, amounts in cents, folder, file name, status to_pay / paid.",
+    right: "accounting.view",
+    write: false,
+    schema: z.object({ status: z.enum(["to_pay", "paid"]).optional() }),
+    async run(a, call) {
+      const r: any = await call("GET", "/api/vendor-invoices", { query: a });
+      const items: any[] = r.items ?? [];
+      return { total: items.length, invoices: items.slice(0, 60).map((x) => pick(x, ["id", "vendorName", "docNumber", "issuedOn", "dueOn", "subtotalCents", "taxCents", "totalCents", "currency", "clientName", "category", "folderPath", "fileName", "sharepointUrl", "status", "source", "paidAt"])) };
+    },
+  },
+  {
     name: "cost_check_report",
     title: "Vendor costs vs billing",
     description: PRE + "Cross-check of vendor costs against what clients are billed: costs nothing is billed for (unmatched), linked but not billed, and billed under cost. Amounts in cents; monthly = per month.",
@@ -371,7 +384,7 @@ export const TOOLS: Tool[] = [
     schema: z.object({ days: z.number().int().min(30).max(365).optional() }),
     async run(a, call) {
       const r: any = await call("GET", "/api/cost-check/report", { query: { days: a.days } });
-      const costRow = (x: any) => pick(x, ["itemKey", "connector", "vendorName", "label", "cadence", "monthlyCents", "date", "clientHint", "reason", "auto", "client", "target"]);
+      const costRow = (x: any) => pick(x, ["itemKey", "connector", "vendorName", "label", "cadence", "monthlyCents", "date", "clientHint", "reason", "auto", "client", "target", "amountUnknown", "expires", "daysLeft"]);
       const lossRow = (x: any) => pick(x, ["type", "clientName", "label", "priceCents", "costCents", "lossCents", "target"]);
       return {
         days: r.days,
@@ -379,6 +392,7 @@ export const TOOLS: Tool[] = [
         unmatched: (r.unmatched ?? []).slice(0, 60).map(costRow),
         notBilled: (r.notBilled ?? []).slice(0, 60).map(costRow),
         belowCost: (r.belowCost ?? []).slice(0, 60).map(lossRow),
+        expiring: (r.expiring ?? []).slice(0, 60).map(costRow),
         byConnector: (r.byConnector ?? []).map((x: any) => ({ key: x.key, ready: x.ready, items: x.items, unmatched: x.unmatched, unmatchedMonthlyCents: x.unmatchedMonthlyCents })),
       };
     },

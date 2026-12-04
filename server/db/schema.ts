@@ -4124,3 +4124,69 @@ export const vendorCostLinks = pgTable(
   },
   (t) => [index("vendor_cost_links_item_idx").on(t.itemKey), index("vendor_cost_links_vendor_idx").on(t.vendorKey)],
 );
+
+/** GoDaddy domains (and mailboxes when GoDaddy offers a way to read them), copied read only on a sync */
+export const godaddyItems = pgTable(
+  "godaddy_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** domain | mailbox */
+    kind: text("kind").notNull(),
+    externalId: text("external_id").notNull(),
+    name: text("name").notNull(),
+    /** YYYY-MM-DD */
+    expiresOn: text("expires_on"),
+    autoRenew: boolean("auto_renew").notNull().default(false),
+    status: text("status").notNull().default(""),
+    createdOn: text("created_on"),
+    seenAt: timestamp("seen_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("godaddy_items_idx").on(t.kind, t.externalId)],
+);
+
+/** Vendor invoices dropped for payment by bank transfer: filed in SharePoint and counted as money out on the due day */
+export const vendorDroppedInvoices = pgTable(
+  "vendor_dropped_invoices",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    vendorName: text("vendor_name").notNull(),
+    docNumber: text("doc_number"),
+    issuedOn: text("issued_on"),
+    dueOn: text("due_on"),
+    subtotalCents: bigint("subtotal_cents", { mode: "number" }).notNull().default(0),
+    taxCents: bigint("tax_cents", { mode: "number" }).notNull().default(0),
+    totalCents: bigint("total_cents", { mode: "number" }).notNull().default(0),
+    currency: text("currency").notNull().default("CAD"),
+    paymentMethod: text("payment_method"),
+    clientId: uuid("client_id").references(() => clients.id, { onDelete: "set null" }),
+    category: text("category"),
+    folderPath: text("folder_path"),
+    fileName: text("file_name"),
+    sharepointUrl: text("sharepoint_url"),
+    reason: text("reason"),
+    /** to_pay | paid */
+    status: text("status").notNull().default("to_pay"),
+    /** drop | email */
+    source: text("source").notNull().default("drop"),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: created(),
+  },
+  (t) => [index("vendor_dropped_due_idx").on(t.dueOn), index("vendor_dropped_status_idx").on(t.status)],
+);
+
+/** Emails of the invoices mailbox already handled (claimed before acting) */
+export const vendorInvoiceIntake = pgTable(
+  "vendor_invoice_intake",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    messageId: text("message_id").notNull(),
+    fromAddress: text("from_address"),
+    subject: text("subject"),
+    status: text("status").notNull().default("processing"),
+    note: text("note"),
+    droppedId: uuid("dropped_id"),
+    createdAt: created(),
+  },
+  (t) => [uniqueIndex("vendor_invoice_intake_msg_idx").on(t.messageId)],
+);

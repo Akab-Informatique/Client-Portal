@@ -18,7 +18,7 @@ import { money } from "@/pages/crm/shared";
 import { shortDate } from "@/pages/tickets/shared";
 
 type Cadence = "weekly" | "biweekly" | "monthly" | "quarterly" | "yearly" | "once";
-type CostItem = { itemKey: string; connector: string; vendorKey: string; vendorName: string; label: string; amountCents: number; cadence: Cadence; monthlyCents: number; date: string; clientHint?: string | null };
+type CostItem = { itemKey: string; connector: string; vendorKey: string; vendorName: string; label: string; amountCents: number; cadence: Cadence; monthlyCents: number; date: string; clientHint?: string | null; amountUnknown?: boolean; expires?: string | null };
 type Reason = "line_missing" | "line_ended" | "contract_inactive" | "contract_missing" | "no_billing_item" | "charge_missing" | "charge_not_billable" | "charge_not_in_billing" | "charge_excluded";
 type LinkRow = { id: string; itemKey?: string | null; vendorKey?: string | null; vendorName?: string | null; kind: string; clientId?: string | null; clientName?: string | null; targetId?: string | null; targetLabel?: string | null; shareCents?: number | null; note?: string | null };
 type Total = { count: number; monthlyCents?: number; lossCents?: number };
@@ -28,6 +28,7 @@ type Report = {
   totals: { unmatched: Total; notBilled: Total; belowCost: Total };
   unmatched: CostItem[];
   notBilled: (CostItem & { linkId: string | null; auto: boolean; reason: Reason; client: { id: string; name: string } | null; target: { kind: string; id: string; label: string } | null })[];
+  expiring?: (CostItem & { reason: "unlinked" | "contract_inactive"; daysLeft: number })[];
   belowCost: { type: "line" | "charge" | "link"; itemKey: string | null; clientId: string | null; clientName: string; label: string; priceCents: number; costCents: number; lossCents: number; target?: unknown }[];
   byConnector: (Connector & { items: number; monthlyCents: number; unmatched: number; unmatchedMonthlyCents: number })[];
   connectors: Connector[];
@@ -85,10 +86,16 @@ export function CashCosts() {
     );
   const Amount = ({ i }: { i: CostItem }) => (
     <div className="text-right">
-      <p className="font-semibold tabular-nums">{m(i.amountCents)}</p>
-      <p className="text-xs text-muted-foreground tabular-nums">
-        {m(i.monthlyCents)} {t("costCheck.perMonth")}
-      </p>
+      {i.amountUnknown ? (
+        <p className="text-xs italic text-muted-foreground">{t("costCheck.amountUnknown")}</p>
+      ) : (
+        <>
+          <p className="font-semibold tabular-nums">{m(i.amountCents)}</p>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {m(i.monthlyCents)} {t("costCheck.perMonth")}
+          </p>
+        </>
+      )}
     </div>
   );
   const ItemInfo = ({ i }: { i: CostItem }) => (
@@ -183,6 +190,32 @@ export function CashCosts() {
               </li>
             ))}
           </Section>
+
+          {(r.expiring?.length ?? 0) > 0 && (
+            <div className="glass overflow-hidden rounded-2xl border border-amber-500/40">
+              <div className="border-b px-4 py-2.5">
+                <h3 className="text-sm font-semibold">
+                  {t("costCheck.expiring.title")} <span className="text-muted-foreground">({r.expiring!.length})</span>
+                </h3>
+                <p className="text-xs text-muted-foreground">{t("costCheck.expiring.hint")}</p>
+              </div>
+              <ul className="divide-y">
+                {r.expiring!.map((e) => (
+                  <li key={e.itemKey} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm">
+                    <ItemInfo i={e} />
+                    <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs text-amber-400">
+                      {e.daysLeft < 0 ? t("costCheck.expiring.expired") : t("costCheck.expiring.inDays", { count: e.daysLeft })} · {t(`costCheck.expiring.${e.reason}`)}
+                    </span>
+                    {manage && e.reason === "unlinked" && (
+                      <Button size="sm" variant="outline" onClick={() => setLinking(e)}>
+                        <Link2 className="size-3.5" /> {t("costCheck.associate")}
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           <Section k="belowCost" count={r.belowCost?.length ?? 0}>
             {(r.belowCost ?? []).map((b, idx) => (

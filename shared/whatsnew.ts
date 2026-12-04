@@ -8,6 +8,26 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-04.4",
+    date: "2026-12-04",
+    sections: [
+      {
+        fr: "Comptabilité",
+        en: "Accounting",
+        items: [
+          {
+            fr: "Suivi du cash flow › Déposer une facture : glisse une facture de fournisseur à payer par virement. L'IA la lit, elle est classée dans SharePoint (Comptabilité › Factures AKAB › année › dossier) sous le bon nom, comptée comme sortie d'argent à son échéance et envoyée à la comptabilité avec le PDF. Une boîte de réception des factures peut aussi être lue (éteinte par défaut).",
+            en: "Cash flow tracking › Drop an invoice: drag in a vendor invoice to pay by bank transfer. The AI reads it, it is filed in SharePoint (Comptabilité › Factures AKAB › year › folder) under the right name, counted as money out on its due day and emailed to accounting with the PDF. An invoices inbox can also be read (off by default).",
+          },
+          {
+            fr: "Intégrations › GoDaddy (lecture seule) : les domaines doivent être liés à un client ou marqués internes dans Coûts vs facturation, avec une alerte pour un domaine qui expire dans 45 jours sans client.",
+            en: "Integrations › GoDaddy (read only): domains must be tied to a client or marked internal in Costs vs billing, with an alert for a domain expiring within 45 days with no client.",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-04.3",
     date: "2026-12-04",
     sections: [

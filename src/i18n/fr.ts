@@ -4870,6 +4870,7 @@ const fr = {
         pipeline_day: "Opérations : plan du matin",
         text_polish: "Textes : correction (langue et structure)",
         assistant_chat: "Assistant du portail (questions)",
+        vendor_invoice: "Factures fournisseurs : lecture d'une facture déposée",
       },
       usage: {
         title: "Utilisation (dollars US)",

@@ -4872,6 +4872,7 @@ const en: Dict = {
         pipeline_day: "Operations: the morning day plan",
         text_polish: "Texts: correction (language and structure)",
         assistant_chat: "Portal assistant (questions)",
+        vendor_invoice: "Vendor invoices: reading a dropped invoice",
       },
       usage: {
         title: "Usage (US dollars)",

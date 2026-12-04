@@ -55,6 +55,8 @@ import { kbRoutes } from "./routes/kb.ts";
 import { searchRoutes } from "./routes/search.ts";
 import { dattoAdminRoutes, rmmDeviceRoutes } from "./routes/rmmDatto.ts";
 import { unifiAdminRoutes, unifiRoutes } from "./routes/unifi.ts";
+import { godaddyAdminRoutes } from "./routes/godaddy.ts";
+import { vendorInvoiceRoutes } from "./routes/vendorInvoices.ts";
 import { phoneAdminRoutes, phoneRoutes } from "./routes/phone.ts";
 import { phoneCspOrigin } from "./lib/phone.ts";
 import { projectsRoutes } from "./routes/projects.ts";
@@ -127,7 +129,8 @@ export function createApp() {
   // Small JSON everywhere; Outlook sends and ticket attachments carry files
   const smallBody = bodyLimit({ maxSize: 256 * 1024 });
   const mailBody = bodyLimit({ maxSize: 7 * 1024 * 1024 });
-  api.use("*", (c, next) => (c.req.path.startsWith("/api/outlook/") || c.req.path.startsWith("/api/time/expenses") || /^\/api\/(tickets|portal\/tickets|portal\/delegate\/tickets)\/\d+\/attachments$/.test(c.req.path) || /^\/api\/pipeline\/tasks\/[0-9a-f-]{36}\/files$/.test(c.req.path) || /^\/api\/projects\/[0-9a-f-]{36}\/files$/.test(c.req.path) || /^\/api\/sops\/[0-9a-f-]{36}\/steps/.test(c.req.path) ? mailBody(c, next) : smallBody(c, next)));
+  const invoiceBody = bodyLimit({ maxSize: 15 * 1024 * 1024 });
+  api.use("*", (c, next) => (/^\/api\/vendor-invoices\/(read|confirm)$/.test(c.req.path) ? invoiceBody(c, next) : c.req.path.startsWith("/api/outlook/") || c.req.path.startsWith("/api/time/expenses") || /^\/api\/(tickets|portal\/tickets|portal\/delegate\/tickets)\/\d+\/attachments$/.test(c.req.path) || /^\/api\/pipeline\/tasks\/[0-9a-f-]{36}\/files$/.test(c.req.path) || /^\/api\/projects\/[0-9a-f-]{36}\/files$/.test(c.req.path) || /^\/api\/sops\/[0-9a-f-]{36}\/steps/.test(c.req.path) ? mailBody(c, next) : smallBody(c, next)));
   api.use("*", sameOriginJson);
   api.use("*", loadAuth);
   api.use("*", readOnlyViewAs);
@@ -167,6 +170,8 @@ export function createApp() {
   api.route("/admin/rmm-datto", dattoAdminRoutes);
   api.route("/rmm", rmmDeviceRoutes);
   api.route("/admin/unifi", unifiAdminRoutes);
+  api.route("/admin/godaddy", godaddyAdminRoutes);
+  api.route("/vendor-invoices", vendorInvoiceRoutes);
   api.route("/unifi", unifiRoutes);
   api.route("/admin/phone", phoneAdminRoutes);
   api.route("/phone", phoneRoutes);

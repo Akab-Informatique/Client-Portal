@@ -16,7 +16,7 @@ export type AiModel = (typeof AI_MODELS)[number];
  * an admin chose another one for it; a technician may pick another one for
  * one request when allowed. A new AI feature: add it here (and its label).
  */
-export const AI_FEATURE_KEYS = ["ticket.analyze", "ticket.reply", "tickets.plan", "tickets.assistant", "text.polish", "pipeline.day", "meetings.week", "reports.summary", "assistant.chat"] as const;
+export const AI_FEATURE_KEYS = ["ticket.analyze", "ticket.reply", "tickets.plan", "tickets.assistant", "text.polish", "pipeline.day", "meetings.week", "reports.summary", "assistant.chat", "vendor.invoice"] as const;
 export type AiFeature = (typeof AI_FEATURE_KEYS)[number];
 
 /** US dollars per million tokens (Anthropic API prices). */
@@ -172,6 +172,8 @@ export async function askClaude(
     userId?: string | null;
     /** A model picked for this one request (used when allowed) */
     model?: AiModel | null;
+    /** Files sent with the prompt as documents (PDF) or images (PNG / JPEG / GIF / WebP), base64 */
+    documents?: { mediaType: string; data: string }[];
   },
   settings?: Pick<AiSettings, "apiKey" | "model">,
 ): Promise<string> {
@@ -194,7 +196,7 @@ export async function askClaude(
         max_tokens: opts.maxTokens ?? 4000,
         output_config: { effort: "low" },
         system: opts.system,
-        messages: [{ role: "user", content: opts.prompt }],
+        messages: [{ role: "user", content: opts.documents?.length ? [...opts.documents.map((d) => (d.mediaType === "application/pdf" ? { type: "document", source: { type: "base64", media_type: d.mediaType, data: d.data } } : { type: "image", source: { type: "base64", media_type: d.mediaType, data: d.data } })), { type: "text", text: opts.prompt }] : opts.prompt }],
       }),
       signal: AbortSignal.timeout(90_000),
     });

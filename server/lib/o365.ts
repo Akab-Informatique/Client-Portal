@@ -204,6 +204,34 @@ export async function graph<T>(
   return j as T;
 }
 
+/** Upload bytes with the organisation access (SharePoint / OneDrive file content): a single PUT up to 4 MB, an upload session above. */
+export async function graphUpload<T>(path: string, bytes: Buffer, contentType: string): Promise<T> {
+  if (!safeGraphPath(path)) throw new O365Error("not_found");
+  const bearer = await accessToken(await o365Settings());
+  const fail = (status: number, detail?: string): never => {
+    throw new O365Error(status === 401 ? "auth" : status === 403 ? "forbidden" : status === 404 ? "not_found" : "api", detail?.slice(0, 200));
+  };
+  const read = async (res: Response) => {
+    const j = (await res.json().catch(() => null)) as ({ error?: { message?: string } } & T) | null;
+    if (!res.ok) fail(res.status, j?.error?.message);
+    return j as T;
+  };
+  try {
+    if (bytes.length <= 4 * 1024 * 1024) {
+      return await read(await fetch(GRAPH + path, { method: "PUT", headers: { authorization: `Bearer ${bearer}`, "content-type": contentType }, body: new Uint8Array(bytes), signal: AbortSignal.timeout(TIMEOUT_MS * 2) }));
+    }
+    // upload session: path is ".../<name>:/content": the session lives at ".../<name>:/createUploadSession"
+    const sessionPath = path.replace(/:\/content(\?.*)?$/, ":/createUploadSession");
+    const session = await graph<{ uploadUrl?: string }>("POST", sessionPath, { item: { "@microsoft.graph.conflictBehavior": "rename" } });
+    const url = session.uploadUrl ? new URL(session.uploadUrl) : null;
+    if (!url || url.protocol !== "https:" || !/\.(sharepoint\.com|sharepoint-df\.com|1drv\.com|live\.com)$/i.test(url.hostname)) throw new O365Error("api", "bad_upload_url");
+    return await read(await fetch(url, { method: "PUT", headers: { "content-length": String(bytes.length), "content-range": `bytes 0-${bytes.length - 1}/${bytes.length}` }, body: new Uint8Array(bytes), signal: AbortSignal.timeout(TIMEOUT_MS * 4) }));
+  } catch (e) {
+    if (e instanceof O365Error) throw e;
+    throw new O365Error("network", (e as Error).name);
+  }
+}
+
 export const GRAPH_BASE = GRAPH;
 /** A mailbox in a Graph path: "me" for the signed-in technician's own, else users/<address>. */
 export const user = (email: string) => {

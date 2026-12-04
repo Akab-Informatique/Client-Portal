@@ -3,6 +3,8 @@ import { initReactI18next } from "react-i18next";
 import fr from "./fr";
 import en from "./en";
 import * as unifiTexts from "./unifi";
+import * as godaddyTexts from "./godaddy";
+import * as vendorInvoiceTexts from "./vendorInvoice";
 import * as phoneTexts from "./phone";
 import * as vaultTexts from "./vault";
 import * as equipLabelTexts from "./equipLabel";
@@ -60,7 +62,7 @@ function applyLocale(lng: string) {
   document.title = TITLE[l];
 }
 // the self-managed clients feature keeps its texts in their own files
-for (const lng of ["fr", "en"] as const) for (const m of [smStaff, smClient, smDelegate, listTexts, reportTexts, assistantTexts, projTexts, projListTexts, projWorkTexts, projDeliverTexts, projBillTexts, projMgmtTexts, watchTexts, devicesTexts, termTexts, oppsTexts, billTimingTexts, hourBankTexts, invChangeTexts, cashFlowTexts, costCheckTexts, unifiTexts, phoneTexts, nocTexts, vaultTexts, equipLabelTexts]) i18n.addResourceBundle(lng, "translation", m[lng], true, false);
+for (const lng of ["fr", "en"] as const) for (const m of [smStaff, smClient, smDelegate, listTexts, reportTexts, assistantTexts, projTexts, projListTexts, projWorkTexts, projDeliverTexts, projBillTexts, projMgmtTexts, watchTexts, devicesTexts, termTexts, oppsTexts, billTimingTexts, hourBankTexts, invChangeTexts, cashFlowTexts, costCheckTexts, unifiTexts, godaddyTexts, vendorInvoiceTexts, phoneTexts, nocTexts, vaultTexts, equipLabelTexts]) i18n.addResourceBundle(lng, "translation", m[lng], true, false);
 
 applyLocale(i18n.language);
 i18n.on("languageChanged", applyLocale);

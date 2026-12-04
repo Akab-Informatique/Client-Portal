@@ -11,6 +11,8 @@ import { CRM_SYNC_EVERY, syncCrm } from "./lib/crm.ts";
 import { quickbooksTick } from "./lib/quickbooks.ts";
 import { itcloudTick } from "./lib/itcloud.ts";
 import { dattoTick } from "./lib/dattoRmm.ts";
+import { godaddyTick } from "./lib/godaddy.ts";
+import { runInvoiceInbox } from "./lib/vendorInvoices.ts";
 import { syncBillables } from "./lib/billables.ts";
 import { sweepTimers } from "./lib/timers.ts";
 import { sendReminders } from "./lib/planning.ts";
@@ -46,6 +48,7 @@ setInterval(() => void quickbooksTick(), 15 * 60_000).unref();
 // ITCloud: the services of the matched customers kept on their contracts
 setInterval(() => void itcloudTick().catch((e) => console.warn("[itcloud] tick:", e instanceof Error ? e.message : e)), 15 * 60_000).unref();
 // Datto RMM: the devices of the matched sites, read only
+setInterval(() => void godaddyTick().catch((e) => console.warn("[godaddy] tick:", e instanceof Error ? e.message : e)), 30 * 60_000).unref();
 setInterval(() => void dattoTick().catch((e) => console.warn("[rmm] tick:", e instanceof Error ? e.message : e)), 15 * 60_000).unref();
 
 
@@ -65,6 +68,7 @@ const server = serve({ fetch: app.fetch, port: config.port, hostname: host }, (i
 setInterval(() => void autoTickets().catch((e) => console.warn("[sms] auto tickets:", e instanceof Error ? e.message : e)), 60_000).unref();
 
 // Emails to the support mailbox become tickets (switched on in Admin › Courriel entrant)
+setInterval(() => void runInvoiceInbox().catch((e) => console.warn("[vendor-invoices] inbox:", e instanceof Error ? e.message : e)), 60_000).unref();
 setInterval(() => void runIntake().catch((e) => console.warn("[mail-intake] pass:", e instanceof Error ? e.message : e)), 60_000).unref();
 
 // Automatic workflows (switched on in Admin › Flux de travail): the new tickets get their reply

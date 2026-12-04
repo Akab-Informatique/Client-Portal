@@ -188,11 +188,16 @@ describe("Claude through MCP: vendor costs", () => {
     const names = ((await rpc(key, { jsonrpc: "2.0", id: 1, method: "tools/list" })).json.result.tools as any[]).map((t) => t.name);
     expect(names).toContain("cost_check_report");
     expect(names).toContain("cost_check_targets");
+    expect(names).toContain("list_dropped_invoices");
     const noRight = (await admin.post("/api/admin/api-keys", { name: "Claude sans", permissions: ["crm.view"], write: false })).json.key as string;
     const names2 = ((await rpc(noRight, { jsonrpc: "2.0", id: 1, method: "tools/list" })).json.result.tools as any[]).map((t) => t.name);
     expect(names2).not.toContain("cost_check_report");
+    expect(names2).not.toContain("list_dropped_invoices");
     const r = await call(key, "cost_check_report", {});
     expect(r.json.result.isError).toBe(false);
     expect(JSON.parse(toolText(r)).totals.unmatched).toBeTruthy();
+    const d = await call(key, "list_dropped_invoices", {});
+    expect(d.json.result.isError).toBe(false);
+    expect(JSON.parse(toolText(d)).invoices).toBeInstanceOf(Array);
   });
 });
