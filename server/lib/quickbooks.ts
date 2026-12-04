@@ -1359,6 +1359,13 @@ async function tickNow() {
   // clients, chart of accounts and chosen vendors, both ways
   await syncAll(null).catch(warn("sync"));
   if (s.sync.invoicesIn) await pullInvoices(null).catch(warn("invoices in"));
+  // recurring spending found in the history: once a day (the cash flow page also refreshes it when opened)
+  {
+    const { forecastSettings } = await import("./cashForecast.ts");
+    const { refreshDetections } = await import("./cashflowDetect.ts");
+    const at = (await forecastSettings()).detectedAt;
+    if (!at || Date.now() - Date.parse(at) >= 24 * 3_600_000) await refreshDetections(null).catch(warn("detections"));
+  }
   // credit notes not in QuickBooks yet, or not applied to their invoice there (before the payments are read back)
   {
     const { pushCreditNote } = await import("./creditNotes.ts");

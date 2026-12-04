@@ -363,6 +363,39 @@ export const TOOLS: Tool[] = [
     },
   },
   {
+    name: "cost_check_report",
+    title: "Vendor costs vs billing",
+    description: PRE + "Cross-check of vendor costs against what clients are billed: costs nothing is billed for (unmatched), linked but not billed, and billed under cost. Amounts in cents; monthly = per month.",
+    right: "accounting.view",
+    write: false,
+    schema: z.object({ days: z.number().int().min(30).max(365).optional() }),
+    async run(a, call) {
+      const r: any = await call("GET", "/api/cost-check/report", { query: { days: a.days } });
+      const costRow = (x: any) => pick(x, ["itemKey", "connector", "vendorName", "label", "cadence", "monthlyCents", "date", "clientHint", "reason", "auto", "client", "target"]);
+      const lossRow = (x: any) => pick(x, ["type", "clientName", "label", "priceCents", "costCents", "lossCents", "target"]);
+      return {
+        days: r.days,
+        totals: r.totals,
+        unmatched: (r.unmatched ?? []).slice(0, 60).map(costRow),
+        notBilled: (r.notBilled ?? []).slice(0, 60).map(costRow),
+        belowCost: (r.belowCost ?? []).slice(0, 60).map(lossRow),
+        byConnector: (r.byConnector ?? []).map((x: any) => ({ key: x.key, ready: x.ready, items: x.items, unmatched: x.unmatched, unmatchedMonthlyCents: x.unmatchedMonthlyCents })),
+      };
+    },
+  },
+  {
+    name: "cost_check_targets",
+    title: "What a client is billed (to tie a cost to)",
+    description: PRE + "A client's active contracts with their lines (price, cost, quantity) and its recent charges: what a vendor cost can be tied to.",
+    right: "accounting.view",
+    write: false,
+    schema: z.object({ clientId: uuid }),
+    async run(a, call) {
+      const r: any = await call("GET", "/api/cost-check/targets", { query: { clientId: a.clientId } });
+      return { contracts: r.contracts ?? [], charges: (r.charges ?? []).slice(0, 60) };
+    },
+  },
+  {
     name: "list_my_tasks",
     title: "My to-do tasks",
     description: PRE + "The key's person's open to-do tasks (Operations > Taches and A faire), up to 50.",

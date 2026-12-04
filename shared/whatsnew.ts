@@ -8,6 +8,22 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-04.3",
+    date: "2026-12-04",
+    sections: [
+      {
+        fr: "Comptabilité",
+        en: "Accounting",
+        items: [
+          {
+            fr: "Suivi du cash flow : les crédits fournisseurs de QuickBooks viennent en déduction de ce qu'on doit, une vérification compare les comptes fournisseurs de QuickBooks au portail, la paie prévue est estimée pour chaque employé (moyenne des feuilles de temps ou de QuickBooks), et une cloche t'avertit des nouvelles dépenses récurrentes détectées.",
+            en: "Cash flow tracking: QuickBooks vendor credits come off what is owed, a check compares QuickBooks' accounts payable with the portal, expected payroll is estimated for every employee (timesheet or QuickBooks average), and a bell tells you about newly detected recurring expenses.",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-04.2",
     date: "2026-12-04",
     sections: [

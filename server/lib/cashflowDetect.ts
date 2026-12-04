@@ -1,10 +1,11 @@
-import { asc, eq } from "drizzle-orm";
+import { asc, eq, isNull, and } from "drizzle-orm";
 import { db, schema } from "../db/index.ts";
 import { quickbooksSettings } from "./billing.ts";
 import { QuickBooksError, query } from "./quickbooks.ts";
 import { saveForecastSettings, forecastSettings } from "./cashForecast.ts";
 import { addDays, detectRecurring, type Cadence, type SpendTxn } from "./recurringDetect.ts";
 import type { Frequency } from "./recurringPayments.ts";
+import { notify, usersWith } from "./notify.ts";
 
 /**
  * Recurring spending found in QuickBooks' history (read only). The last 13 months of bills, purchases and bill payments
@@ -67,7 +68,27 @@ export async function refreshDetections(actorId: string | null) {
     }
   }
   await saveForecastSettings(actorId, { detectedAt: now.toISOString() });
-  return { at: now.toISOString(), added, updated, removed, found: found.length };
+  const notified = await tellAboutNew();
+  return { at: now.toISOString(), added, updated, removed, found: found.length, notified };
+}
+
+/**
+ * ONE bell to everyone who can manage accounting for the pending detections nobody was told about yet; each is marked
+ * (`notified_at`) when told, so it is never announced twice. Never throws.
+ */
+async function tellAboutNew(): Promise<number> {
+  try {
+    const d = db();
+    const fresh = await d.select({ id: schema.cashflowDetections.id }).from(schema.cashflowDetections).where(and(eq(schema.cashflowDetections.status, "pending"), isNull(schema.cashflowDetections.notifiedAt)));
+    if (!fresh.length) return 0;
+    // claim them first, so two runs never tell twice
+    for (const f of fresh) await d.update(schema.cashflowDetections).set({ notifiedAt: new Date() }).where(and(eq(schema.cashflowDetections.id, f.id), isNull(schema.cashflowDetections.notifiedAt)));
+    await notify(await usersWith("staff", "accounting.manage"), { type: "cashflow.detected", data: { count: fresh.length }, link: "/accounting/cash-flow?tab=detected" });
+    return fresh.length;
+  } catch (e) {
+    console.error("[cashflow] detection notice", e instanceof Error ? e.message : e);
+    return 0;
+  }
 }
 
 /** Refreshes when the last pass is older than 6 hours (and QuickBooks is connected); a failure is never raised */

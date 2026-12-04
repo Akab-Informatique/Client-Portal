@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ChevronLeft, ChevronRight, Loader2, RefreshCw } from "lucide-react";
+import { CheckCircle2, ChevronLeft, ChevronRight, CircleAlert, Loader2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, ApiError } from "@/lib/api";
@@ -13,7 +13,9 @@ import { shortDate, longDateTime } from "@/pages/tickets/shared";
 
 type Bill = { id: string; vendor: string; number: string | null; issuedOn: string; dueOn: string | null; totalCents: number; balanceCents: number; memo: string | null; status: "open" | "overdue" | "paid"; daysLate: number };
 type Bucket = { count: number; cents: number };
-type Summary = { today: string; overdue: Bucket; dueToday: Bucket; next7: Bucket; next30: Bucket; noDue: Bucket; totalOpen: Bucket };
+type Summary = { today: string; overdue: Bucket; dueToday: Bucket; next7: Bucket; next30: Bucket; noDue: Bucket; totalOpen: Bucket; ap?: Ap };
+type Credit = { id: string; vendor: string; number: string | null; issuedOn: string; totalCents: number; balanceCents: number };
+type Ap = { quickbooksCents: number; portalCents: number; differenceCents: number; ok: boolean } | null;
 type Status = { connected: boolean; syncOn: boolean; last: { at: string; added: number; updated: number; removed: number; total: number } | null };
 
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -35,6 +37,7 @@ export function VendorBills() {
   const summary = useQuery({ queryKey: ["vendor-bills", "summary"], queryFn: () => api.get<Summary>("/vendor-payments/summary"), refetchInterval: 60_000 });
   const bills = useQuery({ queryKey: ["vendor-bills", "open"], queryFn: () => api.get<{ today: string; bills: Bill[] }>("/vendor-payments/bills?status=open"), refetchInterval: 60_000 });
 
+  const credits = useQuery({ queryKey: ["vendor-bills", "credits"], queryFn: () => api.get<{ credits: Credit[] }>("/vendor-payments/credits"), refetchInterval: 60_000 });
   const sync = useMutation({
     mutationFn: () => api.post<{ added: number; updated: number; removed: number }>("/vendor-payments/sync"),
     onSuccess: (r) => {
@@ -90,6 +93,14 @@ export function VendorBills() {
           <p className="font-semibold">{t("vendorBills.notConnected")}</p>
           <p className="text-muted-foreground">{t("vendorBills.notConnectedText")}</p>
         </div>
+      )}
+
+      {summary.data?.ap && (
+        <p className={cn("flex items-center gap-1.5 text-xs", summary.data.ap.ok ? "text-emerald-300" : "text-amber-300")}>
+          {summary.data.ap.ok ? <CheckCircle2 className="size-3.5" /> : <CircleAlert className="size-3.5" />}
+          {t("cashFlow.ap.line", { qb: money(summary.data.ap.quickbooksCents, lang), portal: money(summary.data.ap.portalCents, lang) })}
+          {!summary.data.ap.ok && <span> · {t("cashFlow.ap.diff", { amount: money(Math.abs(summary.data.ap.differenceCents), lang) })} — {t("cashFlow.ap.hint")}</span>}
+        </p>
       )}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -162,6 +173,28 @@ export function VendorBills() {
         <section className="space-y-4">
           {picked && <BillList title={t("vendorBills.dayTitle", { date: shortDate(picked) })} bills={shown} empty={t("vendorBills.dayNone")} lang={lang} />}
           <BillList title={t("vendorBills.lateTitle", { count: late.length })} bills={late} empty={t("vendorBills.lateNone")} lang={lang} tone="late" />
+          <div className="glass overflow-hidden rounded-2xl border">
+            <h3 className="border-b px-4 py-2.5 text-sm font-semibold text-emerald-300">{t("cashFlow.credits.title")} ({credits.data?.credits.length ?? 0})</h3>
+            {(credits.data?.credits.length ?? 0) === 0 ? (
+              <p className="p-4 text-sm text-muted-foreground">{t("cashFlow.credits.none")}</p>
+            ) : (
+              <ul className="divide-y">
+                {credits.data!.credits.map((c) => (
+                  <li key={c.id} className="flex items-start justify-between gap-3 px-4 py-2.5 text-sm">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium">{c.vendor}</p>
+                      <p className="text-xs text-muted-foreground">{c.number ? `#${c.number} · ` : ""}{shortDate(c.issuedOn)}</p>
+                    </div>
+                    <div className="shrink-0 text-right tabular-nums text-emerald-300">
+                      <p className="font-semibold">{money(c.balanceCents, lang)}</p>
+                      <p className="text-xs text-muted-foreground">{c.balanceCents !== c.totalCents ? t("vendorBills.ofTotal", { amount: money(c.totalCents, lang) }) : t("cashFlow.credits.left", { amount: money(c.balanceCents, lang) })}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="border-t px-4 py-2 text-xs text-muted-foreground">{t("cashFlow.credits.hint")}</p>
+          </div>
           {noDue.length > 0 && <BillList title={t("vendorBills.noDueTitle", { count: noDue.length })} bills={noDue} empty="" lang={lang} />}
         </section>
       </div>

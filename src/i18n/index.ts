@@ -27,6 +27,7 @@ import * as billTimingTexts from "./billTiming";
 import * as hourBankTexts from "./hourBank";
 import * as invChangeTexts from "./invChange";
 import * as cashFlowTexts from "./cashFlow";
+import * as costCheckTexts from "./costCheck";
 
 export type Locale = "fr" | "en";
 
@@ -59,7 +60,7 @@ function applyLocale(lng: string) {
   document.title = TITLE[l];
 }
 // the self-managed clients feature keeps its texts in their own files
-for (const lng of ["fr", "en"] as const) for (const m of [smStaff, smClient, smDelegate, listTexts, reportTexts, assistantTexts, projTexts, projListTexts, projWorkTexts, projDeliverTexts, projBillTexts, projMgmtTexts, watchTexts, devicesTexts, termTexts, oppsTexts, billTimingTexts, hourBankTexts, invChangeTexts, cashFlowTexts, unifiTexts, phoneTexts, nocTexts, vaultTexts, equipLabelTexts]) i18n.addResourceBundle(lng, "translation", m[lng], true, false);
+for (const lng of ["fr", "en"] as const) for (const m of [smStaff, smClient, smDelegate, listTexts, reportTexts, assistantTexts, projTexts, projListTexts, projWorkTexts, projDeliverTexts, projBillTexts, projMgmtTexts, watchTexts, devicesTexts, termTexts, oppsTexts, billTimingTexts, hourBankTexts, invChangeTexts, cashFlowTexts, costCheckTexts, unifiTexts, phoneTexts, nocTexts, vaultTexts, equipLabelTexts]) i18n.addResourceBundle(lng, "translation", m[lng], true, false);
 
 applyLocale(i18n.language);
 i18n.on("languageChanged", applyLocale);

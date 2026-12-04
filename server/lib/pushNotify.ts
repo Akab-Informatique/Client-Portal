@@ -25,6 +25,7 @@ const TITLES: Record<NotificationType, { fr: string; en: string }> = {
   "pipeline.assigned": { fr: "Tâche pour vous", en: "Task for you" },
   "project.reminder": { fr: "Rappel de projet", en: "Project reminder" },
   "note.reminder": { fr: "Rappel", en: "Reminder" },
+  "cashflow.detected": { fr: "Dépenses récurrentes à confirmer", en: "Recurring spending to confirm" },
   "project.note": { fr: "Note de projet pour vous", en: "A project note for you" },
   "proj.kickoff": { fr: "Vous dirigez un projet", en: "You lead a project" },
   "proj.assigned": { fr: "Tâche de projet pour vous", en: "Project task for you" },

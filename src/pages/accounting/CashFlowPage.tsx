@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { api } from "@/lib/api";
 import { useCan } from "@/lib/session";
 import { cn } from "@/lib/utils";
+import { CashCosts } from "./CashCosts";
 import { CashDetected, DETECTIONS_KEY, type Detection } from "./CashDetected";
 import { CashOverview, CASH_KEY, type CashFlowData } from "./CashOverview";
 import { CashSettings } from "./CashSettings";
@@ -11,14 +12,14 @@ import { PayrollPlan } from "./PayrollPlan";
 import { RecurringPayments } from "./RecurringPayments";
 import { VendorBills } from "./VendorBills";
 
-type Tab = "overview" | "recurring" | "detected" | "payroll" | "bills" | "settings";
+type Tab = "overview" | "recurring" | "detected" | "costs" | "payroll" | "bills" | "settings";
 
 /** Comptabilité › Suivi du cash flow: cash now, twelve months ahead, recurring and detected spending, payroll, vendor bills. */
 export function CashFlowPage() {
   const { t } = useTranslation();
   const can = useCan();
   const [params, setParams] = useSearchParams();
-  const tabs: Tab[] = ["overview", "recurring", "detected", ...(can("hr.manage") ? (["payroll"] as const) : []), "bills", "settings"];
+  const tabs: Tab[] = ["overview", "recurring", "detected", "costs", ...(can("hr.manage") ? (["payroll"] as const) : []), "bills", "settings"];
   const asked = params.get("tab") as Tab | null;
   const tab: Tab = asked && tabs.includes(asked) ? asked : "overview";
 
@@ -56,7 +57,7 @@ export function CashFlowPage() {
               tab === k ? "border-[color:var(--gold)] text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
             )}
           >
-            {t(`cashFlow.tabs.${k}`)}
+            {k === "costs" ? t("costCheck.tab") : t(`cashFlow.tabs.${k}`)}
             {k === "detected" && pending > 0 && <span className="rounded-full bg-[color:var(--gold)] px-1.5 text-xs font-semibold text-black">{pending}</span>}
           </button>
         ))}
@@ -65,6 +66,7 @@ export function CashFlowPage() {
       {tab === "overview" && <CashOverview />}
       {tab === "recurring" && <RecurringPayments />}
       {tab === "detected" && <CashDetected connected={overview.data?.cashNow.connected ?? true} />}
+      {tab === "costs" && <CashCosts />}
       {tab === "payroll" && <PayrollPlan />}
       {tab === "bills" && <VendorBills />}
       {tab === "settings" && <CashSettings />}

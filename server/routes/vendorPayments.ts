@@ -8,7 +8,8 @@ import { auth, requirePermission, requireStaff, type AppEnv } from "../lib/auth.
 import { audit } from "../lib/audit.ts";
 import { quickbooksSettings } from "../lib/billing.ts";
 import { errText, QuickBooksError } from "../lib/quickbooks.ts";
-import { billsSummary, billView, pullBills } from "../lib/vendorBills.ts";
+import { billsSummary, billView, creditView, openCredits, pullBills } from "../lib/vendorBills.ts";
+import { apCheck } from "../lib/apCheck.ts";
 import { cashForecast, forecastSettings, saveForecastSettings } from "../lib/cashForecast.ts";
 import { resetCashNowCache } from "../lib/cashNow.ts";
 import { AVERAGE_WEEKS, payrollTable } from "../lib/payroll.ts";
@@ -59,7 +60,13 @@ export const vendorPaymentRoutes = new Hono<AppEnv>()
     return c.json({ connected: Boolean(s.enabled && s.refreshToken && s.realmId), syncOn: s.sync.bills, last: s.imports.bills ?? null });
   })
 
-  .get("/summary", async (c) => c.json(await billsSummary()))
+  .get("/summary", async (c) => {
+    const s = await billsSummary();
+    return c.json({ ...s, ap: await apCheck(s.portalPayableCents, c.req.query("refresh") === "1") });
+  })
+
+  /** Open vendor credits (unused balance), newest first */
+  .get("/credits", async (c) => c.json({ credits: (await openCredits()).sort((a, b) => b.issuedOn.localeCompare(a.issuedOn)).map(creditView) }))
 
   .get("/bills", async (c) => {
     const p = zList.parse(c.req.query());
@@ -157,7 +164,7 @@ export const vendorPaymentRoutes = new Hono<AppEnv>()
   .get("/payroll", requirePermission("hr.manage"), async (c) => {
     const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
     const employees = await payrollTable(today);
-    return c.json({ weekday: (await forecastSettings()).payrollWeekday, weeks: AVERAGE_WEEKS, employees, plannedCents: employees.filter((e) => e.active).reduce((x, e) => x + (e.planCents ?? 0), 0) });
+    return c.json({ weekday: (await forecastSettings()).payrollWeekday, weeks: AVERAGE_WEEKS, employees, plannedCents: employees.filter((e) => e.active).reduce((x, e) => x + e.expectedCents, 0) });
   })
 
   .put("/payroll/:userId", requirePermission("hr.manage"), async (c) => {

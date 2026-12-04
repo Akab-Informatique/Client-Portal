@@ -27,6 +27,8 @@ export type CashFlowData = {
   endCents: number;
   lowest: { date: string; balanceCents: number };
   shortfall: { date: string; balanceCents: number } | null;
+  ap: { quickbooksCents: number; portalCents: number; differenceCents: number; ok: boolean } | null;
+  pendingDetections: number;
   leftOut: { noAmount: number; noDay: number; noDueIn: number; noDueOut: number; beyondIn: number; beyondOut: number };
   month?: string;
   days?: FlowDay[];
@@ -138,6 +140,14 @@ export function CashOverview() {
           </ul>
           <p className="text-xs text-muted-foreground">{t("cashFlow.need.openBills", { amount: money(d.needs.openBills, lang) })}</p>
           <p className="text-xs text-muted-foreground">{t("cashFlow.need.hint")}</p>
+          {d.pendingDetections > 0 && (
+            <p className="text-xs text-amber-300">
+              {t("cashFlow.detectedLine", { count: d.pendingDetections })}{" "}
+              <button type="button" className="underline" onClick={() => setSp((p) => { const n = new URLSearchParams(p); n.set("tab", "detected"); n.delete("month"); return n; })}>
+                {t("cashFlow.detectedLink")}
+              </button>
+            </p>
+          )}
         </section>
       </div>
 
@@ -331,7 +341,7 @@ function MonthDetail({ m, months, today, lang, locale, onMonth }: { m: MonthCard
                   {shown.map((e, i) => (
                     <li key={`${e.ref}-${i}`} className={cn("flex items-start justify-between gap-3 px-3 py-2 text-sm", e.estimated && "italic")}>
                       <div className="min-w-0">
-                        <p className="truncate font-medium">{e.label}</p>
+                        <p className="truncate font-medium">{e.category === "payroll" ? t("cashFlow.pay.planned", { count: Number(e.label) || 0 }) : e.label}</p>
                         <p className="text-xs text-muted-foreground">
                           {e.category ? t(`cashFlow.cats.${e.category}`) : ""}
                           {e.estimated && <span className="ml-1 rounded border border-dashed px-1">{t("cashFlow.month.estimated")}</span>}

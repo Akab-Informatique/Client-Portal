@@ -7,6 +7,8 @@ import { addDay, baseEvents, forecastSettings, type FlowCategory, type ForecastE
 import { cashNow, type CashNow } from "./cashNow.ts";
 import { topupHoursOf } from "./contracts.ts";
 import { normName, projectDetection } from "./recurringDetect.ts";
+import { billsSummary } from "./vendorBills.ts";
+import { apCheck } from "./apCheck.ts";
 
 /**
  * Cash flow (Accounting, Suivi du cash flow): twelve months from today, month by month and day by day, starting from
@@ -162,9 +164,13 @@ export async function cashFlow(opts: { month?: string; today?: string; forceCash
   const out = (until: string) => inside.filter((e) => e.kind === "out" && e.date <= until).reduce((x, e) => x + e.cents, 0);
   const openBills = base.events.filter((e) => e.category === "bills").reduce((x, e) => x + e.cents, 0);
   const sum = (kind: "in" | "out", beyond: boolean) => all.filter((e) => e.kind === kind && (e.date > horizon) === beyond).reduce((x, e) => x + e.cents, 0);
+  const summary = await billsSummary(today);
   return {
     today,
     horizon,
+    ap: await apCheck(summary.portalPayableCents, opts.forceCash),
+    credits: summary.credits,
+    pendingDetections: (await db().select({ id: schema.cashflowDetections.id }).from(schema.cashflowDetections).where(eq(schema.cashflowDetections.status, "pending"))).length,
     settings: { payDelayDays: s.payDelayDays, lateDelayDays: s.lateDelayDays, payrollWeekday: s.payrollWeekday, balanceSource: s.balanceSource, bankAccountIds: s.bankAccountIds, balanceCents: s.balanceCents, balanceOn: s.balanceOn, detectedAt: s.detectedAt },
     cashNow: cash,
     months: cards,

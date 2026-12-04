@@ -3,6 +3,8 @@ import { db, schema } from "../db/index.ts";
 import { weekPay } from "./hr.ts";
 import { mondayOf } from "./pipeline.ts";
 import { addDays } from "./timesheets.ts";
+import { qbPaidByEmployee } from "./qbPayroll.ts";
+import { normName } from "./recurringDetect.ts";
 
 /**
  * Payroll for the cash forecast. Each employee has a weekly amount fixed by hand (`payroll_plans`); the average of what
@@ -22,7 +24,20 @@ export type PayrollRow = {
   lastWeekCents: number | null;
   planCents: number | null;
   active: boolean;
+  /** Average paid a week to this employee in QuickBooks (cheques to an Employee, last 12 weeks), read only */
+  qbAvgWeeklyCents: number | null;
+  /** What the forecast expects on each payday, and where it comes from */
+  expectedCents: number;
+  source: "fixed" | "timesheet" | "quickbooks" | "none";
 };
+
+/** Fixed by hand wins, then the timesheet average, then the QuickBooks average */
+export function expectedOf(plan: number | null, avg: number | null, qb: number | null): { cents: number; source: PayrollRow["source"] } {
+  if (plan && plan > 0) return { cents: plan, source: "fixed" };
+  if (avg && avg > 0) return { cents: avg, source: "timesheet" };
+  if (qb && qb > 0) return { cents: qb, source: "quickbooks" };
+  return { cents: 0, source: "none" };
+}
 
 /** Every active staff member, the owners included (they may not fill a timesheet, but still have a pay to plan). */
 export async function payrollTable(today: string): Promise<PayrollRow[]> {
@@ -37,6 +52,7 @@ export async function payrollTable(today: string): Promise<PayrollRow[]> {
   const wages = new Map((await d.select().from(schema.hrProfiles).where(inArray(schema.hrProfiles.userId, ids))).map((p) => [p.userId, p.hourlyWageCents]));
   const lastMonday = addDays(mondayOf(today), -7);
   const rows: PayrollRow[] = [];
+  const qbPaid = await qbPaidByEmployee(today);
   for (const s of staff) {
     const plan = plans.get(s.id);
     const wage = wages.get(s.id) ?? null;
@@ -48,7 +64,13 @@ export async function payrollTable(today: string): Promise<PayrollRow[]> {
       if (i === 0) last = cents;
       if (cents && cents > 0) paid.push(cents);
     }
+    const avg = paid.length ? Math.round(paid.reduce((x, c) => x + c, 0) / paid.length) : null;
+    const qbAvg = qbPaid.get(normName(s.name))?.avgCents ?? null;
+    const exp = expectedOf(plan?.weeklyCents ?? null, avg, qbAvg);
     rows.push({
+      qbAvgWeeklyCents: qbAvg,
+      expectedCents: exp.cents,
+      source: exp.source,
       userId: s.id,
       name: s.name,
       wageCents: wage,
@@ -62,13 +84,11 @@ export async function payrollTable(today: string): Promise<PayrollRow[]> {
   return rows.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** What the plan costs each week (the active employees with a fixed amount) and how many people it covers. */
-export async function plannedWeekly(): Promise<{ cents: number; people: number }> {
-  const plans = await db()
-    .select({ c: schema.payrollPlans.weeklyCents, userActive: schema.users.active })
-    .from(schema.payrollPlans)
-    .innerJoin(schema.users, eq(schema.users.id, schema.payrollPlans.userId))
-    .where(eq(schema.payrollPlans.active, true));
-  const live = plans.filter((p) => p.userActive && p.c && p.c > 0);
-  return { cents: live.reduce((x, p) => x + (p.c ?? 0), 0), people: live.length };
+/**
+ * What the forecast expects to pay each payday: every active staff member (not turned off in the plan) at the amount
+ * fixed by hand, else their timesheet average, else the QuickBooks average. `estimated` when any of it is an average.
+ */
+export async function plannedWeekly(today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" })): Promise<{ cents: number; people: number; estimated: boolean }> {
+  const rows = (await payrollTable(today)).filter((r) => r.active && r.expectedCents > 0);
+  return { cents: rows.reduce((x, r) => x + r.expectedCents, 0), people: rows.length, estimated: rows.some((r) => r.source !== "fixed") };
 }

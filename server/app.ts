@@ -47,6 +47,7 @@ import { salesRoutes } from "./routes/sales.ts";
 import { oppsRoutes } from "./routes/opps.ts";
 import { vendorPaymentRoutes } from "./routes/vendorPayments.ts";
 import { cashFlowRoutes } from "./routes/cashFlow.ts";
+import { costCheckRoutes } from "./routes/costCheck.ts";
 import { storeRoutes } from "./routes/store.ts";
 import { pipelineRoutes } from "./routes/pipeline.ts";
 import { sopRoutes } from "./routes/sops.ts";
@@ -181,6 +182,7 @@ export function createApp() {
   api.route("/opps", oppsRoutes);
   api.route("/vendor-payments", vendorPaymentRoutes);
   api.route("/cash-flow", cashFlowRoutes);
+  api.route("/cost-check", costCheckRoutes);
   api.route("/pipeline", pipelineRoutes);
   api.route("/sops", sopRoutes);
   api.route("/kb", kbRoutes);

@@ -89,6 +89,8 @@ function useView(n: Notification): { icon: LucideIcon; title: string; body: stri
       return { icon: Workflow, title: t("notifications.projKickoff", { by: n.data.by ?? "" }), body: [n.data.number, n.data.name, n.data.message].filter(Boolean).join(" · "), tone: "gold" };
     case "project.note":
       return { icon: Workflow, title: t("notifications.projectNote", { by: n.data.by ?? "" }), body: [n.data.number, n.data.name, n.data.message].filter(Boolean).join(" · "), tone: "gold" };
+    case "cashflow.detected":
+      return { icon: Workflow, title: t("cashFlow.detectedBell", { count: Number(n.data.count ?? 0) }), body: "", tone: "gold" };
     case "note.reminder":
       return { icon: Workflow, title: t("notifications.noteReminder"), body: [n.data.title, n.data.text].filter(Boolean).join(" · "), tone: "gold" };
     case "project.reminder":

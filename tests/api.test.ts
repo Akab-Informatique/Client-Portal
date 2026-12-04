@@ -11141,7 +11141,7 @@ describe("vendor payments: the vendors' bills of QuickBooks on a calendar", () =
       expect((await admin.get("/api/vendor-payments/payroll")).json.plannedCents).toBe(150000);
       const f2 = (await admin.get("/api/vendor-payments/forecast?days=30")).json;
       const pays = f2.events.filter((e: any) => e.ref === "payroll");
-      expect(f2.payroll).toEqual({ cents: 150000, people: 1 });
+      expect(f2.payroll).toMatchObject({ cents: 150000, people: 1 });
       expect(pays.length).toBeGreaterThanOrEqual(4);
       expect(pays.every((e: any) => new Date(`${e.date}T12:00:00Z`).getUTCDay() === 5 && e.cents === 150000)).toBe(true);
       // payday moved to Monday; the employee switched off: nothing
@@ -15086,5 +15086,185 @@ describe("prepaid hours banks", () => {
     await db().delete(schema.billingItems).where(inArray(schema.billingItems.id, [v.id, ph.id, ok.id]));
     await db().delete(schema.clientContracts).where(eq(schema.clientContracts.id, k.id));
     await db().delete(schema.services).where(eq(schema.services.id, sv.id));
+  });
+});
+
+describe("cash flow: vendor credits, the accounts payable check, the detection bell, the expected payroll", () => {
+  const json = (b: unknown) => new Response(JSON.stringify(b), { status: 200, headers: { "content-type": "application/json" } });
+  const day = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
+  let bills: any[] = [];
+  let credits: any[] = [];
+  let purchases: any[] = [];
+  let apBalance = 0;
+  const bill = (Id: string, due: string, total: number, balance: number) => ({ Id, DocNumber: `V-${Id}`, TxnDate: day(-30), DueDate: due, TotalAmt: total, Balance: balance, VendorRef: { value: "v-dist", name: "Distributeur Crédit" }, MetaData: { LastUpdatedTime: new Date().toISOString() } });
+  const credit = (Id: string, total: number, balance: number) => ({ Id, DocNumber: `C-${Id}`, TxnDate: day(-5), TotalAmt: total, Balance: balance, VendorRef: { value: "v-dist", name: "Distributeur Crédit" }, MetaData: { LastUpdatedTime: new Date().toISOString() } });
+  beforeAll(async () => {
+    const { saveQuickBooksSettings } = await import("../server/lib/billing.ts");
+    await saveQuickBooksSettings(null, { clientId: "ABcr", environment: "sandbox" });
+    await saveQuickBooksSettings(null, { clientId: "ABcr", clientSecret: "qb-secret", environment: "sandbox", realmId: "9133", refreshToken: "qb-refresh", connectedAt: new Date().toISOString(), enabled: true });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown) => {
+        const url = decodeURIComponent(String(input));
+        if (url.startsWith("https://oauth.platform.intuit.com/")) return json({ access_token: "qb-access", refresh_token: "qb-refresh" });
+        const pick = (entity: string, all: any[]) => {
+          let rows = all;
+          if (url.includes("Balance > '0'")) rows = all.filter((b) => b.Balance > 0);
+          const ids = url.match(/Id IN \(([^)]*)\)/)?.[1];
+          if (ids) rows = all.filter((b) => ids.includes(`'${b.Id}'`));
+          return json({ QueryResponse: rows.length ? { [entity]: rows } : {} });
+        };
+        if (url.includes("select * from VendorCredit")) return pick("VendorCredit", credits);
+        if (url.includes("select * from Bill ")) return pick("Bill", bills);
+        if (url.includes("Accounts Payable")) return json({ QueryResponse: { Account: [{ Id: "ap1", Name: "Comptes fournisseurs", CurrentBalance: apBalance }] } });
+        if (url.includes("select * from Purchase")) return json({ QueryResponse: purchases.length ? { Purchase: purchases } : {} });
+        return json({ QueryResponse: {} });
+      }),
+    );
+  });
+  afterAll(() => vi.unstubAllGlobals());
+
+  it("a vendor credit reduces what is due to that vendor, drops when used up, and the A/P check compares with QuickBooks", async () => {
+    const admin = await signIn("admin@akab.local");
+    await db().delete(schema.vendorBills);
+    await db().delete(schema.vendorCredits);
+    bills = [bill("1", day(3), 1000, 1000), bill("2", day(20), 500, 500)];
+    credits = [credit("1", 300, 300)];
+    expect((await admin.post("/api/vendor-payments/sync")).status).toBe(200);
+    expect((await admin.get("/api/vendor-payments/credits")).json.credits).toMatchObject([{ vendor: "Distributeur Crédit", balanceCents: 30000 }]);
+    // the credit comes off the nearest bill: 1000 - 300 within 7 days
+    let s = (await admin.get("/api/vendor-payments/summary?refresh=1")).json;
+    expect(s.next7.cents).toBe(70000);
+    expect(s.next30.cents).toBe(120000);
+    expect(s.credits).toEqual({ count: 1, cents: 30000 });
+    // QuickBooks' accounts payable = 1500 - 300 = 1200: in step
+    apBalance = 1200;
+    s = (await admin.get("/api/vendor-payments/summary?refresh=1")).json;
+    expect(s.ap).toMatchObject({ quickbooksCents: 120000, portalCents: 120000, differenceCents: 0, ok: true });
+    apBalance = 1500;
+    s = (await admin.get("/api/vendor-payments/summary?refresh=1")).json;
+    expect(s.ap).toMatchObject({ differenceCents: 30000, ok: false });
+    // the cash flow counts the net too
+    expect((await admin.get("/api/cash-flow")).json.needs.openBills).toBe(120000);
+    // used up in QuickBooks: back to 0, the bill is whole again
+    credits = [credit("1", 300, 0)];
+    await admin.post("/api/vendor-payments/sync");
+    expect((await admin.get("/api/vendor-payments/credits")).json.credits).toHaveLength(0);
+    expect((await admin.get("/api/vendor-payments/summary")).json.next7.cents).toBe(100000);
+  });
+
+  it("a new detected recurrence sends one bell, a second refresh none", async () => {
+    const admin = await signIn("admin@akab.local");
+    await db().delete(schema.cashflowDetections);
+    await db().delete(schema.notifications).where(eq(schema.notifications.type, "cashflow.detected"));
+    purchases = [30, 60, 90, 120].map((n, i) => ({ Id: `bell${i}`, TxnDate: day(-n), TotalAmt: 80, EntityRef: { value: "vp-bell", name: "Cloche-Test", type: "Vendor" } }));
+    const first = await admin.post("/api/cash-flow/detections/refresh");
+    expect(first.json.added).toBeGreaterThanOrEqual(1);
+    const bells = async () => await db().select().from(schema.notifications).where(eq(schema.notifications.type, "cashflow.detected"));
+    const total = (await bells()).length;
+    expect(total).toBeGreaterThanOrEqual(1);
+    expect(new Set((await bells()).map((n) => n.userId)).size).toBe(total);
+    await admin.post("/api/cash-flow/detections/refresh");
+    expect((await bells()).length).toBe(total);
+    expect((await admin.get("/api/cash-flow")).json.pendingDetections).toBeGreaterThanOrEqual(1);
+    purchases = [];
+  });
+
+  it("every employee has an expected pay: a fixed amount wins, then the timesheet average, then QuickBooks'", async () => {
+    const admin = await signIn("admin@akab.local");
+    const [staff] = await db().select({ id: schema.users.id, name: schema.users.name }).from(schema.users).where(eq(schema.users.email, "tech@akab.local"));
+    await db().delete(schema.payrollPlans).where(eq(schema.payrollPlans.userId, staff.id));
+    purchases = [7, 14, 21].map((n, i) => ({ Id: `emp${i}`, TxnDate: day(-n), TotalAmt: 1000, EntityRef: { value: "e1", name: staff.name, type: "Employee" } }));
+    const { resetQbPayrollCache } = await import("../server/lib/qbPayroll.ts");
+    resetQbPayrollCache();
+    let row = (await admin.get("/api/vendor-payments/payroll")).json.employees.find((e: any) => e.userId === staff.id);
+    expect(row).toMatchObject({ qbAvgWeeklyCents: 100000, expectedCents: 100000, source: "quickbooks", planCents: null });
+    const total = async () => (await admin.get("/api/vendor-payments/forecast?days=30")).json.events.filter((e: any) => e.ref === "payroll")[0];
+    const table = (await admin.get("/api/vendor-payments/payroll")).json;
+    const expected = table.employees.filter((e: any) => e.active).reduce((x: number, e: any) => x + e.expectedCents, 0);
+    expect((await total()).cents).toBe(expected);
+    expect((await total()).estimated).toBe(true);
+    // fixed by hand wins
+    await admin.put(`/api/vendor-payments/payroll/${staff.id}`, { weeklyCents: 150000 });
+    row = (await admin.get("/api/vendor-payments/payroll")).json.employees.find((e: any) => e.userId === staff.id);
+    expect(row).toMatchObject({ expectedCents: 150000, source: "fixed" });
+    expect((await total()).cents).toBe(expected + 50000);
+    // turned off: not counted
+    await admin.put(`/api/vendor-payments/payroll/${staff.id}`, { active: false });
+    expect((await total())?.cents ?? 0).toBe(expected - 100000);
+    await db().delete(schema.payrollPlans).where(eq(schema.payrollPlans.userId, staff.id));
+    purchases = [];
+  });
+});
+
+describe("cost check: vendor costs against billing", () => {
+  const ymd = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
+  it("finds the costs nobody is billed for, ties them, and checks the billing and the prices", async () => {
+    const admin = await signIn("admin@akab.local");
+    const tech = await signIn("tech@akab.local");
+    expect((await tech.get("/api/cost-check/report")).status).toBe(403);
+
+    const [cl] = await db().insert(schema.clients).values({ name: "Zz Coûts inc." }).returning();
+    const [other] = await db().insert(schema.clients).values({ name: "Zz Autre coûts inc." }).returning();
+    const [k] = await db().insert(schema.clientContracts).values({ clientId: cl.id, name: "Services Zz", type: "recurring", startDate: "2025-01-01" }).returning();
+    const [ko] = await db().insert(schema.clientContracts).values({ clientId: other.id, name: "Autre Zz", startDate: "2025-01-01" }).returning();
+    const [line] = await db().insert(schema.contractServices).values({ contractId: k.id, name: "Licence Zz", kind: "recurring", priceCents: 1000, costCents: 2500, addedOn: "2025-01-01" }).returning();
+    const [lineOther] = await db().insert(schema.contractServices).values({ contractId: ko.id, name: "Autre ligne", kind: "recurring", priceCents: 5000, costCents: 0, addedOn: "2025-01-01" }).returning();
+    const [rp] = await db().insert(schema.recurringPayments).values({ name: "Abonnement Zz Logiciel", amountCents: 2500, frequency: "monthly", dayOfMonth: 5 }).returning();
+    await db().insert(schema.recurringPayments).values({ name: "Zz Déjà QB", amountCents: 700, frequency: "monthly", dayOfMonth: 5, inQuickbooks: true });
+    await db().insert(schema.vendorBills).values({ quickbooksId: "zz-bill-1", qbVendorId: "zz-vend", vendorName: "Fournisseur Zz", issuedOn: ymd(-10), totalCents: 9900, balanceCents: 9900 });
+
+    const find = (rows: any[], key: string) => rows.find((r) => r.itemKey === key);
+    let rep = (await admin.get("/api/cost-check/report?days=90")).json;
+    expect(find(rep.unmatched, `recurring:${rp.id}`)).toBeTruthy();
+    expect(find(rep.unmatched, "bill:zz-bill-1")).toBeTruthy();
+    expect(rep.unmatched.some((r: any) => r.label === "Zz Déjà QB")).toBe(false);
+    expect(rep.connectors.map((c: any) => c.key)).toEqual(expect.arrayContaining(["recurring", "detection", "bill", "itcloud"]));
+    // a line priced under its cost
+    expect(rep.belowCost.some((r: any) => r.type === "line" && r.target === line.id && r.lossCents === 1500)).toBe(true);
+
+    // targets of the client; one of another client is refused
+    const t = (await admin.get(`/api/cost-check/targets?clientId=${cl.id}`)).json;
+    expect(t.contracts[0].lines[0].id).toBe(line.id);
+    const bad = await admin.post("/api/cost-check/links", { itemKey: `recurring:${rp.id}`, kind: "contract_service", clientId: cl.id, targetId: lineOther.id });
+    expect(bad.status).toBe(400);
+    expect((await admin.post("/api/cost-check/links", { itemKey: `recurring:${rp.id}`, kind: "contract_service", targetId: line.id })).status).toBe(400);
+    expect((await admin.post("/api/cost-check/links", { itemKey: "a", vendorKey: "b", kind: "internal" })).status).toBe(400);
+    expect((await tech.post("/api/cost-check/links", { itemKey: "x", kind: "internal" })).status).toBe(403);
+
+    // linked: out of unmatched, but nothing is billed for the line
+    const ok = await admin.post("/api/cost-check/links", { itemKey: `recurring:${rp.id}`, kind: "contract_service", clientId: cl.id, targetId: line.id });
+    expect(ok.status).toBe(201);
+    const listed = (await admin.get("/api/cost-check/report")).json.links.find((l: any) => l.id === ok.json.id);
+    expect(listed).toMatchObject({ itemKey: `recurring:${rp.id}`, vendorName: "Abonnement Zz Logiciel", clientName: "Zz Coûts inc.", targetLabel: "Licence Zz", kind: "contract_service" });
+    rep = (await admin.get("/api/cost-check/report")).json;
+    expect(find(rep.unmatched, `recurring:${rp.id}`)).toBeFalsy();
+    expect(rep.notBilled.find((r: any) => r.itemKey === `recurring:${rp.id}`)?.reason).toBe("no_billing_item");
+    // its cost (25 $) is above the line's monthly price (10 $)
+    expect(rep.belowCost.some((r: any) => r.type === "link" && r.itemKey === `recurring:${rp.id}`)).toBe(true);
+
+    // an approved billing item in the last period: billed
+    await db().insert(schema.billingItems).values({ clientId: cl.id, kind: "contract", source: "portal", sourceId: `contract:${k.id}:${line.id}:${ymd(-5)}`, date: ymd(-5), description: "Licence Zz", amountCents: 1000, unitPriceCents: 1000, status: "approved" });
+    rep = (await admin.get("/api/cost-check/report")).json;
+    expect(rep.notBilled.find((r: any) => r.itemKey === `recurring:${rp.id}`)).toBeFalsy();
+
+    // a line that ended: flagged
+    await db().update(schema.contractServices).set({ endedOn: ymd(-1) }).where(eq(schema.contractServices.id, line.id));
+    rep = (await admin.get("/api/cost-check/report")).json;
+    expect(rep.notBilled.find((r: any) => r.itemKey === `recurring:${rp.id}`)?.reason).toBe("line_ended");
+
+    // a vendor rule covers every bill of that vendor (internal)
+    const rule = await admin.post("/api/cost-check/links", { vendorKey: "v:zz-vend", kind: "internal" });
+    expect(rule.status).toBe(201);
+    rep = (await admin.get("/api/cost-check/report")).json;
+    expect(find(rep.unmatched, "bill:zz-bill-1")).toBeFalsy();
+
+    // unlink
+    expect((await admin.del(`/api/cost-check/links/${rule.json.id}`)).status).toBe(200);
+    rep = (await admin.get("/api/cost-check/report")).json;
+    expect(find(rep.unmatched, "bill:zz-bill-1")).toBeTruthy();
+    const logs = await db().select().from(schema.auditLog);
+    expect(logs.some((l) => l.action === "cost_check.linked")).toBe(true);
+    expect(logs.some((l) => l.action === "cost_check.unlinked")).toBe(true);
   });
 });

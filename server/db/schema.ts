@@ -3386,6 +3386,30 @@ export const vendorBills = pgTable(
   (t) => [uniqueIndex("vendor_bills_quickbooks_idx").on(t.quickbooksId), index("vendor_bills_due_idx").on(t.dueOn), index("vendor_bills_vendor_idx").on(t.vendorId)],
 );
 
+/** Vendor credits (QuickBooks "VendorCredit"), read only; kept apart from the bills since QuickBooks ids are per entity */
+export const vendorCredits = pgTable(
+  "vendor_credits",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    quickbooksId: text("quickbooks_id").notNull(),
+    vendorId: uuid("vendor_id").references(() => vendors.id, { onDelete: "set null" }),
+    qbVendorId: text("qb_vendor_id"),
+    vendorName: text("vendor_name").notNull(),
+    docNumber: text("doc_number"),
+    /** YYYY-MM-DD */
+    issuedOn: text("issued_on").notNull(),
+    totalCents: bigint("total_cents", { mode: "number" }).notNull().default(0),
+    /** What is left unused (0 = used up) */
+    balanceCents: bigint("balance_cents", { mode: "number" }).notNull().default(0),
+    memo: text("memo"),
+    qbUpdatedAt: timestamp("qb_updated_at", { withTimezone: true }),
+    syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [uniqueIndex("vendor_credits_quickbooks_idx").on(t.quickbooksId), index("vendor_credits_vendor_idx").on(t.vendorId)],
+);
+
 /** The company's recurring payments (rent, insurance, subscriptions, payroll…): money out that is not a QuickBooks bill, for the cash forecast */
 export const recurringPayments = pgTable(
   "recurring_payments",
@@ -3451,6 +3475,8 @@ export const cashflowDetections = pgTable(
     /** pending | confirmed | ignored */
     status: text("status").notNull().default("pending"),
     recurringPaymentId: uuid("recurring_payment_id").references(() => recurringPayments.id, { onDelete: "set null" }),
+    /** When the team was told about it (a bell, once) */
+    notifiedAt: timestamp("notified_at", { withTimezone: true }),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
     createdAt: created(),
     updatedAt: updated(),
@@ -4076,3 +4102,25 @@ export const phoneExtensions = pgTable("phone_extensions", {
   updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: updated(),
 });
+
+/** Vendor cost → what bills it (Accounting › Suivi du cash flow › Coûts vs facturation): a cost item (or every cost of a vendor) tied to a client's contract line, charge, contract, or marked internal */
+export const vendorCostLinks = pgTable(
+  "vendor_cost_links",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** A cost item key (recurring:<id>, detection:<id>, bill:<qb id>, itcloud:<id>…) */
+    itemKey: text("item_key"),
+    /** A rule: every cost of this vendor ("v:<QuickBooks vendor id>" or "n:<normalized name>") */
+    vendorKey: text("vendor_key"),
+    /** contract_service | charge | contract | internal */
+    kind: text("kind").notNull(),
+    clientId: uuid("client_id").references(() => clients.id, { onDelete: "set null" }),
+    targetId: text("target_id"),
+    /** The part of the cost this link carries (cents per month), when split between clients */
+    shareCents: bigint("share_cents", { mode: "number" }),
+    note: text("note"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: created(),
+  },
+  (t) => [index("vendor_cost_links_item_idx").on(t.itemKey), index("vendor_cost_links_vendor_idx").on(t.vendorKey)],
+);

@@ -2,6 +2,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "../db/index.ts";
 import { plannedWeekly } from "./payroll.ts";
 import { occurrences, type Frequency } from "./recurringPayments.ts";
+import { applyCredits, openCredits } from "./vendorBills.ts";
 
 /**
  * Cash forecast (Accounting › Paiements fournisseurs): the money in (the portal's unpaid client invoices, on their due
@@ -83,7 +84,7 @@ export async function baseEvents(s: ForecastSettings, today: string, horizon: st
   }
 
   // money out: the vendors' unpaid bills, on their due day (a late one is paid today)
-  const bills = await d.select().from(schema.vendorBills);
+  const bills = applyCredits(await d.select().from(schema.vendorBills), await openCredits()).bills;
   let noDueOut = 0;
   for (const b of bills) {
     if (b.balanceCents <= 0) continue;
@@ -109,10 +110,10 @@ export async function baseEvents(s: ForecastSettings, today: string, horizon: st
   }
 
   // money out: payroll, the planned weekly amounts of all the employees together, on payday every week
-  const payroll = await plannedWeekly();
+  const payroll = await plannedWeekly(today);
   if (payroll.cents > 0) {
     for (const date of occurrences({ frequency: "weekly", dayOfMonth: null, weekday: s.payrollWeekday, month: null }, today, horizon)) {
-      events.push({ kind: "out", date, cents: payroll.cents, label: String(payroll.people), ref: "payroll", late: false, category: "payroll" });
+      events.push({ kind: "out", date, cents: payroll.cents, label: String(payroll.people), ref: "payroll", late: false, category: "payroll", ...(payroll.estimated ? { estimated: true } : {}) });
     }
   }
   return { events, noAmount, noDay, noDueIn, noDueOut, payroll };

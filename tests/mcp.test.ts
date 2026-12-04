@@ -180,3 +180,19 @@ describe("Claude through MCP", () => {
     expect(JSON.stringify(logs)).not.toContain("Billet par Claude");
   });
 });
+
+describe("Claude through MCP: vendor costs", () => {
+  it("lists cost_check_report for a key with accounting.view and runs it", async () => {
+    const admin = await signIn("admin@akab.local");
+    const key = (await admin.post("/api/admin/api-keys", { name: "Claude coûts", permissions: ["accounting.view"], write: false })).json.key as string;
+    const names = ((await rpc(key, { jsonrpc: "2.0", id: 1, method: "tools/list" })).json.result.tools as any[]).map((t) => t.name);
+    expect(names).toContain("cost_check_report");
+    expect(names).toContain("cost_check_targets");
+    const noRight = (await admin.post("/api/admin/api-keys", { name: "Claude sans", permissions: ["crm.view"], write: false })).json.key as string;
+    const names2 = ((await rpc(noRight, { jsonrpc: "2.0", id: 1, method: "tools/list" })).json.result.tools as any[]).map((t) => t.name);
+    expect(names2).not.toContain("cost_check_report");
+    const r = await call(key, "cost_check_report", {});
+    expect(r.json.result.isError).toBe(false);
+    expect(JSON.parse(toolText(r)).totals.unmatched).toBeTruthy();
+  });
+});

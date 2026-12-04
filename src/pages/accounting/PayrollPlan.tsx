@@ -12,7 +12,7 @@ import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { money } from "@/pages/crm/shared";
 
-type Row = { userId: string; name: string; wageCents: number | null; avgWeeklyCents: number | null; weeks: number; lastWeekCents: number | null; planCents: number | null; active: boolean };
+type Row = { userId: string; name: string; wageCents: number | null; avgWeeklyCents: number | null; weeks: number; lastWeekCents: number | null; planCents: number | null; active: boolean; qbAvgWeeklyCents: number | null; expectedCents: number; source: "fixed" | "timesheet" | "quickbooks" | "none" };
 type Payroll = { weekday: number; weeks: number; employees: Row[]; plannedCents: number };
 
 const key = ["vendor-bills", "payroll"];
@@ -35,7 +35,7 @@ export function PayrollPlan() {
   const data = q.data;
   const active = (data?.employees ?? []).filter((e) => e.active);
   const avgTotal = active.reduce((x, e) => x + (e.avgWeeklyCents ?? 0), 0);
-  const planned = active.reduce((x, e) => x + (e.planCents ?? 0), 0);
+  const planned = active.reduce((x, e) => x + e.expectedCents, 0);
 
   return (
     <section className="glass space-y-3 rounded-2xl border p-4">
@@ -80,6 +80,7 @@ export function PayrollPlan() {
                   <th className="px-3 py-2 text-right">{t("vendorBills.payroll.wage")}</th>
                   <th className="px-3 py-2 text-right">{t("vendorBills.payroll.last")}</th>
                   <th className="px-3 py-2 text-right">{t("vendorBills.payroll.average")}</th>
+                  <th className="px-3 py-2">{t("cashFlow.pay.expected")}</th>
                   <th className="px-3 py-2 text-right">{t("vendorBills.payroll.plan")}</th>
                   <th className="w-16 px-3 py-2 text-right">{t("vendorBills.payroll.counted")}</th>
                 </tr>
@@ -133,6 +134,11 @@ function Line({ e, lang, onSaved }: { e: Row; lang: string; onSaved: () => void 
             {money(e.avgWeeklyCents, lang)}
           </button>
         )}
+      </td>
+      <td className="px-3 py-1.5 text-xs">
+        <p className="font-semibold tabular-nums">{e.expectedCents ? money(e.expectedCents, lang) : "—"}</p>
+        <p className="text-muted-foreground">{t(`cashFlow.pay.source.${e.source}`)}</p>
+        {e.qbAvgWeeklyCents !== null && <p className="text-muted-foreground">{t("cashFlow.pay.qbAvg", { amount: money(e.qbAvgWeeklyCents, lang) })}</p>}
       </td>
       <td className="px-3 py-1.5">
         <div className="ml-auto flex w-40 items-center gap-1">
