@@ -121,12 +121,22 @@ async function get(s: UniviewSettings, path: string): Promise<{ items: unknown; 
 }
 
 /** Every page of a list (the API pages with page_number / page_size and says the total in a header) */
+const shapes = new Map<string, string>();
+/** A list may come as a bare array or inside an object (items / data / results) */
+const listOf = (v: unknown): unknown[] | null => {
+  if (Array.isArray(v)) return v;
+  const r = rec(v);
+  for (const k of ["items", "data", "results", "records", "value"]) if (Array.isArray(r[k])) return r[k] as unknown[];
+  return null;
+};
 async function all(s: UniviewSettings, path: string): Promise<Record<string, unknown>[]> {
   const out: Record<string, unknown>[] = [];
   const sep = path.includes("?") ? "&" : "?";
   for (let page = 1; page <= 50; page++) {
     const r = await get(s, `${path}${sep}page_number=${page}&page_size=${PAGE}`);
-    if (Array.isArray(r.items)) out.push(...(r.items as Record<string, unknown>[]));
+    const list = listOf(r.items);
+    if (list) out.push(...(list as Record<string, unknown>[]));
+    else shapes.set(path.split("?")[0]!, typeof r.items === "object" && r.items ? `object { ${Object.keys(r.items as object).slice(0, 8).join(", ")} }` : typeof r.items);
     if (page >= r.pages) break;
   }
   return out;
@@ -294,7 +304,9 @@ export async function univiewOverview() {
     devices.push(mapDevice({ id: tag, kind: "assets", name: tag || "—", client: names.get(str(rows[0]?.customer_id)) ?? "", online: null, freePct: null, version: "" }, rows.map((r) => mapAsset(r, now)), alertsBy.get(tag) ?? []));
   }
   for (const d of domains) devices.push(mapDomain(d, names, now));
-  return { devices, fetchedAt: new Date().toISOString() };
+  // what each call returned: shown when the page is empty, to tell which one comes back with nothing
+  const diag = { customers: customers.length, appliances: appliances.length, assets: assets.length, alerts: alerts.length, domains: domains.length, shapes: Object.fromEntries(shapes) };
+  return { devices, diag, fetchedAt: new Date().toISOString() };
 }
 
 export async function testUniview(actorId: string | null) {

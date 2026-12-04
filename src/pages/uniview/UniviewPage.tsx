@@ -13,7 +13,7 @@ type Health = "ok" | "warning" | "critical" | "paused";
 type Asset = { id: string; name: string; kind: string; ip: string; lastBackup: string | null; ageHours: number | null; status: string; replication: string; health: Health; reasons: string[] };
 type Alert = { severity: string; type: string; message: string; at: string | null; asset: string };
 type Device = { id: string; kind: "appliance" | "assets" | "saas"; name: string; client: string; online: boolean | null; freePct: number | null; version: string; alerts: Alert[]; assets: Asset[]; health: Health; reasons: string[] };
-type Overview = { devices: Device[]; fetchedAt: string };
+type Overview = { devices: Device[]; diag?: { customers: number; appliances: number; assets: number; alerts: number; domains: number; shapes: Record<string, string> }; fetchedAt: string };
 type Status = { configured: boolean; enabled: boolean; ready: boolean };
 type Filter = "all" | "ok" | "warning" | "critical";
 
@@ -127,7 +127,17 @@ export function UniviewPage() {
             <span className="text-xs text-muted-foreground">{t("uniview.updatedAt", { when: relativeTime(data.fetchedAt) })}</span>
           </div>
           <div className="overflow-hidden rounded-xl border">
-            {list.length === 0 && <p className="p-8 text-center text-sm text-muted-foreground">{t("uniview.empty")}</p>}
+            {list.length === 0 && (
+              <div className="space-y-2 p-8 text-center text-sm text-muted-foreground">
+                <p>{t("uniview.empty")}</p>
+                {data.devices.length === 0 && data.diag && (
+                  <p className="font-mono text-xs">
+                    {t("uniview.diag")} : {Object.entries(data.diag).filter(([k]) => k !== "shapes").map(([k, v]) => `${k} ${v}`).join(" · ")}
+                    {Object.entries(data.diag.shapes).map(([k, v]) => ` · ${k} → ${v}`).join("")}
+                  </p>
+                )}
+              </div>
+            )}
             {list.map((d) => {
               const isOpen = open.has(d.id);
               return (
