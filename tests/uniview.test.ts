@@ -48,50 +48,65 @@ beforeAll(async () => {
   client = await signIn("responsable1@client.example");
 });
 
-const hoursAgo = (h: number) => Math.floor((Date.now() - h * 3_600_000) / 1000);
+const ago = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
 
-describe("Uniview (Datto backups, read only)", () => {
-  it("is for staff with the right, the secret is sealed, and backup health follows the rules", async () => {
+describe("Uniview (Datto Backup portal, read only)", () => {
+  it("is for staff with the right, the secret is sealed, a token is asked once, and backup health follows the rules", async () => {
     expect((await call("GET", "/api/uniview/status", { cookie: client })).status).toBe(403);
     expect((await call("GET", "/api/admin/uniview", { cookie: tech })).status).toBe(403);
     expect((await call("GET", "/api/uniview/status", { cookie: tech })).json).toMatchObject({ ready: false });
     expect((await call("GET", "/api/uniview/overview", { cookie: tech })).status).toBe(409);
 
-    const saved = await call("PUT", "/api/admin/uniview", { cookie: admin, body: { enabled: true, publicKey: "PUBKEY", secretKey: "SECRET-DATTO-KEY" } });
-    expect(saved.json).toMatchObject({ enabled: true, publicKey: "PUBKEY", hasSecret: true, ready: true });
-    expect(saved.text).not.toContain("SECRET-DATTO-KEY");
+    const saved = await call("PUT", "/api/admin/uniview", { cookie: admin, body: { enabled: true, clientId: "CLIENT-ID-1", clientSecret: "SECRET-DATTO-VALUE" } });
+    expect(saved.json).toMatchObject({ enabled: true, clientId: "CLIENT-ID-1", hasSecret: true, ready: true });
+    expect(saved.text).not.toContain("SECRET-DATTO-VALUE");
 
     const seen: string[] = [];
+    let tokenCalls = 0;
     const realFetch = globalThis.fetch;
+    const basic = `Basic ${Buffer.from("CLIENT-ID-1:SECRET-DATTO-VALUE").toString("base64")}`;
     globalThis.fetch = (async (url: any, init: any) => {
       const u = String(url);
-      if (!u.startsWith("https://api.datto.com/")) return realFetch(url, init);
-      seen.push(`${init.method} ${u} ${init.headers.authorization}`);
-      const ok = (b: unknown) => new Response(JSON.stringify(b), { status: 200 });
-      if (u.includes("/asset")) {
-        return ok({
-          pagination: { totalPages: 1 },
-          items: [
-            { name: "SRV-OK", type: "agent", lastSnapshot: hoursAgo(3), lastScreenshotAttemptStatus: "success" },
-            { name: "SRV-LATE", type: "agent", lastSnapshot: hoursAgo(30) },
-            { name: "SRV-OLD", type: "agent", lastSnapshot: hoursAgo(80) },
-            { name: "SRV-PAUSED", type: "agent", lastSnapshot: hoursAgo(500), isPaused: true },
-            { name: "SRV-SHOT", type: "agent", lastSnapshot: hoursAgo(2), lastScreenshotAttemptStatus: "failed" },
-          ],
-        });
+      const json = (b: unknown, pages = 1) => new Response(JSON.stringify(b), { status: 200, headers: { "paging-total-pages": String(pages) } });
+      if (u === "https://login.backup.net/connect/token") {
+        tokenCalls++;
+        if (init.headers.authorization !== basic || init.body !== "grant_type=client_credentials") return new Response("invalid_client", { status: 400 });
+        return json({ access_token: "TOK", expires_in: 3600 });
       }
-      return ok({ pagination: { totalPages: 1, count: 2 }, items: [{ serialNumber: "D1", name: "Siris Icodev", clientCompanyName: "Icodev", lastSeenDate: hoursAgo(0.2), alertCount: 0 }, { serialNumber: "D2", name: "Alto Vieux", lastSeenDate: hoursAgo(90) }] });
+      if (!u.startsWith("https://public-api.backup.net/")) return realFetch(url, init);
+      seen.push(`${init.method} ${init.headers.authorization}`);
+      if (u.includes("/v1/customers")) return json([{ id: "c1", name: "Icodev" }]);
+      if (u.includes("/v1/appliances")) return json([{ customer_id: "c1", asset_tag: "A1", name: "Recovery-Series", is_online: true, total_mb_size: 1000, total_mb_free: 80, version: "10.1" }, { customer_id: "c1", asset_tag: "A2", name: "Hors ligne", is_online: false, total_mb_size: 1000, total_mb_free: 900 }]);
+      if (u.includes("/v1/assets")) {
+        return json([
+          { asset_tag: "A1", name: "SRV-OK", type: "Windows", key: "k1", last_backup: { complete_time: ago(3), status: "Successful" } },
+          { asset_tag: "A1", name: "SRV-LATE", type: "Windows", key: "k2", last_backup: { complete_time: ago(30), status: "Successful" } },
+          { asset_tag: "A1", name: "SRV-FAIL", type: "Windows", key: "k3", last_backup: { complete_time: ago(2), status: "Failed" } },
+          { asset_tag: "A1", name: "SRV-NONE", type: "Windows", key: "k4" },
+          { asset_tag: "CLOUD", customer_id: "c1", name: "PC-1", type: "Endpoint", key: "k5", last_backup: { complete_time: ago(80), status: "Successful" } },
+        ]);
+      }
+      if (u.includes("/v1/backupiq/alerts")) return json([{ type: "job", appliance_name: "Recovery-Series", asset_tag: "A1", severity: "warning", message: "Job slow", created_time: ago(1) }]);
+      if (u.includes("/v2/spanning/domains")) return json([{ id: "d1", customerId: "c1", name: "icodev.onmicrosoft.com", lastBackup: { status: "Failed", timestamp: ago(5) } }]);
+      return new Response("", { status: 404 });
     }) as typeof fetch;
     try {
       const test = await call("POST", "/api/admin/uniview/test", { cookie: admin, body: {} });
       expect(test.json).toMatchObject({ ok: true, devices: 2 });
       const ov = (await call("GET", "/api/uniview/overview", { cookie: tech })).json;
-      const d1 = ov.devices.find((d: any) => d.serial === "D1");
-      expect(d1.assets.map((a: any) => [a.name, a.health])).toEqual([["SRV-OK", "ok"], ["SRV-LATE", "warning"], ["SRV-OLD", "critical"], ["SRV-PAUSED", "paused"], ["SRV-SHOT", "warning"]]);
-      expect(d1.health).toBe("critical");
-      expect(ov.devices.find((d: any) => d.serial === "D2")).toMatchObject({ health: "critical", reasons: expect.arrayContaining(["device_offline"]) });
-      // only GET calls, with the Basic keys
-      expect(seen.every((s) => s.startsWith("GET ") && s.includes(`Basic ${Buffer.from("PUBKEY:SECRET-DATTO-KEY").toString("base64")}`))).toBe(true);
+      const a1 = ov.devices.find((d: any) => d.id === "A1");
+      expect(a1.assets.map((a: any) => [a.name, a.health])).toEqual([["SRV-OK", "ok"], ["SRV-LATE", "warning"], ["SRV-FAIL", "critical"], ["SRV-NONE", "critical"]]);
+      expect(a1).toMatchObject({ client: "Icodev", health: "critical", freePct: 8, reasons: expect.arrayContaining(["space_low", "alerts"]) });
+      expect(ov.devices.find((d: any) => d.id === "A2")).toMatchObject({ health: "critical", reasons: ["device_offline"] });
+      expect(ov.devices.find((d: any) => d.id === "CLOUD")).toMatchObject({ kind: "assets", health: "critical" });
+      expect(ov.devices.find((d: any) => d.id === "d1")).toMatchObject({ kind: "saas", health: "critical" });
+      // one token for the test and one for the page (calls made together share it), only GETs, always the bearer
+      expect(tokenCalls).toBe(2);
+      expect(seen.every((s) => s === "GET Bearer TOK")).toBe(true);
+      // refused credentials show what Datto said
+      await call("PUT", "/api/admin/uniview", { cookie: admin, body: { enabled: true, clientSecret: "ANOTHER-WRONG-ONE" } });
+      const bad = await call("POST", "/api/admin/uniview/test", { cookie: admin, body: {} });
+      expect(bad.json).toMatchObject({ ok: false, error: "uniview_unauthorized", detail: expect.stringContaining("HTTP 400") });
     } finally {
       globalThis.fetch = realFetch;
     }

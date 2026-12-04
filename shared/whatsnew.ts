@@ -15,7 +15,7 @@ export const WHATS_NEW: WhatsNewEntry[] = [
         fr: "Consoles TI",
         en: "IT consoles",
         items: [
-          { fr: "Nouvelle page « Uniview » : la santé de tous les appareils de sauvegarde Datto et de leurs sauvegardes (en retard, trop anciennes, vérification échouée), en lecture seule. Branchée dans Admin › Intégrations › Uniview (Datto). La surveillance automatique viendra à l'étape suivante.", en: "New \"Uniview\" page: the health of all Datto backup devices and their backups (late, too old, failed verification), read only. Connected in Admin › Integrations › Uniview (Datto). Automatic monitoring comes in the next stage." },
+          { fr: "Nouvelle page « Uniview » : la santé de tous les appareils et systèmes protégés du portail Datto Backup (sauvegardes en échec, en retard ou trop anciennes, alertes, espace), en lecture seule. Branchée avec le Client ID et le Client Secret dans Admin › Intégrations › Uniview (Datto). La surveillance automatique viendra à l'étape suivante.", en: "New \"Uniview\" page: the health of all devices and protected systems of the Datto Backup portal (failed, late or too old backups, alerts, space), read only. Connected with the Client ID and Client Secret in Admin › Integrations › Uniview (Datto). Automatic monitoring comes in the next stage." },
         ],
       },
     ],

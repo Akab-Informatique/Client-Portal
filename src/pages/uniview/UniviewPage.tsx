@@ -10,8 +10,9 @@ import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type Health = "ok" | "warning" | "critical" | "paused";
-type Asset = { id: string; name: string; kind: string; os: string; lastSnapshot: string | null; ageHours: number | null; screenshot: string; health: Health; reasons: string[]; usedBytes: number };
-type Device = { serial: string; name: string; model: string; client: string; lastSeen: string | null; online: boolean; alerts: number; localBytes: number; offsiteBytes: number; assets: Asset[]; health: Health; reasons: string[] };
+type Asset = { id: string; name: string; kind: string; ip: string; lastBackup: string | null; ageHours: number | null; status: string; replication: string; health: Health; reasons: string[] };
+type Alert = { severity: string; type: string; message: string; at: string | null; asset: string };
+type Device = { id: string; kind: "appliance" | "assets" | "saas"; name: string; client: string; online: boolean | null; freePct: number | null; version: string; alerts: Alert[]; assets: Asset[]; health: Health; reasons: string[] };
 type Overview = { devices: Device[]; fetchedAt: string };
 type Status = { configured: boolean; enabled: boolean; ready: boolean };
 type Filter = "all" | "ok" | "warning" | "critical";
@@ -23,7 +24,6 @@ const TONE: Record<Health, string> = {
   paused: "text-muted-foreground",
 };
 const DOT: Record<Health, string> = { ok: "bg-emerald-400", warning: "bg-amber-400", critical: "bg-red-400", paused: "bg-muted-foreground/60" };
-const size = (b: number) => (b >= 1024 ** 4 ? `${(b / 1024 ** 4).toFixed(1)} To` : b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(0)} Go` : b > 0 ? `${Math.round(b / 1024 ** 2)} Mo` : "—");
 
 function HealthBadge({ h }: { h: Health }) {
   const { t } = useTranslation();
@@ -50,7 +50,7 @@ export function UniviewPage() {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     const rank: Record<Health, number> = { critical: 0, warning: 1, ok: 2, paused: 3 };
     return (data?.devices ?? [])
-      .filter((d) => (filter === "all" || d.health === filter) && words.every((w) => `${d.name} ${d.client} ${d.model} ${d.serial} ${d.assets.map((a) => a.name).join(" ")}`.toLowerCase().includes(w)))
+      .filter((d) => (filter === "all" || d.health === filter) && words.every((w) => `${d.name} ${d.client} ${d.id} ${d.assets.map((a) => a.name).join(" ")}`.toLowerCase().includes(w)))
       .sort((a, b) => rank[a.health] - rank[b.health] || a.client.localeCompare(b.client) || a.name.localeCompare(b.name));
   }, [data, q, filter]);
   const count = (h: Health) => (data?.devices ?? []).filter((d) => d.health === h).length;
@@ -129,23 +129,23 @@ export function UniviewPage() {
           <div className="overflow-hidden rounded-xl border">
             {list.length === 0 && <p className="p-8 text-center text-sm text-muted-foreground">{t("uniview.empty")}</p>}
             {list.map((d) => {
-              const isOpen = open.has(d.serial);
+              const isOpen = open.has(d.id);
               return (
-                <Fragment key={d.serial}>
+                <Fragment key={d.id}>
                   <button
                     type="button"
-                    onClick={() => setOpen((s) => { const n = new Set(s); if (n.has(d.serial)) n.delete(d.serial); else n.add(d.serial); return n; })}
+                    onClick={() => setOpen((s) => { const n = new Set(s); if (n.has(d.id)) n.delete(d.id); else n.add(d.id); return n; })}
                     className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 border-b border-border/50 px-4 py-3 text-left text-sm hover:bg-accent/30"
                   >
                     <ChevronRight className={cn("size-4 shrink-0 text-muted-foreground transition-transform", isOpen && "rotate-90")} />
                     <span className="min-w-48 flex-1">
                       <span className="block truncate font-medium">{d.name}</span>
-                      <span className="block truncate text-xs text-muted-foreground">{[d.client, d.model, d.serial].filter(Boolean).join(" · ")}</span>
+                      <span className="block truncate text-xs text-muted-foreground">{[d.client, t(`uniview.kind.${d.kind}`), d.version].filter(Boolean).join(" · ")}</span>
                     </span>
                     <span className="text-xs text-muted-foreground">
                       {d.assets.length} {t("uniview.assets")}
                     </span>
-                    <span className="w-32 text-xs text-muted-foreground">{d.lastSeen ? t("uniview.lastSeen", { when: relativeTime(d.lastSeen) }) : "—"}</span>
+                    <span className="w-40 text-xs text-muted-foreground">{[d.freePct != null ? t("uniview.free", { pct: d.freePct }) : "", d.alerts.length ? t("uniview.alertsCount", { count: d.alerts.length }) : ""].filter(Boolean).join(" · ") || "—"}</span>
                     <span className="hidden w-52 truncate text-xs text-muted-foreground lg:block" title={d.reasons.map((r) => t(`uniview.reason.${r}`)).join(", ")}>
                       {d.reasons.map((r) => t(`uniview.reason.${r}`)).join(", ")}
                     </span>
@@ -153,19 +153,25 @@ export function UniviewPage() {
                   </button>
                   {isOpen && (
                     <div className="border-b border-border/50 bg-background/30 px-4 py-2">
-                      <p className="px-2 pb-1 text-xs text-muted-foreground">
-                        {t("uniview.assets")} · {size(d.localBytes)} / {size(d.offsiteBytes)}
-                      </p>
+                      {d.alerts.length > 0 && (
+                        <ul className="mb-2 space-y-1 px-2 text-xs">
+                          {d.alerts.slice(0, 5).map((a, i) => (
+                            <li key={i} className={a.severity === "warning" ? "text-amber-300" : "text-red-300"}>
+                              {a.message || a.type}
+                            </li>
+                          ))}
+                        </ul>
+                      )}
                       <ul className="divide-y divide-border/40">
                         {d.assets.map((a) => (
                           <li key={a.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-2 py-2 text-sm">
                             <HardDrive className="size-4 text-muted-foreground" />
                             <span className="min-w-40 flex-1 truncate font-medium">
                               {a.name}
-                              <span className="ml-2 text-xs font-normal text-muted-foreground">{[a.kind, a.os].filter(Boolean).join(" · ")}</span>
+                              <span className="ml-2 text-xs font-normal text-muted-foreground">{[a.kind, a.ip].filter(Boolean).join(" · ")}</span>
                             </span>
                             <span className="w-52 text-xs text-muted-foreground">
-                              {t("uniview.lastBackup")} : {a.lastSnapshot ? relativeTime(a.lastSnapshot) : t("uniview.never")}
+                              {t("uniview.lastBackup")} : {a.lastBackup ? relativeTime(a.lastBackup) : t("uniview.never")}
                             </span>
                             <span className="hidden w-48 truncate text-xs text-muted-foreground md:block">{a.reasons.map((r) => t(`uniview.reason.${r}`)).join(", ")}</span>
                             <HealthBadge h={a.health} />

@@ -13,7 +13,7 @@ import { api, ApiError } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-type View = { enabled: boolean; publicKey: string; hasSecret: boolean; ready: boolean; lastTest: { ok: boolean; at: string; error?: string; devices?: number } | null };
+type View = { enabled: boolean; clientId: string; hasSecret: boolean; ready: boolean; lastTest: { ok: boolean; at: string; error?: string; detail?: string; devices?: number } | null };
 const KEY = ["admin", "uniview"];
 
 /** The state of the integration (the same rules as its badge) */
@@ -43,10 +43,10 @@ export function UniviewAdminPage() {
   const { data: s, isLoading } = useQuery({ queryKey: KEY, queryFn: () => api.get<View>("/admin/uniview") });
   const [key, setKey] = useState("");
   const [pub, setPub] = useState<string | null>(null);
-  const pubValue = pub ?? s?.publicKey ?? "";
+  const pubValue = pub ?? s?.clientId ?? "";
   const err = (e: unknown) => toast.error(e instanceof ApiError ? t(`uniview.errors.${e.code}`, { defaultValue: t("uniview.errors.generic") }) : t("common.error"));
   const save = useMutation({
-    mutationFn: (p: { enabled: boolean; publicKey?: string; secretKey?: string }) => api.put<View>("/admin/uniview", p),
+    mutationFn: (p: { enabled: boolean; clientId?: string; clientSecret?: string }) => api.put<View>("/admin/uniview", p),
     onSuccess: (next) => {
       qc.setQueryData(KEY, next);
       setKey("");
@@ -77,27 +77,27 @@ export function UniviewAdminPage() {
         </div>
         <label className="flex items-center gap-3 text-sm font-medium">
           {t("integrations.enabled")}
-          <Switch checked={s.enabled} disabled={save.isPending || !pubValue.trim() || (!s.hasSecret && !key.trim())} onCheckedChange={(v) => save.mutate({ enabled: v, publicKey: pubValue.trim(), ...(key.trim() ? { secretKey: key.trim() } : {}) })} />
+          <Switch checked={s.enabled} disabled={save.isPending || !pubValue.trim() || (!s.hasSecret && !key.trim())} onCheckedChange={(v) => save.mutate({ enabled: v, clientId: pubValue.trim(), ...(key.trim() ? { clientSecret: key.trim() } : {}) })} />
         </label>
       </div>
       <form
         className="space-y-4 px-6 py-6"
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
-          save.mutate({ enabled: s.enabled, publicKey: pubValue.trim(), ...(key.trim() ? { secretKey: key.trim() } : {}) });
+          save.mutate({ enabled: s.enabled, clientId: pubValue.trim(), ...(key.trim() ? { clientSecret: key.trim() } : {}) });
         }}
       >
         <div className="space-y-2">
-          <Label htmlFor="uniview-pub">{t("uniview.admin.publicKey")}</Label>
+          <Label htmlFor="uniview-pub">{t("uniview.admin.clientId")}</Label>
           <Input id="uniview-pub" autoComplete="off" value={pubValue} onChange={(e) => setPub(e.target.value)} className="font-mono text-xs" />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="uniview-key">{t("uniview.admin.secretKey")}</Label>
+          <Label htmlFor="uniview-key">{t("uniview.admin.clientSecret")}</Label>
           <Input id="uniview-key" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder={t("uniview.admin.secretPlaceholder")} className="font-mono text-xs" />
           <p className="text-xs text-muted-foreground">{s.hasSecret ? t("uniview.admin.secretSaved") : t("uniview.admin.help")}</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          <Button type="submit" disabled={(!key.trim() && pubValue === s.publicKey) || !pubValue.trim() || save.isPending}>
+          <Button type="submit" disabled={(!key.trim() && pubValue === s.clientId) || !pubValue.trim() || save.isPending}>
             {t("uniview.admin.save")}
           </Button>
           <Button
@@ -106,9 +106,9 @@ export function UniviewAdminPage() {
             disabled={!pubValue.trim() || (!s.hasSecret && !key.trim()) || test.isPending || save.isPending}
             // Test checks the saved key: a key typed and not saved yet is saved first
             onClick={async () => {
-              if (key.trim() || pubValue !== s.publicKey) {
+              if (key.trim() || pubValue !== s.clientId) {
                 try {
-                  await save.mutateAsync({ enabled: s.enabled, publicKey: pubValue.trim(), ...(key.trim() ? { secretKey: key.trim() } : {}) });
+                  await save.mutateAsync({ enabled: s.enabled, clientId: pubValue.trim(), ...(key.trim() ? { clientSecret: key.trim() } : {}) });
                 } catch {
                   return;
                 }
@@ -121,7 +121,7 @@ export function UniviewAdminPage() {
           </Button>
           {s.lastTest && (
             <span className={cn("text-xs", s.lastTest.ok ? "text-emerald-400" : "text-red-400")}>
-              {s.lastTest.ok ? t("uniview.admin.testOk", { count: s.lastTest.devices ?? 0 }) : t(`uniview.errors.${s.lastTest.error}`, { defaultValue: t("uniview.errors.generic") })} · {t("uniview.admin.lastTest", { when: relativeTime(s.lastTest.at) })}
+              {s.lastTest.ok ? t("uniview.admin.testOk", { count: s.lastTest.devices ?? 0 }) : t(`uniview.errors.${s.lastTest.error}`, { defaultValue: t("uniview.errors.generic") })} {!s.lastTest.ok && s.lastTest.detail ? ` (${s.lastTest.detail})` : ""} · {t("uniview.admin.lastTest", { when: relativeTime(s.lastTest.at) })}
             </span>
           )}
         </div>
