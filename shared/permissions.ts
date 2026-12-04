@@ -217,6 +217,14 @@ export const MODULES = [
     ],
   },
   {
+    key: "uniview",
+    audience: "staff",
+    label: { fr: "Uniview (sauvegardes Datto)", en: "Uniview (Datto backups)" },
+    permissions: [
+      { key: "uniview.view", label: { fr: "Voir Uniview", en: "See Uniview" }, description: { fr: "Lire la santé des appareils de sauvegarde Datto et de leurs sauvegardes, en lecture seule", en: "Read the health of the Datto backup devices and their backups, read only" } },
+    ],
+  },
+  {
     key: "phone",
     audience: "staff",
     label: { fr: "Téléphone (FreePBX)", en: "Phone (FreePBX)" },
@@ -396,21 +404,6 @@ export const MODULES = [
         description: {
           fr: "Créer et modifier les produits et emplacements, recevoir et ajuster le stock",
           en: "Create and edit products and locations, receive and adjust stock",
-        },
-      },
-    ],
-  },
-  {
-    key: "passbolt",
-    audience: "staff",
-    label: { fr: "Sécurité · Passbolt", en: "Security · Passbolt" },
-    permissions: [
-      {
-        key: "passbolt.use",
-        label: { fr: "Utiliser Passbolt dans le portail", en: "Use Passbolt in the portal" },
-        description: {
-          fr: "Voir et copier les mots de passe auxquels la personne a accès dans Passbolt, avec sa propre clé (déchiffrés dans son navigateur)",
-          en: "See and copy the passwords the person can reach in Passbolt, with their own key (decrypted in their browser)",
         },
       },
     ],
@@ -732,6 +725,48 @@ export const MODULES = [
     ],
   },
   {
+    key: "clientIntegrations",
+    audience: "client",
+    label: { fr: "Intégrations", en: "Integrations" },
+    permissions: [
+      { key: "clientIntegrations.view", label: { fr: "Voir les intégrations de l'entreprise", en: "See the company's integrations" }, description: { fr: "Les intégrations rendues disponibles à l'entreprise (Google, Monday…) et ce qu'elles affichent", en: "The integrations made available to the company (Google, Monday…) and what they show" } },
+      { key: "clientIntegrations.manage", label: { fr: "Brancher et gérer les intégrations", en: "Connect and manage integrations" }, description: { fr: "Entrer les identifiants de l'entreprise, tester, activer ou débrancher une intégration", en: "Enter the company's own credentials, test, turn on or disconnect an integration" } },
+      { key: "clientIntegrations.monday", label: { fr: "Intégration Monday", en: "Monday integration" }, description: { fr: "Voir et utiliser la carte Monday (avec les droits « Voir » et « Brancher et gérer » ci-dessus)", en: "See and use the Monday card (together with the See and Connect and manage rights above)" } },
+      { key: "clientIntegrations.google", label: { fr: "Intégration Google Workspace", en: "Google Workspace integration" }, description: { fr: "Voir et utiliser la carte Google Workspace (avec les droits « Voir » et « Brancher et gérer » ci-dessus)", en: "See and use the Google Workspace card (together with the See and Connect and manage rights above)" } },
+      { key: "clientIntegrations.microsoft365", label: { fr: "Intégration Microsoft 365", en: "Microsoft 365 integration" }, description: { fr: "Voir et utiliser la carte Microsoft 365 (avec les droits « Voir » et « Brancher et gérer » ci-dessus)", en: "See and use the Microsoft 365 card (together with the See and Connect and manage rights above)" } },
+      { key: "clientIntegrations.cloudflare", label: { fr: "Intégration Cloudflare", en: "Cloudflare integration" }, description: { fr: "Voir et utiliser la carte Cloudflare (avec les droits « Voir » et « Brancher et gérer » ci-dessus)", en: "See and use the Cloudflare card (together with the See and Connect and manage rights above)" } },
+      { key: "clientIntegrations.godaddy", label: { fr: "Intégration GoDaddy", en: "GoDaddy integration" }, description: { fr: "Voir et utiliser la carte GoDaddy (avec les droits « Voir » et « Brancher et gérer » ci-dessus)", en: "See and use the GoDaddy card (together with the See and Connect and manage rights above)" } },
+      { key: "clientIntegrations.namecheap", label: { fr: "Intégration Namecheap", en: "Namecheap integration" }, description: { fr: "Voir et utiliser la carte Namecheap (avec les droits « Voir » et « Brancher et gérer » ci-dessus)", en: "See and use the Namecheap card (together with the See and Connect and manage rights above)" } },
+    ],
+  },
+  // Client portal › Google Workspace: every right is granular and given by hand (never in the default group)
+  {
+    key: "clientGoogle",
+    audience: "client",
+    label: { fr: "Google Workspace", en: "Google Workspace" },
+    permissions: [
+      { key: "clientGoogle.view", label: { fr: "Voir Google Workspace", en: "See Google Workspace" }, description: { fr: "Voir la section, la liste des utilisateurs et des groupes (lecture seule)", en: "See the section, the user and group lists (read only)" } },
+      { key: "clientGoogle.licenses", label: { fr: "Voir les licences", en: "See licenses" }, description: { fr: "Voir combien de licences sont attribuées par produit", en: "See how many licenses are assigned per product" } },
+      { key: "clientGoogle.manageUsers", label: { fr: "Gérer les utilisateurs", en: "Manage users" }, description: { fr: "Créer un utilisateur, modifier ses informations, réinitialiser le mot de passe, la sécurité (déconnexion, double authentification), suspendre ou réactiver un compte", en: "Create a user, edit their information, reset the password, security (sign-out, two-step verification), suspend or reactivate an account" } },
+      { key: "clientGoogle.manageGroups", label: { fr: "Gérer les groupes et listes de distribution", en: "Manage groups and distribution lists" }, description: { fr: "Créer ou supprimer un groupe, ajouter ou retirer des membres", en: "Create or delete a group, add or remove members" } },
+      { key: "clientGoogle.drive", label: { fr: "Voir les disques partagés", en: "See shared drives" }, description: { fr: "Voir les disques partagés Google Drive de l'organisation", en: "See the organization's shared Google Drives" } },
+      { key: "clientGoogle.manageDrives", label: { fr: "Gérer les disques partagés", en: "Manage shared drives" }, description: { fr: "Créer un disque partagé, le renommer, ajouter ou retirer des membres et changer leur accès", en: "Create a shared drive, rename it, add or remove members and change their access" } },
+    ],
+  },
+  // Client portal › Gestion O365: every right is granular and given by hand (never in the default group)
+  {
+    key: "clientO365",
+    audience: "client",
+    label: { fr: "Gestion O365", en: "Microsoft 365 management" },
+    permissions: [
+      { key: "clientO365.view", label: { fr: "Voir les utilisateurs Microsoft 365", en: "See Microsoft 365 users" }, description: { fr: "Voir la section et la liste des utilisateurs actifs avec licence (lecture seule)", en: "See the section and the list of active licensed users (read only)" } },
+      { key: "clientO365.licenses", label: { fr: "Voir les licences (abonnements)", en: "See licenses (subscriptions)" }, description: { fr: "Voir les abonnements payants : achetées, attribuées, disponibles (sans les licences gratuites)", en: "See the paid subscriptions: purchased, assigned, available (free licenses left out)" } },
+      { key: "clientO365.manageUsers", label: { fr: "Créer des utilisateurs", en: "Create users" }, description: { fr: "Créer un utilisateur Microsoft 365 avec un mot de passe temporaire", en: "Create a Microsoft 365 user with a temporary password" } },
+      { key: "clientO365.deleteUsers", label: { fr: "Supprimer des utilisateurs", en: "Delete users" }, description: { fr: "Supprimer un utilisateur Microsoft 365 (récupérable 30 jours dans Microsoft)", en: "Delete a Microsoft 365 user (recoverable for 30 days in Microsoft)" } },
+      { key: "clientO365.manageLicenses", label: { fr: "Attribuer et retirer des licences", en: "Assign and remove licenses" }, description: { fr: "Donner une licence à un utilisateur ou la lui retirer (aussi à la création d'un utilisateur)", en: "Give a user a license or take it back (also when creating a user)" } },
+    ],
+  },
+  {
     key: "clientProjects",
     audience: "client",
     label: { fr: "Projets", en: "Projects" },
@@ -754,6 +789,7 @@ export const MODULES = [
     permissions: [
       { key: "clientAdmin.company", label: { fr: "Voir les informations de l'entreprise", en: "See the company information" } },
       { key: "clientAdmin.users", label: { fr: "Voir la liste des usagers de l'entreprise", en: "See the company's user list" } },
+      { key: "clientAdmin.manageUsers", label: { fr: "Gérer les usagers et en ajouter", en: "Manage users and add new ones" }, description: { fr: "Ajouter un usager au portail de l'entreprise (avec le groupe par défaut), modifier ses coordonnées, le désactiver ou le réactiver", en: "Add a user to the company's portal (with the default group), edit their details, turn them off or on" } },
     ],
   },
 ] as const satisfies readonly ModuleDef[];
@@ -769,17 +805,17 @@ export type ModuleKey = (typeof MODULES)[number]["key"];
 export const ACCESS_LAYOUT: { key: string; audience: Audience; label: Localized; modules: ModuleKey[] }[] = [
   { key: "team", audience: "staff", label: { fr: "Équipe", en: "Team" }, modules: ["dashboard", "meetings", "breakroom", "tv"] },
   { key: "tools", audience: "staff", label: { fr: "Utilitaires", en: "Utilities" }, modules: ["outlook", "timesheets", "chat", "sops", "kb", "assistant"] },
-  { key: "ittools", audience: "staff", label: { fr: "Consoles TI", en: "IT consoles" }, modules: ["unifi", "vault"] },
-  { key: "command", audience: "staff", label: { fr: "Centre de commande", en: "Command center" }, modules: ["messages", "tickets", "pipeline", "projects", "proj", "sms", "phone", "passbolt"] },
+  { key: "ittools", audience: "staff", label: { fr: "Consoles TI", en: "IT consoles" }, modules: ["unifi", "uniview", "vault"] },
+  { key: "command", audience: "staff", label: { fr: "Centre de commande", en: "Command center" }, modules: ["messages", "tickets", "pipeline", "projects", "proj", "sms", "phone"] },
   { key: "management", audience: "staff", label: { fr: "Gestion", en: "Management" }, modules: ["crm", "clientview", "store", "services", "reports", "hr"] },
   { key: "sales", audience: "staff", label: { fr: "Vente", en: "Sales" }, modules: ["opps", "opportunities", "quotes"] },
   { key: "marketing", audience: "staff", label: { fr: "Marketing", en: "Marketing" }, modules: ["newsletter"] },
   { key: "accounting", audience: "staff", label: { fr: "Comptabilité", en: "Accounting" }, modules: ["accounting"] },
   { key: "admin", audience: "staff", label: { fr: "Paramètres admin", en: "Admin settings" }, modules: ["admin"] },
   { key: "clientBoard", audience: "client", label: { fr: "Babillard", en: "Message board" }, modules: ["board"] },
-  { key: "clientOperations", audience: "client", label: { fr: "Opérations", en: "Operations" }, modules: ["clientTickets", "clientProjects", "clientDevices", "clientDocs", "clientVault"] },
+  { key: "clientOperations", audience: "client", label: { fr: "Opérations", en: "Operations" }, modules: ["clientTickets", "clientProjects", "clientDevices", "clientDocs", "clientVault", "clientGoogle", "clientO365"] },
   { key: "clientAccounting", audience: "client", label: { fr: "Comptabilité", en: "Accounting" }, modules: ["clientInvoices", "clientContracts", "clientQuotes"] },
-  { key: "clientSettings", audience: "client", label: { fr: "Paramètres admin", en: "Admin settings" }, modules: ["clientAdmin"] },
+  { key: "clientSettings", audience: "client", label: { fr: "Paramètres admin", en: "Admin settings" }, modules: ["clientAdmin", "clientIntegrations"] },
 ];
 
 export const ALL_PERMISSIONS: readonly PermissionKey[] = MODULES.flatMap((m) =>
@@ -845,6 +881,7 @@ export const SYSTEM_ROLES: Array<{
       "dashboard.view",
       "tv.view",
       "unifi.view",
+      "uniview.view",
       "phone.use",
       "vault.use",
       "tickets.view",

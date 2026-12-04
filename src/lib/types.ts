@@ -24,8 +24,6 @@ export type Me = {
   /** Set while a technician views the portal as a client (read only). */
   viewAs: { clientId: string; clientName: string } | null;
   realUser: { name: string; email: string } | null;
-  /** Parts switched on for this server (Sécurité › Passbolt is off in production unless set) */
-  features?: { passbolt: boolean };
   /** Fills in a weekly timesheet (set by an admin) */
   timesheetRequired: boolean;
   /** The company the session works as now (a client user who entered another company) */
@@ -38,6 +36,8 @@ export type Me = {
 export type AuthState = { stage: Stage; /** Phones that can approve this sign-in (while the second step is asked) */ push?: number; me?: Me | { name: string; email: string; locale: "fr" | "en" } };
 
 export type AdminUser = {
+  /** Every group the person was given (a client user also always has their company's default group) */
+  groupIds?: string[];
   id: string;
   email: string;
   name: string;
@@ -71,6 +71,8 @@ export type Client = {
   active: boolean;
   /** The client portal is open for the whole company */
   portalEnabled: boolean;
+  /** The parent company, when this one is a child */
+  parentId?: string | null;
   userCount: number;
   createdAt: string;
 };
@@ -87,6 +89,9 @@ export type Role = {
   isSystem: boolean;
   locked: boolean;
   userCount: number;
+  /** A parent company's role, shared down to this client (edited at the parent) */
+  inherited?: boolean;
+  ownerName?: string;
 };
 
 export type Message = {

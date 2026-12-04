@@ -10,6 +10,7 @@ import { smtpSettings } from "./lib/mail.ts";
 import { CRM_SYNC_EVERY, syncCrm } from "./lib/crm.ts";
 import { quickbooksTick } from "./lib/quickbooks.ts";
 import { itcloudTick } from "./lib/itcloud.ts";
+import { univiewTick } from "./lib/univiewAuto.ts";
 import { dattoTick } from "./lib/dattoRmm.ts";
 import { godaddyTick } from "./lib/godaddy.ts";
 import { runInvoiceInbox } from "./lib/vendorInvoices.ts";
@@ -22,7 +23,9 @@ import { workflowTick } from "./lib/workflows.ts";
 import { pipelineTick } from "./lib/pipeline.ts";
 // import { projectTick } from "./lib/projectTick.ts"; (archived)
 import { noteTick } from "./lib/personalNotes.ts";
+import { plannedTick } from "./lib/plannedTickets.ts";
 import { reminderTick } from "./lib/invoiceMail.ts";
+import { mondayTick } from "./lib/mondaySync/index.ts";
 import { reportsTick } from "./lib/reports.ts";
 
 await initDb();
@@ -46,6 +49,7 @@ setInterval(() => void syncAll(), CRM_SYNC_EVERY).unref();
 // QuickBooks: payments made there brought onto the portal's invoices
 setInterval(() => void quickbooksTick(), 15 * 60_000).unref();
 // ITCloud: the services of the matched customers kept on their contracts
+setInterval(() => void univiewTick().catch((e) => console.warn("[uniview] tick:", e instanceof Error ? e.message : e)), 30 * 60_000).unref();
 setInterval(() => void itcloudTick().catch((e) => console.warn("[itcloud] tick:", e instanceof Error ? e.message : e)), 15 * 60_000).unref();
 // Datto RMM: the devices of the matched sites, read only
 setInterval(() => void godaddyTick().catch((e) => console.warn("[godaddy] tick:", e instanceof Error ? e.message : e)), 30 * 60_000).unref();
@@ -75,11 +79,14 @@ setInterval(() => void runIntake().catch((e) => console.warn("[mail-intake] pass
 setInterval(() => void workflowTick().catch((e) => console.warn("[workflow] tick:", e instanceof Error ? e.message : e)), 60_000).unref();
 // Pipeline: each morning (at the chosen time, work days) everyone's day is planned and texted
 setInterval(() => void noteTick().catch((e) => console.warn("[notes] tick:", e instanceof Error ? e.message : e)), 60_000).unref();
+// planned tickets: the ones whose day has come become real tickets
+setInterval(() => void plannedTick().catch((e) => console.warn("[planned tickets] tick:", e instanceof Error ? e.message : e)), 60_000).unref();
 // Projects are archived for now: no reminders or follow-up bells until they are rethought (lockProjectsToAdmins in db/seed.ts)
 // setInterval(() => void projectTick().catch((e) => console.warn("[projects] tick:", e instanceof Error ? e.message : e)), 60_000).unref();
 setInterval(() => void pipelineTick().catch((e) => console.warn("[pipeline] tick:", e instanceof Error ? e.message : e)), 60_000).unref();
 setInterval(() => void reminderTick().catch((e) => console.warn("[invoice reminders] tick:", e instanceof Error ? e.message : e)), 60_000).unref();
 // Scheduled reports (Québec time): the due ones run and are sent to their channels
+setInterval(() => void mondayTick().catch((e) => console.warn("[monday] tick:", e instanceof Error ? e.message : e)), 60_000).unref();
 setInterval(() => void reportsTick().catch((e) => console.warn("[reports] tick:", e instanceof Error ? e.message : e)), 60_000).unref();
 
 // Alerts before calendar events

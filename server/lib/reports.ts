@@ -278,7 +278,6 @@ const USAGE: UsageModule[] = [
   { key: "hr", prefixes: ["hr.", "payroll_plan."] },
   { key: "newsletter", prefixes: ["newsletter."], records: (f) => since(f, schema.newsletterIssues.createdAt, schema.newsletterIssues) },
   { key: "services", prefixes: ["service."] },
-  { key: "passbolt", prefixes: ["passbolt."] },
   { key: "documentation", prefixes: ["sop.", "kb."], records: async (f) => (await since(f, schema.sops.createdAt, schema.sops)) + (await since(f, schema.kbArticles.createdAt, schema.kbArticles)) },
   { key: "reports", prefixes: ["report."] },
 ];

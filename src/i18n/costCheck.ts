@@ -82,7 +82,8 @@ export const fr = {
       unmatched: "sans client",
       later: "Les portails de fournisseurs (GoDaddy, etc.) viendront plus tard.",
     },
-    errors: { item_or_vendor: "Choisis un coût ou un fournisseur.", client_required: "Choisis un client.", target_invalid: "Cette cible n'est pas valide pour ce client.", other: "L'action a échoué." },
+    godaddy: { sync: "Synchroniser GoDaddy", never: "GoDaddy : jamais synchronisé", last: "GoDaddy : synchro du {{when}} ({{count}} domaines)", synced: "{{count}} domaine(s) copié(s), {{removed}} retiré(s)." },
+    errors: { godaddy_incomplete: "Colle d'abord la clé GoDaddy dans Intégrations › GoDaddy.", godaddy_unauthorized: "GoDaddy refuse la clé.", godaddy_rate_limited: "Trop de requêtes, réessaie.", godaddy_network: "GoDaddy est injoignable.", item_or_vendor: "Choisis un coût ou un fournisseur.", client_required: "Choisis un client.", target_invalid: "Cette cible n'est pas valide pour ce client.", other: "L'action a échoué." },
   },
 };
 export const en = {
@@ -168,6 +169,7 @@ export const en = {
       unmatched: "unmatched",
       later: "Vendor portals (GoDaddy, etc.) will come later.",
     },
-    errors: { item_or_vendor: "Pick a cost or a vendor.", client_required: "Pick a client.", target_invalid: "That target is not valid for this client.", other: "The action failed." },
+    godaddy: { sync: "Sync GoDaddy", never: "GoDaddy: never synced", last: "GoDaddy: synced {{when}} ({{count}} domains)", synced: "{{count}} domain(s) copied, {{removed}} removed." },
+    errors: { godaddy_incomplete: "Paste the GoDaddy key in Integrations › GoDaddy first.", godaddy_unauthorized: "GoDaddy refuses the key.", godaddy_rate_limited: "Too many requests, retry.", godaddy_network: "GoDaddy is unreachable.", item_or_vendor: "Pick a cost or a vendor.", client_required: "Pick a client.", target_invalid: "That target is not valid for this client.", other: "The action failed." },
   },
 };

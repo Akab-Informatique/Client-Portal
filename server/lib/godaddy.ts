@@ -1,19 +1,17 @@
 import { eq, inArray } from "drizzle-orm";
 import { db, schema } from "../db/index.ts";
-import { seal, unseal } from "./crypto.ts";
+import { ownValues } from "./clientIntegrations.ts";
 
 /**
- * GoDaddy, read only. A Personal Access Token (scope `domains.domain:read`) lists the account's domains
- * (Domains API v3, `GET /v3/domains/domain-names`, cursor paging by `links` rel=next). Only the fixed host api.godaddy.com,
- * GET only, `redirect: "error"`, the token is sealed and never sent back. Nothing is ever written to GoDaddy.
- *
- * Mailboxes: GoDaddy documents Business Email reads (`list_mailboxes`) only as MCP tools behind a customer OAuth, with no
- * REST endpoint for a PAT, so mailboxes are NOT read here (a domain is the item to link). Written from the documented shape and
- * tested against a mock only: a field that comes back named differently is left empty.
+ * GoDaddy, read only. The API key and secret are the ones pasted in Admin › Intégrations › GoDaddy (the "own" integration of
+ * clientIntegrations.ts, fields apiKey / apiSecret / sandbox, header `sso-key key:secret`). Lists the account's domains
+ * (v1 `GET /v1/domains`, marker paging) on the fixed GoDaddy hosts only, GET only, `redirect: "error"`.
+ * Nothing is ever written to GoDaddy. Mailboxes are not read (no key-based API). Tested against a mock only.
+ * The sync result is kept apart, in `integrations` provider `godaddy.sync` (never the integration's own row).
  */
-export const GODADDY_PROVIDER = "godaddy";
-export const GODADDY_BASE = "https://api.godaddy.com";
-const PAGE = 200;
+export const SYNC_PROVIDER = "godaddy.sync";
+const HOSTS = { prod: "https://api.godaddy.com", test: "https://api.ote-godaddy.com" };
+const PAGE = 500;
 
 export class GoDaddyError extends Error {
   constructor(public code: string) {
@@ -23,49 +21,34 @@ export class GoDaddyError extends Error {
 
 export type GoDaddySettings = {
   enabled: boolean;
-  token: string | null;
-  customerNumber: string;
-  lastTest?: { ok: boolean; at: string; error?: string; domains?: number };
+  apiKey: string;
+  apiSecret: string;
+  host: string;
   lastSync?: { ok: boolean; at: string; error?: string; domains?: number; removed?: number };
 };
 
 export async function godaddySettings(): Promise<GoDaddySettings> {
-  const [row] = await db().select().from(schema.integrations).where(eq(schema.integrations.provider, GODADDY_PROVIDER));
-  const c = (row?.config ?? {}) as Partial<GoDaddySettings>;
-  let token: string | null = null;
-  try {
-    token = row?.secret ? unseal(row.secret) : null;
-  } catch {
-    token = null;
-  }
-  return { enabled: row?.enabled ?? false, token, customerNumber: c.customerNumber ?? "", lastTest: c.lastTest, lastSync: c.lastSync };
+  const own = await ownValues("godaddy");
+  const [row] = await db().select().from(schema.integrations).where(eq(schema.integrations.provider, SYNC_PROVIDER));
+  const c = (row?.config ?? {}) as { lastSync?: GoDaddySettings["lastSync"] };
+  return { enabled: own.enabled, apiKey: own.values.apiKey ?? "", apiSecret: own.values.apiSecret ?? "", host: own.values.sandbox === "yes" ? HOSTS.test : HOSTS.prod, lastSync: c.lastSync };
 }
 
-export async function saveGoDaddySettings(actorId: string | null, p: Partial<GoDaddySettings>) {
-  const next = { ...(await godaddySettings()), ...p };
-  const values = {
-    enabled: next.enabled,
-    config: { customerNumber: next.customerNumber, lastTest: next.lastTest, lastSync: next.lastSync },
-    secret: next.token ? seal(next.token) : null,
-    updatedBy: actorId,
-    updatedAt: new Date(),
-  };
-  await db()
-    .insert(schema.integrations)
-    .values({ provider: GODADDY_PROVIDER, ...values })
-    .onConflictDoUpdate({ target: schema.integrations.provider, set: values });
+async function saveSync(lastSync: NonNullable<GoDaddySettings["lastSync"]>) {
+  const values = { enabled: true, config: { lastSync }, updatedAt: new Date() };
+  await db().insert(schema.integrations).values({ provider: SYNC_PROVIDER, ...values }).onConflictDoUpdate({ target: schema.integrations.provider, set: values });
 }
 
-export const godaddyReady = (s: GoDaddySettings) => s.enabled && Boolean(s.token);
+export const godaddyReady = (s: GoDaddySettings) => s.enabled && Boolean(s.apiKey && s.apiSecret);
 
 async function get<T>(s: GoDaddySettings, path: string): Promise<T> {
-  // only a path of the Domains API on the fixed host: a `links` href can never send the token elsewhere
-  if (!/^\/v[123]\/domains(\/|\?|$)/.test(path)) throw new GoDaddyError("godaddy_bad_path");
+  // only the Domains API of the fixed host
+  if (!/^\/v1\/domains(\?|$)/.test(path)) throw new GoDaddyError("godaddy_bad_path");
   let res: Response;
   try {
-    res = await fetch(`${GODADDY_BASE}${path}`, {
+    res = await fetch(`${s.host}${path}`, {
       method: "GET",
-      headers: { authorization: `Bearer ${s.token}`, accept: "application/json", ...(s.customerNumber ? { "x-shopper-id": s.customerNumber } : {}) },
+      headers: { authorization: `sso-key ${s.apiKey}:${s.apiSecret}`, accept: "application/json" },
       redirect: "error",
       signal: AbortSignal.timeout(30_000),
     });
@@ -99,46 +82,32 @@ export function mapDomain(r: unknown): GoDaddyDomain | null {
   };
 }
 
-type DomainPage = { items?: unknown[]; links?: { rel?: string; href?: string }[] } | unknown[];
-
-/** Every domain of the account (follows the next links; a plain array — the older shape — ends the loop) */
+/** Every domain of the account (v1, marker paging: the next page starts after the last domain seen) */
 export async function listDomains(s: GoDaddySettings): Promise<GoDaddyDomain[]> {
   const out: GoDaddyDomain[] = [];
-  let path: string | null = `/v3/domains/domain-names?pageSize=${PAGE}&lifecycleGroups=REGISTERED,PENDING,PENDING_TERMINAL`;
-  for (let i = 0; i < 50 && path; i++) {
-    const j: DomainPage = await get<DomainPage>(s, path);
-    const items = Array.isArray(j) ? j : (j.items ?? []);
+  let marker = "";
+  for (let i = 0; i < 50; i++) {
+    const page = await get<unknown[]>(s, `/v1/domains?limit=${PAGE}${marker ? `&marker=${encodeURIComponent(marker)}` : ""}`);
+    const items = Array.isArray(page) ? page : [];
     for (const r of items) {
       const d = mapDomain(r);
       if (d) out.push(d);
     }
-    const next: string | undefined = Array.isArray(j) ? undefined : j.links?.find((l) => l.rel === "next")?.href;
-    path = next ? next.replace(/^https:\/\/api\.godaddy\.com/, "") : null;
+    if (items.length < PAGE) break;
+    marker = out[out.length - 1]?.domain ?? "";
+    if (!marker) break;
   }
   return out;
 }
 
-export async function testGoDaddy(actorId: string | null) {
-  const s = await godaddySettings();
-  let r: NonNullable<GoDaddySettings["lastTest"]>;
-  try {
-    const list = await listDomains(s);
-    r = { ok: true, at: new Date().toISOString(), domains: list.length };
-  } catch (e) {
-    r = { ok: false, at: new Date().toISOString(), error: e instanceof GoDaddyError ? e.code : "godaddy_failed" };
-  }
-  await saveGoDaddySettings(actorId, { lastTest: r });
-  return r;
-}
-
 let running: Promise<NonNullable<GoDaddySettings["lastSync"]>> | null = null;
 /** Copy the domains; what GoDaddy no longer lists is dropped here. One run at a time. */
-export function syncGoDaddy(actorId: string | null) {
+export function syncGoDaddy(_actorId?: string | null) {
   running ??= (async () => {
     const s = await godaddySettings();
     let r: NonNullable<GoDaddySettings["lastSync"]>;
     try {
-      if (!s.token) throw new GoDaddyError("godaddy_incomplete");
+      if (!godaddyReady(s)) throw new GoDaddyError("godaddy_incomplete");
       const list = await listDomains(s);
       const d = db();
       const seenAt = new Date();
@@ -157,7 +126,7 @@ export function syncGoDaddy(actorId: string | null) {
     } catch (e) {
       r = { ok: false, at: new Date().toISOString(), error: e instanceof GoDaddyError ? e.code : e instanceof Error ? e.message : "godaddy_failed" };
     }
-    await saveGoDaddySettings(actorId, { lastSync: r });
+    await saveSync(r);
     return r;
   })().finally(() => {
     running = null;
@@ -170,5 +139,5 @@ export async function godaddyTick() {
   const s = await godaddySettings();
   if (!godaddyReady(s)) return;
   if (s.lastSync && Date.now() - Date.parse(s.lastSync.at) < 6 * 3_600_000) return;
-  await syncGoDaddy(null);
+  await syncGoDaddy();
 }

@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Link2, Loader2, Unlink } from "lucide-react";
+import { Globe, Link2, Loader2, Unlink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -56,6 +56,16 @@ export function CashCosts() {
     onSuccess: () => {
       toast.success(t("costCheck.links.removed"));
       refresh();
+    },
+    onError: (e) => toast.error(errMsg(t, e)),
+  });
+  const gd = useQuery({ queryKey: ["cost-check", "godaddy"], queryFn: () => api.get<{ ready: boolean; lastSync: { ok: boolean; at: string; error?: string; domains?: number } | null }>("/cost-check/godaddy") });
+  const gdSync = useMutation({
+    mutationFn: () => api.post<{ ok: boolean; domains?: number; removed?: number; error?: string }>("/cost-check/godaddy/sync", {}),
+    onSuccess: (r) => {
+      if (r.ok) toast.success(t("costCheck.godaddy.synced", { count: r.domains ?? 0, removed: r.removed ?? 0 }));
+      else toast.error(t(`costCheck.errors.${r.error ?? "other"}`, { defaultValue: t("costCheck.errors.other") }));
+      void qc.invalidateQueries({ queryKey: ["cost-check"] });
     },
     onError: (e) => toast.error(errMsg(t, e)),
   });
@@ -128,6 +138,17 @@ export function CashCosts() {
           <h2 className="text-lg font-semibold">{t("costCheck.title")}</h2>
           <p className="text-sm text-muted-foreground">{t("costCheck.subtitle")}</p>
         </div>
+        {gd.data?.ready && (
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Globe className="size-4" />
+            <span>{gd.data.lastSync ? t("costCheck.godaddy.last", { when: shortDate(gd.data.lastSync.at.slice(0, 10)), count: gd.data.lastSync.domains ?? 0 }) : t("costCheck.godaddy.never")}</span>
+            {manage && (
+              <Button size="sm" variant="outline" disabled={gdSync.isPending} onClick={() => gdSync.mutate()}>
+                {gdSync.isPending && <Loader2 className="size-3.5 animate-spin" />} {t("costCheck.godaddy.sync")}
+              </Button>
+            )}
+          </div>
+        )}
         <div className="space-y-1">
           <Label>{t("costCheck.days")}</Label>
           <Select value={days} onValueChange={setDays}>

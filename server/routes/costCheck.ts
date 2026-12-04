@@ -6,6 +6,8 @@ import { db, schema } from "../db/index.ts";
 import { body, zUuid } from "../lib/validate.ts";
 import { auth, requirePermission, requireStaff, type AppEnv } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
+import { rateLimit } from "../lib/http.ts";
+import { godaddyReady, godaddySettings, syncGoDaddy } from "../lib/godaddy.ts";
 import { costReport, costTargets, targetBelongs } from "../lib/costCheck.ts";
 
 /** Accounting › Suivi du cash flow › Coûts vs facturation (`accounting.view`; `accounting.manage` to link). Read only towards vendors and QuickBooks. */
@@ -22,6 +24,20 @@ export const costCheckRoutes = new Hono<AppEnv>()
     const clientId = zUuid.safeParse(c.req.query("clientId"));
     if (!clientId.success) throw new HTTPException(400, { message: "client_required" });
     return c.json(await costTargets(clientId.data));
+  })
+
+  // GoDaddy domains: the key is pasted in Admin › Intégrations › GoDaddy; here only the read-only copy is refreshed
+  .get("/godaddy", async (c) => {
+    const s = await godaddySettings();
+    return c.json({ ready: godaddyReady(s), lastSync: s.lastSync ?? null });
+  })
+  .post("/godaddy/sync", requirePermission("accounting.manage"), async (c) => {
+    const a = auth(c);
+    if (!rateLimit(`godaddy-sync:${a.user.id}`, 6, 60_000).ok) throw new HTTPException(429, { message: "rate_limited" });
+    if (!godaddyReady(await godaddySettings())) throw new HTTPException(409, { message: "godaddy_incomplete" });
+    const r = await syncGoDaddy(a.user.id);
+    await audit(a.user.id, "integration.godaddy.synced", null, { ok: r.ok, domains: r.domains ?? null, removed: r.removed ?? null });
+    return c.json(r);
   })
 
   .post("/links", requirePermission("accounting.manage"), async (c) => {

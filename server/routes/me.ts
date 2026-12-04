@@ -1,5 +1,4 @@
 import { WHATS_NEW } from "../../shared/whatsnew.ts";
-import { passboltMenuShown } from "../lib/passbolt.ts";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { and, asc, eq } from "drizzle-orm";
@@ -47,8 +46,6 @@ export async function loadMe(a: AuthContext) {
     /** Set while a technician views the portal as a client (read only). */
     viewAs: a.viewAs,
     realUser: a.viewAs ? { name: a.realUser.name, email: a.realUser.email } : null,
-    /** Parts switched on for this server (Sécurité › Passbolt is off in production unless set) */
-    features: { passbolt: await passboltMenuShown() },
     /** Fills in a weekly timesheet (otherwise the Timesheets entry is hidden, unless they manage everyone's) */
     timesheetRequired: u.timesheetRequired,
     /** The company the session works as now (a client user who entered another company through a grant; the home one otherwise) */

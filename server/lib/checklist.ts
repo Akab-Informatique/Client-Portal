@@ -96,7 +96,7 @@ export async function addItem(ticketId: number, p: { text: string; dependsOnId?:
 }
 
 /** The items typed when the ticket is made, in order; "dependsOn" is the index of an EARLIER item. */
-export async function createItems(ticketId: number, items: { text: string; dependsOn?: number | null }[], userId: string): Promise<void> {
+export async function createItems(ticketId: number, items: { text: string; dependsOn?: number | null }[], userId: string | null): Promise<void> {
   if (!items.length) return;
   const rows = await db()
     .insert(schema.ticketChecklist)

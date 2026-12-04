@@ -9,6 +9,7 @@ import {
   Building2,
   Clock3,
   Database,
+  DatabaseBackup,
   Mail,
   Megaphone,
   Pin,
@@ -55,6 +56,7 @@ export const WIDGETS: WidgetDef[] = [
   { type: "clock", icon: Clock3, defaultSize: "sm", render: () => <ClockWidget /> },
   { type: "pinned", icon: Pin, defaultSize: "sm", permission: "messages.view", render: () => <PinnedWidget /> },
   { type: "systemStatus", icon: Server, defaultSize: "sm", render: () => <SystemStatusWidget /> },
+  { type: "backups", icon: DatabaseBackup, defaultSize: "sm", permission: "uniview.view", render: () => <BackupsWidget /> },
 ];
 
 // ── building blocks ──────────────────────────────────────────────────────────
@@ -267,6 +269,44 @@ function ClockWidget() {
         <div className="mt-1 text-sm text-muted-foreground first-letter:uppercase">{longDate(now)}</div>
         <div className="mt-3 text-xs text-muted-foreground">{Intl.DateTimeFormat().resolvedOptions().timeZone}</div>
       </div>
+    </WidgetFrame>
+  );
+}
+
+type BackupSummary = { ok: number; warning: number; critical: number; paused: number; total: number; customers: number; tickets: number };
+/** A quick look at the backups: counts by health; a click opens Uniview, or the open backup tickets */
+function BackupsWidget() {
+  const { t } = useTranslation();
+  const { data, isError, isLoading } = useQuery({ queryKey: ["uniview", "summary"], queryFn: () => api.get<BackupSummary>("/uniview/summary"), refetchInterval: 120_000, retry: false });
+  const cells = data
+    ? [
+        { k: "ok", n: data.ok, c: "text-emerald-300 border-emerald-500/30" },
+        { k: "warning", n: data.warning, c: "text-amber-300 border-amber-500/30" },
+        { k: "critical", n: data.critical, c: "text-red-300 border-red-500/30" },
+      ]
+    : [];
+  return (
+    <WidgetFrame title={t("dashboard.widgets.backups")} icon={DatabaseBackup} action={<Link to="/it/uniview" className="text-xs text-muted-foreground hover:text-foreground">{t("dashboard.backupsOpen")}</Link>}>
+      {isLoading ? (
+        <Skeleton className="h-16 rounded-xl" />
+      ) : isError || !data ? (
+        <p className="text-sm text-muted-foreground">{t("dashboard.backupsOff")}</p>
+      ) : (
+        <div className="space-y-3">
+          <Link to="/it/uniview" className="grid grid-cols-3 gap-2">
+            {cells.map((c) => (
+              <div key={c.k} className={cn("rounded-xl border px-2 py-2 text-center", c.c, c.n === 0 && "opacity-50")}>
+                <p className="font-display text-2xl font-semibold tabular-nums">{c.n}</p>
+                <p className="text-[11px]">{t(`uniview.health.${c.k}`)}</p>
+              </div>
+            ))}
+          </Link>
+          <Link to="/pipeline?section=tickets&q=%5BSauvegarde%5D" className={cn("flex items-center justify-between rounded-lg border px-3 py-2 text-xs hover:bg-accent/30", data.tickets > 0 && "border-amber-500/30")}>
+            <span>{t("dashboard.backupTickets", { count: data.tickets })}</span>
+            <ArrowUpRight className="size-3.5" />
+          </Link>
+        </div>
+      )}
     </WidgetFrame>
   );
 }

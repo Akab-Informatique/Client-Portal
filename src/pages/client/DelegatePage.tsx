@@ -33,7 +33,7 @@ function DueCell({ value, complete }: { value: string | null; complete: boolean 
 }
 
 /** Ticket management of a self-managed company: its delegate works the tickets here. */
-export function DelegatePage() {
+export function DelegatePage({ fallback }: { fallback?: React.ReactNode } = {}) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const errorText = useDelegateError();
@@ -70,6 +70,7 @@ export function DelegatePage() {
     retry: (n, e) => !isNotSelfManaged(e) && n < 2,
   });
 
+  if (list.isError && isNotSelfManaged(list.error) && fallback) return <>{fallback}</>;
   if (list.isError && isNotSelfManaged(list.error)) {
     return (
       <div className="space-y-6">

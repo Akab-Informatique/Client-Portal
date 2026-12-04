@@ -7,6 +7,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -447,6 +448,14 @@ export function AccessTab({ user, roles }: { user: AdminUser; roles: Role[] }) {
   const can = useCan();
   const errText = useAdminError();
   const [roleId, setRoleId] = useState<string | null>(user.roleId);
+  // a client user holds several groups: the company's default one (always) plus the ones ticked here; their rights add up
+  const isClient = user.kind === "client";
+  const [groupIds, setGroupIds] = useState<string[]>(user.groupIds ?? (user.roleId ? [user.roleId] : []));
+  const roleName = useRoleName();
+  const defaultRole = roles.find((r) => r.slug === "client-default" && r.clientId === user.clientId) ?? roles.find((r) => r.slug === "client-default");
+  const pickable = roles.filter((r) => r.slug !== "client-default");
+  const groupPerms = isClient ? [...new Set([...(defaultRole?.permissions ?? []), ...roles.filter((r) => groupIds.includes(r.id)).flatMap((r) => r.permissions)])] : [];
+  const sameGroups = (user.groupIds ?? (user.roleId ? [user.roleId] : [])).slice().sort().join() === groupIds.slice().sort().join();
   const initial = useMemo(() => Object.fromEntries(user.overrides.map((o) => [o.permission, o.effect])) as OverrideMap, [user.overrides]);
   const [overrides, setOverrides] = useState<OverrideMap>(initial);
   const role = roles.find((r) => r.id === roleId);
@@ -455,7 +464,9 @@ export function AccessTab({ user, roles }: { user: AdminUser; roles: Role[] }) {
 
   const save = useMutation({
     mutationFn: async () => {
-      if (roleId !== user.roleId) await api.patch(`/admin/users/${user.id}`, { roleId });
+      if (isClient) {
+        if (!sameGroups) await api.put(`/admin/users/${user.id}/groups`, { roleIds: groupIds });
+      } else if (roleId !== user.roleId) await api.patch(`/admin/users/${user.id}`, { roleId });
       if (canOverride) {
         const list = Object.entries(overrides)
           .filter(([, v]) => v)
@@ -472,14 +483,37 @@ export function AccessTab({ user, roles }: { user: AdminUser; roles: Role[] }) {
 
   return (
     <div className="space-y-5">
-      <div className="space-y-2">
-        <Label>{t("common.role")}</Label>
-        <RoleSelect audience={user.kind} roles={roles} value={roleId} onChange={setRoleId} />
-      </div>
+      {isClient ? (
+        <div className="space-y-2">
+          <Label>{t("admin.userGroups.title")}</Label>
+          <p className="text-xs text-muted-foreground">{t("admin.userGroups.hint")}</p>
+          <div className="space-y-1.5">
+            {defaultRole && (
+              <label className="flex items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-sm">
+                <Checkbox checked disabled /> <span className="flex-1 font-medium">{roleName(defaultRole)}</span>
+                <Badge variant="outline" className="text-[10px]">{t("admin.userGroups.always")}</Badge>
+              </label>
+            )}
+            {pickable.map((r) => (
+              <label key={r.id} className="flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm hover:border-[color:var(--gold)]/40">
+                <Checkbox checked={groupIds.includes(r.id)} onCheckedChange={(v) => setGroupIds((g) => (v === true ? [...g, r.id] : g.filter((x) => x !== r.id)))} />
+                <span className="flex-1">{roleName(r)}</span>
+                {r.inherited && <Badge variant="outline" className="text-[10px]">{r.ownerName}</Badge>}
+              </label>
+            ))}
+            {!pickable.length && <p className="text-xs text-muted-foreground">{t("admin.userGroups.none")}</p>}
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <Label>{t("common.role")}</Label>
+          <RoleSelect audience={user.kind} roles={roles} value={roleId} onChange={setRoleId} />
+        </div>
+      )}
       <div>
         <p className="font-display text-sm font-semibold">{t("admin.access.overridesTitle")}</p>
         <p className="mb-3 text-xs text-muted-foreground">{canOverride ? t("admin.access.overridesText") : t("admin.access.needRolesPermission")}</p>
-        <OverridesEditor audience={user.kind} rolePermissions={role?.permissions ?? []} value={overrides} onChange={setOverrides} disabled={!canOverride} />
+        <OverridesEditor audience={user.kind} rolePermissions={isClient ? groupPerms : (role?.permissions ?? [])} value={overrides} onChange={setOverrides} disabled={!canOverride} />
       </div>
       <div className="flex justify-end border-t pt-4">
         <Button onClick={() => save.mutate()} disabled={save.isPending}>

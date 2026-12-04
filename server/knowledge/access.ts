@@ -37,12 +37,13 @@ export const SECTION_ACCESS: Record<string, string[]> = {
   "Service prices and the contracts that use them": ["services.view", "crm.billing"],
   "Ventes (sales pipeline and dashboard)": ["opportunities.view"],
   "Quotes (Soumissions)": ["quotes.view", "accounting.view"],
-  "Sécurité › Passbolt (spike)": ["admin.integrations"],
   "Public legal pages": ["admin.integrations"],
   "Client portal (what clients see now)": ["admin.clients", "crm.view"],
-  "Paiements fournisseurs (Comptabilité › Paiements fournisseurs)": ["accounting.view"],
+  "Suivi du cash flow (Comptabilité › Suivi du cash flow)": ["accounting.view"],
+  "Paiements fournisseurs (the original page; its routes are kept)": ["accounting.view"],
   "Contracts paid automatically by card (latest)": ["crm.view", "accounting.view"],
   "Message board: main and billing contacts (latest)": ["messages.view"],
+  "Integrations of a client: Google, Monday (latest)": ["admin.clients", "admin.integrations"],
   "Paying an invoice by card from the client portal (latest)": ["accounting.view", "crm.view"],
   // how sign-in and the server protect things: developers and administrators only
   "Security rules": ["admin.roles", "admin.integrations"],
@@ -93,6 +94,7 @@ export const SECTION_ACCESS: Record<string, string[]> = {
   // API keys are for administrators only
   "API keys for outside tools (Grok…) (latest)": ["admin.integrations"],
   "Mes outils TI › Console UniFi (latest)": ["unifi.view", "admin.integrations"],
+  "Mes outils TI › Uniview (Datto backups) (latest)": ["uniview.view", "admin.integrations"],
   "Newsletter (Gestion › Infolettre) (latest)": ["newsletter.view"],
   "Technical TV dashboard (latest)": ["tv.view", "tv.manage"],
   "Charges on a project (latest)": ["projects.view"],

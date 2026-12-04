@@ -1,11 +1,18 @@
-import { useState } from "react";
-import { Navigate } from "react-router-dom";
+import { useState, type FormEvent } from "react";
+import { Navigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { useQuery } from "@tanstack/react-query";
-import { Building2, Globe, Mail, MapPin, Phone, Settings2, Users } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Building2, Globe, Loader2, Mail, MapPin, Phone, PlugZap, Settings2, UserPlus, Users } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { ClientIntegrationsPage } from "./ClientIntegrationsPage";
 import { Badge } from "@/components/ui/badge";
-import { api } from "@/lib/api";
-import { useCan } from "@/lib/session";
+import { api, ApiError } from "@/lib/api";
+import { useCan, useMe } from "@/lib/session";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { PageHeader, Pane, Segmented } from "./ui";
@@ -13,17 +20,21 @@ import { PageHeader, Pane, Segmented } from "./ui";
 type Company = { name: string; email: string | null; phone: string | null; address: string | null; city: string | null; province: string | null; postalCode: string | null; website: string | null };
 type PortalUser = { id: string; name: string; email: string; title: string | null; phone: string | null; active: boolean; lastLoginAt: string | null; role: { fr: string; en: string } | null };
 
-/** Client portal › Admin settings (name menu): the company and its users, read only for now. */
+type Tab = "company" | "users" | "integrations";
+
+/** Client portal › Admin settings (name menu): the company, its users and its integrations, as tabs. */
 export function ClientSettingsPage() {
   const { t } = useTranslation();
   const can = useCan();
+  const [params, setParams] = useSearchParams();
   const tabs = [
     can("clientAdmin.company") && { key: "company" as const, icon: Building2, label: t("client.settings.company") },
     can("clientAdmin.users") && { key: "users" as const, icon: Users, label: t("client.settings.users") },
-  ].filter((x): x is { key: "company" | "users"; icon: typeof Users; label: string } => Boolean(x));
-  const [tab, setTab] = useState<"company" | "users">(tabs[0]?.key ?? "company");
+    can("clientIntegrations.view") && { key: "integrations" as const, icon: PlugZap, label: t("clientIntegrations.nav") },
+  ].filter((x): x is { key: Tab; icon: typeof Users; label: string } => Boolean(x));
   if (!tabs.length) return <Navigate to="/" replace />;
-  const current = tabs.some((x) => x.key === tab) ? tab : tabs[0].key;
+  const asked = params.get("tab") as Tab | null;
+  const current = tabs.find((x) => x.key === asked)?.key ?? tabs[0].key;
 
   return (
     <div className="space-y-6">
@@ -33,7 +44,7 @@ export function ClientSettingsPage() {
           id="client-settings"
           className="pane sm:w-fit"
           value={current}
-          onChange={setTab}
+          onChange={(v: Tab) => setParams(v === tabs[0].key ? {} : { tab: v }, { replace: true })}
           options={tabs.map((x) => ({
             value: x.key,
             label: (
@@ -44,7 +55,7 @@ export function ClientSettingsPage() {
           }))}
         />
       )}
-      {current === "company" ? <CompanyCard /> : <UserList />}
+      {current === "company" ? <CompanyCard /> : current === "users" ? <UserList /> : <ClientIntegrationsPage embedded />}
     </div>
   );
 }
@@ -86,6 +97,16 @@ function CompanyCard() {
 
 function UserList() {
   const { t, i18n } = useTranslation();
+  const can = useCan();
+  const me = useMe();
+  const qc = useQueryClient();
+  const manage = can("clientAdmin.manageUsers");
+  const [adding, setAdding] = useState(false);
+  const toggle = useMutation({
+    mutationFn: (p: { id: string; active: boolean }) => api.patch(`/portal/users/${p.id}`, { active: p.active }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["portal", "users"] }),
+    onError: (e) => toast.error(e instanceof ApiError ? e.code : t("common.error")),
+  });
   const { data = [], isLoading } = useQuery({ queryKey: ["portal", "users"], queryFn: () => api.get<PortalUser[]>("/portal/users") });
   if (isLoading) return <div className="pane h-48 animate-pulse rounded-2xl" />;
   return (
@@ -94,8 +115,16 @@ function UserList() {
         <h2 className="flex items-center gap-2 font-semibold">
           <Users className="size-5 text-primary" /> {t("client.settings.users")}
         </h2>
-        <span className="text-xs text-muted-foreground">{t("client.settings.userCount", { count: data.length })}</span>
+        <span className="flex items-center gap-3">
+          <span className="text-xs text-muted-foreground">{t("client.settings.userCount", { count: data.length })}</span>
+          {manage && (
+            <Button size="sm" onClick={() => setAdding(true)} className="bg-grad-gold font-semibold text-[#1a1204] hover:brightness-105">
+              <UserPlus className="size-4" /> {t("client.settings.addUser")}
+            </Button>
+          )}
+        </span>
       </div>
+      {adding && <AddUserDialog onClose={() => setAdding(false)} />}
       <ul className="divide-y divide-[color:var(--glass-border)]">
         {data.map((u) => (
           <li key={u.id} className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3 transition-colors hover:bg-foreground/[0.025]", !u.active && "opacity-60")}>
@@ -120,13 +149,66 @@ function UserList() {
               </Badge>
             )}
             {!u.active && <Badge variant="secondary">{t("common.inactive")}</Badge>}
+            {manage && u.id !== me.id && <Switch checked={u.active} disabled={toggle.isPending} aria-label={t("client.settings.active")} onCheckedChange={(v) => toggle.mutate({ id: u.id, active: v })} />}
             <span className="w-36 text-right text-xs text-muted-foreground">
               {u.lastLoginAt ? t("client.settings.lastLogin", { when: relativeTime(u.lastLoginAt) }) : t("client.settings.neverLoggedIn")}
             </span>
           </li>
         ))}
       </ul>
-      <p className="border-t border-[color:var(--glass-border)] px-5 py-3 text-xs text-muted-foreground">{t("client.settings.usersHint")}</p>
+      <p className="border-t border-[color:var(--glass-border)] px-5 py-3 text-xs text-muted-foreground">{manage ? t("client.settings.usersHintManage") : t("client.settings.usersHint")}</p>
     </Pane>
+  );
+}
+
+/** Adds a person to the company's portal. They get the company's default group; more access is given by AKAB. */
+function AddUserDialog({ onClose }: { onClose: () => void }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [f, setF] = useState({ name: "", email: "", title: "", phone: "" });
+  const [welcome, setWelcome] = useState(true);
+  const add = useMutation({
+    mutationFn: () => api.post("/portal/users", { name: f.name.trim(), email: f.email.trim(), title: f.title.trim() || null, phone: f.phone.trim() || null, sendWelcome: welcome }),
+    onSuccess: () => {
+      toast.success(t("client.settings.userAdded"));
+      void qc.invalidateQueries({ queryKey: ["portal", "users"] });
+      onClose();
+    },
+    onError: (e) => toast.error(e instanceof ApiError && e.code === "email_taken" ? t("client.settings.emailTaken") : e instanceof ApiError ? e.code : t("common.error")),
+  });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (f.name.trim() && f.email.trim()) add.mutate();
+  };
+  const field = (key: keyof typeof f, label: string, type = "text") => (
+    <div className="space-y-1.5">
+      <Label htmlFor={`nu-${key}`}>{label}</Label>
+      <Input id={`nu-${key}`} type={type} value={f[key]} onChange={(e) => setF((v) => ({ ...v, [key]: e.target.value }))} />
+    </div>
+  );
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogTitle>{t("client.settings.addUser")}</DialogTitle>
+        <DialogDescription>{t("client.settings.addUserHint")}</DialogDescription>
+        <form onSubmit={submit} className="space-y-3">
+          {field("name", t("client.settings.fName"))}
+          {field("email", t("common.email"), "email")}
+          {field("title", t("client.settings.fTitle"))}
+          {field("phone", t("common.phone"))}
+          <label className="flex items-center gap-2 text-sm">
+            <Switch checked={welcome} onCheckedChange={setWelcome} /> {t("client.settings.sendWelcome")}
+          </label>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="ghost" onClick={onClose}>
+              {t("common.cancel")}
+            </Button>
+            <Button type="submit" disabled={add.isPending || !f.name.trim() || !f.email.trim()} className="bg-grad-gold font-semibold text-[#1a1204] hover:brightness-105">
+              {add.isPending && <Loader2 className="size-4 animate-spin" />} {t("client.settings.addUser")}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

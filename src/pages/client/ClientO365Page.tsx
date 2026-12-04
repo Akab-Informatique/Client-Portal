@@ -1,0 +1,380 @@
+import { useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Check, Cloud, Copy, Loader2, Search, ShieldCheck, Trash2, UserPlus, Users } from "lucide-react";
+import { useConfirm } from "@/components/ConfirmDialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
+import { api, ApiError } from "@/lib/api";
+import { relativeTime } from "@/lib/format";
+import { useCan } from "@/lib/session";
+import { PageHeader, Pane, Segmented } from "./ui";
+
+type MUser = { id: string; name: string; upn: string; enabled: boolean; title: string | null; licenses: string[]; created: string | null };
+type Sub = { id: string; part: string; name: string; purchased: number; assigned: number; available: number };
+type Status = { connected: boolean; name: string; domains: { name: string; isDefault: boolean }[] };
+type Tab = "users" | "subscriptions";
+
+/** Client portal › Gestion O365: the company's own Microsoft 365 (licensed users, paid subscriptions, new users, licenses). Each part has its own right. */
+export function ClientO365Page() {
+  const { t } = useTranslation();
+  const can = useCan();
+  const tabs = [
+    { key: "users" as const, icon: Users, show: can("clientO365.view") },
+    { key: "subscriptions" as const, icon: ShieldCheck, show: can("clientO365.licenses") },
+  ].filter((x) => x.show);
+  const [tab, setTab] = useState<Tab>("users");
+  const status = useQuery({ queryKey: ["client-o365", "status"], queryFn: () => api.get<Status>("/client-o365/status"), retry: false });
+  const current = tabs.some((x) => x.key === tab) ? tab : (tabs[0]?.key ?? "users");
+  return (
+    <div className="space-y-6">
+      <PageHeader icon={Cloud} title={t("clientO365.title")} subtitle={status.data ? t("clientO365.subtitleOrg", { name: status.data.name }) : t("clientO365.subtitle")} />
+      {status.isError ? (
+        <Pane className="p-8 text-center text-sm text-muted-foreground">{status.error instanceof ApiError && ["not_connected", "not_found", "Forbidden"].includes(status.error.code) ? t("clientO365.notConnected") : errorText(t, status.error)}</Pane>
+      ) : (
+        <>
+          {tabs.length > 1 && (
+            <Segmented
+              id="o365-tabs"
+              className="pane sm:w-fit"
+              value={current}
+              onChange={setTab}
+              options={tabs.map((x) => ({
+                value: x.key,
+                label: (
+                  <>
+                    <x.icon className="size-4" /> {t(`clientO365.tabs.${x.key}`)}
+                  </>
+                ),
+              }))}
+            />
+          )}
+          {current === "users" && <UsersTab domains={status.data?.domains ?? []} />}
+          {current === "subscriptions" && <SubscriptionsTab />}
+        </>
+      )}
+    </div>
+  );
+}
+
+function errorText(t: (k: string, o?: Record<string, unknown>) => string, e: unknown): string {
+  if (e instanceof ApiError) return t(`clientO365.errors.${e.code.replace(/^m365_/, "")}`, { defaultValue: t("clientO365.errors.generic", { code: e.code }) });
+  return t("common.error");
+}
+
+function PasswordDialog({ email, password, onClose }: { email: string; password: string; onClose: () => void }) {
+  const { t } = useTranslation();
+  const [copied, setCopied] = useState(false);
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogTitle>{t("clientO365.password.title")}</DialogTitle>
+        <DialogDescription>{t("clientO365.password.hint", { email })}</DialogDescription>
+        <div className="flex items-center gap-2 rounded-xl border bg-background/50 p-3">
+          <code className="flex-1 select-all break-all font-mono text-sm">{password}</code>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => {
+              void navigator.clipboard?.writeText(password);
+              setCopied(true);
+            }}
+          >
+            {copied ? <Check className="size-4" /> : <Copy className="size-4" />}
+          </Button>
+        </div>
+        <p className="text-xs text-muted-foreground">{t("clientO365.password.once")}</p>
+        <div className="flex justify-end">
+          <Button onClick={onClose}>{t("clientO365.close")}</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function UsersTab({ domains }: { domains: Status["domains"] }) {
+  const { t } = useTranslation();
+  const can = useCan();
+  const qc = useQueryClient();
+  const [q, setQ] = useState("");
+  const [term, setTerm] = useState("");
+  const [licensedOnly, setLicensedOnly] = useState(true);
+  const confirm = useConfirm();
+  const del = useMutation({
+    mutationFn: (id: string) => api.del(`/client-o365/users/${encodeURIComponent(id)}`),
+    onSuccess: () => {
+      toast.success(t("clientO365.users.deleted"));
+      refresh();
+    },
+    onError: (e) => toast.error(errorText(t, e)),
+  });
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<MUser | null>(null);
+  const [shown, setShown] = useState<{ email: string; password: string } | null>(null);
+  const list = useQuery({
+    queryKey: ["client-o365", "users", term, licensedOnly],
+    queryFn: () => api.get<{ users: MUser[]; next: string | null }>(`/client-o365/users?${new URLSearchParams({ ...(term ? { q: term } : {}), licensed: licensedOnly ? "1" : "0" })}`),
+  });
+  const refresh = () => void qc.invalidateQueries({ queryKey: ["client-o365", "users"] });
+  return (
+    <Pane className="overflow-hidden">
+      <div className="flex flex-wrap items-center gap-3 border-b border-[color:var(--glass-border)] px-5 py-3">
+        <form
+          className="relative min-w-52 flex-1"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setTerm(q.trim());
+          }}
+        >
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input className="h-9 pl-9" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("clientO365.users.search")} />
+        </form>
+        <label className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Switch checked={licensedOnly} onCheckedChange={setLicensedOnly} /> {t("clientO365.users.licensedOnly")}
+        </label>
+        {can("clientO365.manageUsers") && (
+          <Button size="sm" onClick={() => setAdding(true)} className="bg-grad-gold font-semibold text-[#1a1204] hover:brightness-105">
+            <UserPlus className="size-4" /> {t("clientO365.users.add")}
+          </Button>
+        )}
+      </div>
+      {list.isLoading ? (
+        <Skeleton className="m-5 h-40 rounded-xl" />
+      ) : list.isError ? (
+        <p className="p-6 text-sm text-destructive">{errorText(t, list.error)}</p>
+      ) : (
+        <ul className="divide-y divide-[color:var(--glass-border)]">
+          {list.data?.users.map((u) => (
+            <li key={u.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium">{u.name}</p>
+                <p className="truncate text-xs text-muted-foreground">{u.upn}{u.title ? ` · ${u.title}` : ""}</p>
+              </div>
+              <span className="flex flex-wrap justify-end gap-1">
+                {u.licenses.length ? u.licenses.map((l) => <Badge key={l} variant="outline" className="rounded-full border-[color:var(--gold)]/30 bg-[color:var(--gold)]/[0.06] text-[11px]">{l}</Badge>) : <span className="text-xs text-muted-foreground">{t("clientO365.users.noLicenses")}</span>}
+              </span>
+              {u.created && <span className="w-28 text-right text-xs text-muted-foreground">{relativeTime(u.created)}</span>}
+              {can("clientO365.manageLicenses") && (
+                <Button size="sm" variant="outline" onClick={() => setEditing(u)}>
+                  <ShieldCheck className="size-4" /> {t("clientO365.users.manageLicenses")}
+                </Button>
+              )}
+              {can("clientO365.deleteUsers") && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-destructive hover:text-destructive"
+                  title={t("clientO365.users.delete")}
+                  disabled={del.isPending}
+                  onClick={() => void confirm({ title: t("clientO365.users.deleteTitle", { email: u.upn }), description: t("clientO365.users.deleteText"), confirmLabel: t("clientO365.users.delete") }).then((ok) => ok && del.mutate(u.id))}
+                >
+                  <Trash2 className="size-4" />
+                </Button>
+              )}
+            </li>
+          ))}
+          {!list.data?.users.length && <li className="p-6 text-center text-sm text-muted-foreground">{t("clientO365.users.none")}</li>}
+        </ul>
+      )}
+      {adding && (
+        <NewUserDialog
+          domains={domains}
+          onClose={() => setAdding(false)}
+          onDone={(email, password, licenseError) => {
+            setAdding(false);
+            refresh();
+            if (licenseError) toast.warning(t("clientO365.users.licenseFailed", { error: t(`clientO365.errors.${licenseError.replace(/^m365_/, "")}`, { defaultValue: licenseError }) }));
+            setShown({ email, password });
+          }}
+        />
+      )}
+      {editing && <LicensesDialog user={editing} onClose={() => setEditing(null)} onDone={() => { setEditing(null); refresh(); }} />}
+      {shown && <PasswordDialog email={shown.email} password={shown.password} onClose={() => setShown(null)} />}
+    </Pane>
+  );
+}
+
+function useSubs(enabled: boolean) {
+  return useQuery({ queryKey: ["client-o365", "subscriptions"], queryFn: () => api.get<Sub[]>("/client-o365/subscriptions"), enabled });
+}
+
+function NewUserDialog({ domains, onClose, onDone }: { domains: Status["domains"]; onClose: () => void; onDone: (email: string, password: string, licenseError: string | null) => void }) {
+  const { t } = useTranslation();
+  const can = useCan();
+  const canLic = can("clientO365.manageLicenses") && can("clientO365.licenses");
+  const subs = useSubs(canLic);
+  const [f, setF] = useState({ displayName: "", givenName: "", surname: "", username: "", domain: domains.find((d) => d.isDefault)?.name ?? domains[0]?.name ?? "", usageLocation: "CA" });
+  const [skus, setSkus] = useState<string[]>([]);
+  const add = useMutation({
+    mutationFn: () => api.post<{ user: { upn: string }; temporaryPassword: string; licenseError: string | null }>("/client-o365/users", { ...f, givenName: f.givenName || undefined, surname: f.surname || undefined, skuIds: skus }),
+    onSuccess: (r) => onDone(r.user.upn, r.temporaryPassword, r.licenseError),
+    onError: (e) => toast.error(errorText(t, e)),
+  });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (f.displayName.trim() && f.username.trim() && f.domain && /^[A-Za-z]{2}$/.test(f.usageLocation)) add.mutate();
+  };
+  const field = (k: keyof typeof f, label: string) => (
+    <div className="space-y-1.5">
+      <Label htmlFor={`mu-${k}`}>{label}</Label>
+      <Input id={`mu-${k}`} value={f[k]} onChange={(e) => setF((v) => ({ ...v, [k]: e.target.value }))} />
+    </div>
+  );
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogTitle>{t("clientO365.users.add")}</DialogTitle>
+        <DialogDescription>{t("clientO365.users.addHint")}</DialogDescription>
+        <form onSubmit={submit} className="space-y-3">
+          {field("displayName", t("clientO365.users.displayName"))}
+          <div className="grid gap-3 sm:grid-cols-2">
+            {field("givenName", t("clientO365.users.givenName"))}
+            {field("surname", t("clientO365.users.surname"))}
+          </div>
+          <div className="grid gap-3 sm:grid-cols-[1fr_auto_1fr] sm:items-end">
+            {field("username", t("clientO365.users.username"))}
+            <span className="hidden pb-2 text-muted-foreground sm:block">@</span>
+            <div className="space-y-1.5">
+              <Label htmlFor="mu-domain">{t("clientO365.users.domain")}</Label>
+              <select id="mu-domain" className="h-9 w-full rounded-md border bg-background px-2 text-sm" value={f.domain} onChange={(e) => setF((v) => ({ ...v, domain: e.target.value }))}>
+                {domains.map((d) => (
+                  <option key={d.name} value={d.name}>
+                    {d.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          {field("usageLocation", t("clientO365.users.usageLocation"))}
+          {canLic && (
+            <div className="space-y-1.5">
+              <Label>{t("clientO365.users.licenses")}</Label>
+              <div className="max-h-40 space-y-1 overflow-y-auto rounded-lg border p-2">
+                {subs.data?.map((s) => (
+                  <label key={s.id} className="flex items-center gap-2 text-sm">
+                    <Checkbox checked={skus.includes(s.id)} onCheckedChange={(on) => setSkus((x) => (on ? [...x, s.id] : x.filter((y) => y !== s.id)))} />
+                    <span className="flex-1 truncate">{s.name}</span>
+                    <span className="text-xs text-muted-foreground">{t("clientO365.subs.available")} : {s.available}</span>
+                  </label>
+                ))}
+                {subs.isLoading && <Skeleton className="h-8" />}
+              </div>
+            </div>
+          )}
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="ghost" onClick={onClose}>
+              {t("common.cancel")}
+            </Button>
+            <Button type="submit" disabled={add.isPending} className="bg-grad-gold font-semibold text-[#1a1204] hover:brightness-105">
+              {add.isPending && <Loader2 className="size-4 animate-spin" />} {t("clientO365.users.add")}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** Which paid licenses a person has: ticking adds, unticking takes back (a usage location is asked only when the person has none) */
+function LicensesDialog({ user, onClose, onDone }: { user: MUser; onClose: () => void; onDone: () => void }) {
+  const { t } = useTranslation();
+  const subs = useQuery({ queryKey: ["client-o365", "subscriptions"], queryFn: () => api.get<Sub[]>("/client-o365/subscriptions") });
+  const has = (s: Sub) => user.licenses.includes(s.name);
+  const [chosen, setChosen] = useState<Set<string> | null>(null);
+  const [loc, setLoc] = useState("");
+  const current = chosen ?? new Set((subs.data ?? []).filter(has).map((s) => s.id));
+  const save = useMutation({
+    mutationFn: () => {
+      const all = subs.data ?? [];
+      const add = all.filter((s) => current.has(s.id) && !has(s)).map((s) => s.id);
+      const remove = all.filter((s) => !current.has(s.id) && has(s)).map((s) => s.id);
+      return api.post(`/client-o365/users/${encodeURIComponent(user.id)}/licenses`, { add, remove, ...(loc.trim() ? { usageLocation: loc.trim() } : {}) });
+    },
+    onSuccess: () => {
+      toast.success(t("clientO365.users.licensesSaved"));
+      onDone();
+    },
+    onError: (e) => toast.error(errorText(t, e)),
+  });
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogTitle>{t("clientO365.users.licensesOf", { name: user.name })}</DialogTitle>
+        <DialogDescription>{t("clientO365.users.licensesHint")}</DialogDescription>
+        {subs.isLoading ? (
+          <Skeleton className="h-24" />
+        ) : (
+          <div className="space-y-1.5 rounded-lg border p-3">
+            {subs.data?.map((s) => (
+              <label key={s.id} className="flex items-center gap-2 text-sm">
+                <Checkbox
+                  checked={current.has(s.id)}
+                  onCheckedChange={(on) => {
+                    const n = new Set(current);
+                    if (on) n.add(s.id);
+                    else n.delete(s.id);
+                    setChosen(n);
+                  }}
+                />
+                <span className="flex-1 truncate">{s.name}</span>
+                <span className="text-xs text-muted-foreground">{t("clientO365.subs.available")} : {s.available}</span>
+              </label>
+            ))}
+          </div>
+        )}
+        <div className="space-y-1.5">
+          <Label htmlFor="lic-loc">{t("clientO365.users.usageLocation")}</Label>
+          <Input id="lic-loc" maxLength={2} className="w-24" value={loc} onChange={(e) => setLoc(e.target.value.toUpperCase())} placeholder="CA" />
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>
+            {t("common.cancel")}
+          </Button>
+          <Button disabled={save.isPending} onClick={() => save.mutate()} className="bg-grad-gold font-semibold text-[#1a1204] hover:brightness-105">
+            {save.isPending && <Loader2 className="size-4 animate-spin" />} {t("clientO365.users.save")}
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function SubscriptionsTab() {
+  const { t } = useTranslation();
+  const q = useSubs(true);
+  return (
+    <Pane className="overflow-hidden">
+      <p className="border-b border-[color:var(--glass-border)] px-5 py-3 text-xs text-muted-foreground">{t("clientO365.subs.hint")}</p>
+      {q.isLoading ? (
+        <Skeleton className="m-5 h-32 rounded-xl" />
+      ) : q.isError ? (
+        <p className="p-6 text-sm text-destructive">{errorText(t, q.error)}</p>
+      ) : (
+        <ul className="divide-y divide-[color:var(--glass-border)]">
+          {q.data?.map((s) => (
+            <li key={s.id} className="flex flex-wrap items-center gap-4 px-5 py-3 text-sm">
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-medium">{s.name}</span>
+                <span className="block truncate font-mono text-[11px] text-muted-foreground">{s.part}</span>
+              </span>
+              {([["purchased", s.purchased], ["assigned", s.assigned], ["available", s.available]] as const).map(([k, v]) => (
+                <span key={k} className="text-center">
+                  <span className="block font-display text-lg font-semibold">{v}</span>
+                  <span className="block text-[11px] text-muted-foreground">{t(`clientO365.subs.${k}`)}</span>
+                </span>
+              ))}
+            </li>
+          ))}
+          {!q.data?.length && <li className="p-6 text-center text-sm text-muted-foreground">{t("clientO365.subs.none")}</li>}
+        </ul>
+      )}
+    </Pane>
+  );
+}

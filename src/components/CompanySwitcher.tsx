@@ -59,10 +59,13 @@ export function CompanySwitcher({ name }: { name: string | undefined }) {
           type="button"
           disabled={busy}
           aria-label={`${t("selfManaged.client.company.choose")}: ${active.name}`}
-          className="flex min-w-0 items-center gap-1.5 rounded-lg border border-transparent px-2 py-1 text-sm font-medium transition-colors hover:border-[color:var(--glass-border)] hover:bg-foreground/[0.04] data-[state=open]:border-[color:var(--gold)]/40 data-[state=open]:bg-foreground/[0.04]"
+          className="flex min-w-0 items-center gap-2 rounded-xl border border-[color:var(--gold)]/35 bg-[color:var(--gold)]/10 px-3 py-1 text-left text-sm font-medium transition-colors hover:border-[color:var(--gold)]/60 data-[state=open]:border-[color:var(--gold)]/60"
         >
           {busy ? <Loader2 className="size-4 shrink-0 animate-spin text-primary" /> : <Building2 className="size-4 shrink-0 text-primary" />}
-          <span className="truncate">{active.name}</span>
+          <span className="min-w-0 leading-tight">
+            <span className="block text-[10px] font-normal uppercase tracking-wide text-muted-foreground">{t("selfManaged.client.company.managing")}</span>
+            <span className="block truncate font-semibold">{active.name}</span>
+          </span>
           <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
         </button>
       </DropdownMenuTrigger>

@@ -109,8 +109,6 @@ export const config = {
   // Only when the embedding site is on another site (another registrable domain): the session cookie must then
   // travel inside the frame (SameSite=None; Secure; Partitioned). Off by default; needs HTTPS and EMBED_ORIGINS.
   embedCrossSiteCookie: bool("EMBED_CROSS_SITE_COOKIE", false) && embedOrigins.length > 0 && cookieSecure,
-  // Sécurité › Passbolt is a spike: on in development and tests, off in production unless PASSBOLT_SPIKE=true
-  passboltEnabled: bool("PASSBOLT_SPIKE", !production),
   // MFA: always on in production by default; off for local development
   // (set REQUIRE_MFA=true locally to test the authenticator flow).
   requireMfa: bool("REQUIRE_MFA", production),
