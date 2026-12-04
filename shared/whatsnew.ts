@@ -8,6 +8,22 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-04.1",
+    date: "2026-12-04",
+    sections: [
+      {
+        fr: "Intégrations",
+        en: "Integrations",
+        items: [
+          {
+            fr: "Claude peut maintenant travailler dans le portail (serveur MCP) : « crée un billet pour tel client », « ajoute une charge », « prépare la facture ». Il utilise une clé d'API avec seulement les droits cochés, en lecture seule sauf si l'écriture est permise. Les instructions de connexion sont dans Admin › Clés d'API › Connecter Claude (MCP).",
+            en: "Claude can now work inside the portal (MCP server): \"create a ticket for this client\", \"add a charge\", \"prepare the invoice\". It uses an API key with only the rights ticked, read only unless writing is allowed. Connection steps are in Admin › API keys › Connect Claude (MCP).",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-02.2",
     date: "2026-12-02",
     sections: [

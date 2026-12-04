@@ -46,7 +46,7 @@ export function openApiSpec(serverUrl: string) {
   }
   return {
     openapi: "3.1.0",
-    info: { title: "AKAB Portal API", version: "1", description: "Read and change portal data with an API key (Admin > API keys). A key acts with only the rights ticked on it, and is read only unless writing was allowed. Request bodies are JSON. Shapes are loose: inspect responses." },
+    info: { title: "AKAB Portal API", version: "1", description: "Read and change portal data with an API key (Admin > API keys). A key acts with only the rights ticked on it, and is read only unless writing was allowed. Request bodies are JSON. Shapes are loose: inspect responses. MCP clients (Claude) can use POST /api/mcp with the same key." },
     servers: [{ url: serverUrl }],
     security: [{ bearer: [] }],
     components: { securitySchemes: { bearer: { type: "http", scheme: "bearer", description: "Key starting with akab_" } } },

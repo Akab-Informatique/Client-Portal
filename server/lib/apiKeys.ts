@@ -44,7 +44,8 @@ export async function authFromKey(c: Parameters<MiddlewareHandler<AppEnv>>[0]): 
   if (!rl.ok) throw new HTTPException(429, { message: "rate_limited" });
   const method = c.req.method;
   if (blocked(c.req.path, method)) throw new HTTPException(403, { message: "api_key_forbidden_path" });
-  if (method !== "GET" && method !== "HEAD" && !row.key.write) throw new HTTPException(403, { message: "api_key_read_only" });
+  // /api/mcp is a POST even to read: its tools check the write switch one by one, and every tool call goes through this check again on the real route
+  if (c.req.path !== "/api/mcp" && method !== "GET" && method !== "HEAD" && !row.key.write) throw new HTTPException(403, { message: "api_key_read_only" });
   // the key's rights, never more than the person has today
   const mine = new Set<string>(await permissionsOf(row.user));
   const permissions = row.key.permissions.filter((p) => keyAllowed(p) && mine.has(p)) as PermissionKey[];
@@ -52,5 +53,5 @@ export async function authFromKey(c: Parameters<MiddlewareHandler<AppEnv>>[0]): 
   if (!row.key.lastUsedAt || now.getTime() - row.key.lastUsedAt.getTime() > 60_000) {
     await db().update(schema.apiKeys).set({ lastUsedAt: now, lastIp: clientIp(c) }).where(eq(schema.apiKeys.id, row.key.id));
   }
-  return { user: row.user, realUser: row.user, sessionId: `key:${row.key.id}`, mfaVerified: true, permissions, isAdmin: false, viewAs: null, apiKey: { id: row.key.id, name: row.key.name } };
+  return { user: row.user, realUser: row.user, sessionId: `key:${row.key.id}`, mfaVerified: true, permissions, isAdmin: false, viewAs: null, apiKey: { id: row.key.id, name: row.key.name, write: row.key.write } };
 }

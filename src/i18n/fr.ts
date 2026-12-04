@@ -513,6 +513,12 @@ const fr = {
   },
   apiKeys: {
     title: "Clés d'API",
+    mcpTitle: "Connecter Claude (MCP)",
+    mcpText: "Le portail est aussi un serveur MCP : Claude peut chercher, créer un billet, ajouter une charge ou préparer une facture en français, avec les droits de la clé. Faites une clé dédiée nommée « Claude », cochez seulement les droits nécessaires et activez l'écriture seulement si Claude doit agir. Une réponse client n'est envoyée par courriel que si vous le demandez.",
+    mcpUrl: "Adresse MCP",
+    mcpCode: "Claude Code (terminal)",
+    mcpDesktop: "Claude Desktop (claude_desktop_config.json, Node.js requis)",
+    mcpKeyHint: "La vraie clé apparaît ici juste après sa création ; sinon remplacez <clé> par la vôtre.",
     subtitle: "Des clés pour brancher un outil externe (Grok…) au portail. Elle agit comme vous, avec seulement les droits cochés, et en lecture seule par défaut.",
     new: "Nouvelle clé",
     name: "Nom de la clé",

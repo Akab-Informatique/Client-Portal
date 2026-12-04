@@ -1,0 +1,451 @@
+import { z } from "zod";
+
+/**
+ * The tools of the portal's MCP server (/api/mcp). Each one only calls the portal's own HTTP routes through `call`
+ * (the same key, so every right, validation, rate limit, audit and side effect stays the route's own). Nothing here
+ * touches the database. A tool says the right it needs (hidden from tools/list when the key lacks it) and whether it writes.
+ */
+export class McpToolError extends Error {
+  constructor(
+    public code: string,
+    message: string,
+    public status = 400,
+  ) {
+    super(message);
+  }
+}
+
+export type Call = (method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE", path: string, opts?: { query?: Record<string, string | number | boolean | null | undefined>; body?: unknown }) => Promise<any>;
+
+export type Tool = {
+  name: string;
+  title: string;
+  description: string;
+  /** the right the key must carry (the route checks it again) */
+  right: string;
+  write: boolean;
+  /** destructive: deletes or voids; openWorld: may email someone or send to QuickBooks */
+  destructive?: boolean;
+  openWorld?: boolean;
+  schema: z.ZodObject<z.ZodRawShape>;
+  run: (a: any, call: Call) => Promise<unknown>;
+};
+
+const PRE = "The user speaks French; answer them in French. ";
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
+const uuid = z.string().min(8).max(60);
+const fold = (s: unknown) =>
+  String(s ?? "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase();
+const pick = (o: Record<string, any> | null | undefined, keys: string[]) => Object.fromEntries(keys.filter((k) => o?.[k] !== undefined).map((k) => [k, o![k]]));
+const nameOf = (p: any) => (p && typeof p === "object" ? { id: p.id, name: p.name } : p);
+
+const ticketRow = (t: any) => ({
+  id: t.id,
+  number: t.number,
+  title: t.title,
+  client: t.company?.name,
+  companyId: t.company?.id,
+  contact: t.contact,
+  status: t.statusLabel ?? t.status,
+  statusValue: t.status,
+  priority: t.priorityLabel ?? t.priority,
+  assignee: nameOf(t.assignee),
+  dueAt: t.dueAt,
+  excerpt: t.excerpt,
+});
+
+/** Québec calendar day (YYYY-MM-DD) n days from today */
+function qcDay(plus = 0): string {
+  const d = new Date(Date.now() + plus * 86400_000);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
+}
+
+/** One ticket's id from an id or a number (T20261012.0001) */
+async function ticketId(call: Call, ref: string): Promise<number> {
+  if (/^\d+$/.test(ref)) return Number(ref);
+  const r = await call("GET", "/api/tickets/search", { query: { q: ref } });
+  const hit = (r.items ?? []).find((t: any) => fold(t.number) === fold(ref));
+  if (!hit) throw new McpToolError("not_found", `Billet introuvable : ${ref}`, 404);
+  return hit.id;
+}
+
+async function ticketOptions(call: Call) {
+  const r = await call("GET", "/api/tickets", { query: { view: "mine" } });
+  const f = r.facets ?? {};
+  const ch = (x: any) => ({ value: x.value, label: x.label ?? x.value, kind: x.kind });
+  return {
+    statuses: (f.statuses ?? []).map(ch),
+    priorities: (f.priorities ?? []).map(ch),
+    queues: (f.queues ?? []).map(ch),
+    technicians: (f.technicians ?? []).map((p: any) => ({ id: p.id, name: p.name })),
+  };
+}
+
+export const TOOLS: Tool[] = [
+  {
+    name: "search_clients",
+    title: "Search clients",
+    description: PRE + "Find portal clients by name, code, email or phone (accents and case ignored). Returns at most 20 with their ids: use `id` in the other tools.",
+    right: "crm.view",
+    write: false,
+    schema: z.object({ q: z.string().trim().min(1).max(100).describe("Part of the client name, code, email or phone") }),
+    async run({ q }, call) {
+      const all: any[] = await call("GET", "/api/crm/clients");
+      const words = fold(q).split(/\s+/).filter(Boolean);
+      const hits = all.filter((c) => c.active !== false && words.every((w) => fold(`${c.name} ${c.code} ${c.email} ${c.phone} ${c.billingEmail}`).includes(w)));
+      return { total: hits.length, clients: hits.slice(0, 20).map((c) => pick(c, ["id", "name", "code", "email", "phone", "city", "openTickets", "contacts", "contracts", "parentName"])) };
+    },
+  },
+  {
+    name: "get_client",
+    title: "Get a client",
+    description: PRE + "One client with its info, its contacts (with the `contactId` to give to create_ticket) and its contracts. `id` comes from search_clients.",
+    right: "crm.view",
+    write: false,
+    schema: z.object({ id: uuid.describe("Client id from search_clients") }),
+    async run({ id }, call) {
+      const client = await call("GET", `/api/crm/clients/${encodeURIComponent(id)}`);
+      const soft = async (fn: () => Promise<any>) => {
+        try {
+          return await fn();
+        } catch {
+          return null;
+        }
+      };
+      const c = client.client ?? client;
+      const [contacts, contracts] = await Promise.all([
+        c.autotaskId != null ? soft(() => call("GET", `/api/tickets/companies/${c.autotaskId}/contacts`)) : Promise.resolve(null),
+        soft(() => call("GET", `/api/crm/clients/${encodeURIComponent(id)}/contracts`)),
+      ]);
+      return {
+        client: pick(c, ["id", "name", "code", "email", "phone", "address", "city", "province", "postalCode", "website", "active", "autotaskId", "parentId", "notes"]),
+        contacts,
+        contracts: Array.isArray(contracts) ? contracts.slice(0, 30).map((k: any) => pick(k, ["id", "name", "type", "typeKey", "active", "billingMode", "startDate", "endDate", "hourlyRate", "monthlyRate", "isDefault", "supportDefault"])) : contracts,
+      };
+    },
+  },
+  {
+    name: "list_ticket_options",
+    title: "Ticket statuses, priorities, technicians, queues",
+    description: PRE + "The valid values for tickets: statuses, priorities and queues (use `value`), and technicians (use `id` as assigneeId). Call this before create_ticket or update_ticket when unsure of a value.",
+    right: "tickets.view",
+    write: false,
+    schema: z.object({}),
+    run: (_a, call) => ticketOptions(call),
+  },
+  {
+    name: "search_tickets",
+    title: "Search tickets",
+    description:
+      PRE +
+      "List or search tickets the key may see. Open tickets assigned to the key's person by default (view=mine). Filter by free text, client (companyId = `autotaskId` of the client, see get_client), assignee id (or 'none'), status value, overdue. Returns up to 30, due soonest first.",
+    right: "tickets.view",
+    write: false,
+    schema: z.object({
+      q: z.string().trim().max(100).optional().describe("Text in number, title, client or contact"),
+      view: z.enum(["mine", "all", "unassigned", "due"]).default("mine").describe("mine = assigned to me; all = everyone's; unassigned; due = due today or late"),
+      assigneeId: z.string().max(60).optional().describe("Technician id (list_ticket_options) or 'none'"),
+      companyId: z.number().int().optional().describe("Ticket-side company id of the client"),
+      status: z.string().max(40).optional().describe("A status value from list_ticket_options (closed ones only appear when asked)"),
+      overdue: z.boolean().optional().describe("Only tickets past their due time"),
+    }),
+    async run(a, call) {
+      const r = await call("GET", "/api/tickets", { query: { view: a.view, q: a.q, assignee: a.assigneeId, company: a.companyId, status: a.status, due: a.overdue ? "overdue" : undefined } });
+      const items: any[] = r.items ?? [];
+      return { total: items.length, tickets: items.slice(0, 30).map(ticketRow) };
+    },
+  },
+  {
+    name: "get_ticket",
+    title: "Get a ticket",
+    description: PRE + "One ticket with its description, notes, time entries and charges. `id` is the numeric id or the number (T20261012.0001) from search_tickets.",
+    right: "tickets.view",
+    write: false,
+    schema: z.object({ id: z.string().trim().min(1).max(40).describe("Ticket id or number") }),
+    async run({ id }, call) {
+      const tid = await ticketId(call, id);
+      return call("GET", `/api/tickets/${tid}`);
+    },
+  },
+  {
+    name: "create_ticket",
+    title: "Create a ticket",
+    description:
+      PRE +
+      "Create a ticket for a client. `clientId` comes from search_clients, `contactId` from get_client (optional), `assigneeId` and `priority`/`queue` values from list_ticket_options. Priority defaults to the medium one, due date to tomorrow, unassigned. Does not email anyone by itself.",
+    right: "tickets.edit",
+    write: true,
+    schema: z.object({
+      clientId: uuid.describe("Client id from search_clients"),
+      title: z.string().trim().min(1).max(250),
+      description: z.string().trim().max(8000).optional(),
+      contactId: z.string().max(60).optional().describe("Contact id from get_client"),
+      priority: z.string().max(40).optional().describe("Priority value from list_ticket_options"),
+      assigneeId: z.string().max(60).nullable().optional().describe("Technician id from list_ticket_options; null = unassigned"),
+      dueDate: day.optional().describe("YYYY-MM-DD, tomorrow by default"),
+      queue: z.string().max(120).optional(),
+    }),
+    async run(a, call) {
+      const client = await call("GET", `/api/crm/clients/${encodeURIComponent(a.clientId)}`);
+      const c = client.client ?? client;
+      if (c.autotaskId == null) throw new McpToolError("client_no_ticket_id", "Ce client n'a pas d'identifiant côté billets.", 409);
+      let priority = a.priority;
+      if (!priority) {
+        const o = await ticketOptions(call);
+        priority = (o.priorities.find((p: any) => p.kind === "medium") ?? o.priorities[0])?.value;
+      }
+      const made = await call("POST", "/api/tickets", {
+        body: { title: a.title, description: a.description ?? "", companyId: c.autotaskId, contactId: a.contactId ?? null, priority, queue: a.queue ?? "", assigneeId: a.assigneeId ?? null, dueDate: a.dueDate ?? qcDay(1) },
+      });
+      return { created: true, ticket: made.ticket ?? made };
+    },
+  },
+  {
+    name: "update_ticket",
+    title: "Update a ticket",
+    description: PRE + "Change a ticket's status, priority, assignee or due day. Only send what changes. Values come from list_ticket_options. The change is noted on the ticket as made through the API key.",
+    right: "tickets.edit",
+    write: true,
+    schema: z.object({
+      id: z.string().trim().min(1).max(40).describe("Ticket id or number"),
+      status: z.string().max(40).optional(),
+      priority: z.string().max(40).optional(),
+      assigneeId: z.string().max(60).nullable().optional().describe("null = unassign"),
+      dueDate: day.optional(),
+    }),
+    async run({ id, ...patch }, call) {
+      if (!Object.values(patch).some((v) => v !== undefined)) throw new McpToolError("nothing_to_change", "Aucun changement demandé.");
+      const tid = await ticketId(call, id);
+      const r = await call("PATCH", `/api/tickets/${tid}`, { body: patch });
+      return { updated: true, ticket: r.ticket ?? r };
+    },
+  },
+  {
+    name: "add_ticket_note",
+    title: "Add a note to a ticket",
+    description:
+      PRE + "Add a note to a ticket. Internal (team only) by default. A reply visible to the client (internal=false) is only EMAILED to the ticket's contact when emailClient is explicitly true; otherwise it stays in the portal.",
+    right: "tickets.edit",
+    write: true,
+    openWorld: true,
+    schema: z.object({
+      id: z.string().trim().min(1).max(40).describe("Ticket id or number"),
+      text: z.string().trim().min(1).max(8000),
+      internal: z.boolean().default(true),
+      emailClient: z.boolean().default(false).describe("Only with internal=false: email the reply to the ticket's contact"),
+    }),
+    async run(a, call) {
+      const tid = await ticketId(call, a.id);
+      const r = await call("POST", `/api/tickets/${tid}/notes`, { body: { text: a.text, internal: a.internal, email: a.internal ? undefined : a.emailClient === true } });
+      return { added: true, internal: a.internal, emailed: Boolean(r.emailed), ...(r.to ? { to: r.to } : {}) };
+    },
+  },
+  {
+    name: "search_products",
+    title: "Search inventory products",
+    description: PRE + "Find inventory products (name, SKU) to charge on a ticket. Returns ids for add_ticket_charge.storeProductId.",
+    right: "tickets.edit",
+    write: false,
+    schema: z.object({ q: z.string().trim().min(2).max(60) }),
+    async run({ q }, call) {
+      const r = await call("GET", "/api/tickets/store-products", { query: { q } });
+      return (Array.isArray(r) ? r : (r.items ?? [])).slice(0, 20);
+    },
+  },
+  {
+    name: "add_ticket_charge",
+    title: "Add a charge to a ticket",
+    description:
+      PRE +
+      "Add a charge (product or fee) to a ticket. Give a `name` (for a product, its name) and optionally `storeProductId` (from search_products; its stock is not taken here). A billable charge goes to Accounting > Approbation as work to approve; nothing is invoiced or emailed.",
+    right: "tickets.edit",
+    write: true,
+    schema: z.object({
+      ticketId: z.string().trim().min(1).max(40).describe("Ticket id or number"),
+      name: z.string().trim().min(1).max(100),
+      storeProductId: z.string().max(60).optional().describe("Inventory product id from search_products"),
+      quantity: z.number().positive().max(100_000).default(1),
+      unitPrice: z.number().min(0).max(1_000_000).describe("Price per unit, in dollars"),
+      unitCost: z.number().min(0).max(1_000_000).optional(),
+      billable: z.boolean().default(true),
+      description: z.string().trim().max(2000).optional(),
+    }),
+    async run(a, call) {
+      const tid = await ticketId(call, a.ticketId);
+      const r = await call("POST", `/api/tickets/${tid}/charges`, {
+        body: { name: a.name, description: a.description ?? "", quantity: a.quantity, unitPrice: a.unitPrice, unitCost: a.unitCost ?? null, billable: a.billable, storeProductId: a.storeProductId ?? null },
+      });
+      return { added: true, charge: r.charge ?? r };
+    },
+  },
+  {
+    name: "list_billables",
+    title: "List work to bill",
+    description: PRE + "Work to bill in Accounting > Approbation (time, charges, contract lines...), by status pending or approved, optionally for one client. Up to 60 lines.",
+    right: "accounting.view",
+    write: false,
+    schema: z.object({ status: z.enum(["pending", "approved"]).default("pending"), clientId: uuid.optional() }),
+    async run(a, call) {
+      const r: any = await call("GET", "/api/billables", { query: { status: a.status, clientId: a.clientId } });
+      const rows: any[] = Array.isArray(r) ? r : (r.items ?? r.rows ?? []);
+      return { total: rows.length, items: rows.slice(0, 60).map((x) => pick(x, ["id", "clientId", "client", "kind", "description", "quantity", "unitPriceCents", "amountCents", "status", "date", "ticketNumber", "amountRequired"])) };
+    },
+  },
+  {
+    name: "approve_billables",
+    title: "Approve work to bill",
+    description: PRE + "Approve pending work to bill (ids from list_billables). Lines that still need an amount typed are skipped and counted. Does not invoice.",
+    right: "accounting.manage",
+    write: true,
+    schema: z.object({ ids: z.array(uuid).min(1).max(500) }),
+    async run(a, call) {
+      return call("POST", "/api/billables/status", { body: { ids: a.ids, status: "approved" } });
+    },
+  },
+  {
+    name: "invoice_preview",
+    title: "Preview an invoice",
+    description: PRE + "Preview the invoice that create_invoice would make for a client (lines, taxes, total) without creating anything. By default takes all the client's approved work.",
+    right: "accounting.view",
+    write: false,
+    schema: z.object({
+      clientId: uuid,
+      itemIds: z.array(uuid).max(500).optional().describe("Only these approved lines (from list_billables)"),
+      issuedOn: day.optional(),
+      poNumber: z.string().max(60).optional(),
+      notes: z.string().max(2000).optional(),
+    }),
+    async run(a, call) {
+      return call("POST", "/api/billables/invoice/preview", { body: a });
+    },
+  },
+  {
+    name: "create_invoice",
+    title: "Create an invoice",
+    description:
+      PRE +
+      "Make an invoice for a client from its approved work (all of it, or only `itemIds`). Run invoice_preview first and show the total to the user. It never emails the client by itself, but the portal's own auto-send setting and the QuickBooks sync still apply as usual.",
+    right: "accounting.manage",
+    write: true,
+    openWorld: true,
+    schema: z.object({
+      clientId: uuid,
+      itemIds: z.array(uuid).max(500).optional(),
+      issuedOn: day.optional(),
+      poNumber: z.string().max(60).optional(),
+      notes: z.string().max(2000).optional(),
+    }),
+    async run(a, call) {
+      const r = await call("POST", "/api/billables/invoice", { body: a });
+      return { created: true, invoice: pick(r, ["id", "number", "totalCents", "subtotalCents", "taxCents", "dueOn", "issuedOn"]) };
+    },
+  },
+  {
+    name: "list_invoices",
+    title: "List invoices",
+    description: PRE + "Invoices with filters (status, client, dates, search text: a number, PO, client name or amount). Up to 40, with totals.",
+    right: "accounting.view",
+    write: false,
+    schema: z.object({
+      status: z.enum(["open", "due", "overdue", "partial", "paid", "voided"]).optional(),
+      clientId: uuid.optional(),
+      from: day.optional(),
+      to: day.optional(),
+      q: z.string().max(100).optional(),
+    }),
+    async run(a, call) {
+      const r: any = await call("GET", "/api/crm/invoices", { query: a });
+      const items: any[] = r.items ?? [];
+      return { summary: r.summary ?? r.totals, total: items.length, invoices: items.slice(0, 40).map((x) => pick(x, ["id", "number", "clientId", "clientName", "client", "issuedOn", "dueOn", "totalCents", "balanceCents", "status", "poNumber", "emailedAt"])) };
+    },
+  },
+  {
+    name: "list_my_tasks",
+    title: "My to-do tasks",
+    description: PRE + "The key's person's open to-do tasks (Operations > Taches and A faire), up to 50.",
+    right: "pipeline.view",
+    write: false,
+    schema: z.object({ q: z.string().max(100).optional(), status: z.enum(["open", "done", "all"]).default("open") }),
+    async run(a, call) {
+      const r: any[] = await call("GET", "/api/pipeline/tasks", { query: { scope: "mine", status: a.status, q: a.q } });
+      return { total: r.length, tasks: r.slice(0, 50).map((t) => pick(t, ["id", "title", "status", "priority", "dueDate", "listName", "assignees", "notes"])) };
+    },
+  },
+  {
+    name: "create_task",
+    title: "Create a to-do task",
+    description: PRE + "Create a to-do task. `listId` is optional (the team list by default); `assigneeIds` are staff ids from list_ticket_options.technicians (empty = unassigned).",
+    right: "pipeline.edit",
+    write: true,
+    schema: z.object({
+      title: z.string().trim().min(1).max(250),
+      notes: z.string().max(8000).optional(),
+      listId: uuid.optional(),
+      assigneeIds: z.array(uuid).max(10).optional(),
+      dueDate: day.optional(),
+    }),
+    async run(a, call) {
+      const r = await call("POST", "/api/pipeline/tasks", { body: { title: a.title, notes: a.notes ?? "", listId: a.listId ?? null, assigneeIds: a.assigneeIds, dueDate: a.dueDate ?? null } });
+      return { created: true, task: pick(r.task ?? r, ["id", "title", "status", "dueDate", "listName"]) };
+    },
+  },
+  {
+    name: "get_my_day",
+    title: "My day",
+    description: PRE + "The key's person's daily plan: what they added to today, planned blocks, late items to reconsider.",
+    right: "pipeline.view",
+    write: false,
+    schema: z.object({ date: day.optional().describe("Defaults to today") }),
+    async run(a, call) {
+      return call("GET", "/api/pipeline/day", { query: { date: a.date } });
+    },
+  },
+  {
+    name: "search_projects",
+    title: "Search projects",
+    description: PRE + "Projects (new format) by number, name or client; open ones by default. Up to 30.",
+    right: "proj.view",
+    write: false,
+    schema: z.object({ q: z.string().max(100).optional(), status: z.enum(["open", "delivered", "done", "all"]).default("open") }),
+    async run(a, call) {
+      const r: any = await call("GET", "/api/proj", { query: { status: a.status } });
+      const rows: any[] = Array.isArray(r) ? r : (r.items ?? r.projects ?? []);
+      const words = fold(a.q ?? "").split(/\s+/).filter(Boolean);
+      const hits = rows.filter((p) => words.every((w) => fold(`${p.number} ${p.name} ${p.clientName ?? p.client?.name ?? p.client ?? ""}`).includes(w)));
+      return { total: hits.length, projects: hits.slice(0, 30).map((p) => pick(p, ["id", "number", "name", "status", "clientName", "client", "lead", "dueDate", "soldHours", "workedHours"])) };
+    },
+  },
+  {
+    name: "get_project",
+    title: "Get a project",
+    description: PRE + "One project with its tasks, notes and figures. `id` from search_projects.",
+    right: "proj.view",
+    write: false,
+    schema: z.object({ id: uuid }),
+    async run({ id }, call) {
+      return call("GET", `/api/proj/${encodeURIComponent(id)}`);
+    },
+  },
+  {
+    name: "add_project_note",
+    title: "Add a note to a project",
+    description: PRE + "Add a note to a project. Internal (team only) by default. A public note is not emailed by this tool.",
+    right: "proj.edit",
+    write: true,
+    schema: z.object({ id: uuid, text: z.string().trim().min(1).max(8000), internal: z.boolean().default(true) }),
+    async run(a, call) {
+      await call("POST", `/api/proj/${encodeURIComponent(a.id)}/notes`, { body: { text: a.text, internal: a.internal, email: false } });
+      return { added: true, internal: a.internal };
+    },
+  },
+];
+
+/** JSON schema of a tool's input, for tools/list */
+export function inputSchema(t: Tool): Record<string, unknown> {
+  const j = z.toJSONSchema(t.schema, { io: "input", unrepresentable: "any" }) as Record<string, unknown>;
+  delete j.$schema;
+  return j;
+}

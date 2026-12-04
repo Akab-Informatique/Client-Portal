@@ -515,6 +515,12 @@ const en: Dict = {
   },
   apiKeys: {
     title: "API keys",
+    mcpTitle: "Connect Claude (MCP)",
+    mcpText: "The portal is also an MCP server: Claude can search, create a ticket, add a charge or prepare an invoice, with the key's rights. Make a dedicated key named \"Claude\", tick only the rights needed and turn writing on only if Claude should act. A client reply is only emailed when you ask for it.",
+    mcpUrl: "MCP address",
+    mcpCode: "Claude Code (terminal)",
+    mcpDesktop: "Claude Desktop (claude_desktop_config.json, Node.js required)",
+    mcpKeyHint: "The real key appears here right after it is created; otherwise replace <key> with yours.",
     subtitle: "Keys to connect an outside tool (Grok…) to the portal. A key acts as you, with only the rights ticked, and is read only by default.",
     new: "New key",
     name: "Key name",

@@ -96,6 +96,7 @@ export function ApiKeysSection() {
           </Button>
         </section>
       )}
+      <McpCard keyValue={fresh?.key ?? null} />
       <section className="mb-8 space-y-4 rounded-2xl border bg-card/60 p-4">
         <h3 className="flex items-center gap-2 font-semibold">
           <KeyRound className="size-4" /> {editing ? t("apiKeys.editing", { name: editing.name }) : t("apiKeys.new")}
@@ -190,5 +191,38 @@ export function ApiKeysSection() {
         })}
       </ul>
     </div>
+  );
+}
+
+/** How to plug Claude into the portal's MCP server (/api/mcp) with a key: ready-to-copy snippets */
+function McpCard({ keyValue }: { keyValue: string | null }) {
+  const { t } = useTranslation();
+  const url = `${window.location.origin}/api/mcp`;
+  const key = keyValue ?? "<clé>";
+  const code = `claude mcp add --transport http akab-portail ${url} --header "Authorization: Bearer ${key}"`;
+  const desktop = JSON.stringify({ mcpServers: { "akab-portail": { command: "npx", args: ["mcp-remote", url, "--header", "Authorization:${AUTH_HEADER}"], env: { AUTH_HEADER: `Bearer ${key}` } } } }, null, 2);
+  const copy = (s: string) => void navigator.clipboard.writeText(s).then(() => toast.success(t("apiKeys.copied")));
+  const block = (label: string, text: string) => (
+    <div className="space-y-1">
+      <p className="text-xs font-medium text-muted-foreground">{label}</p>
+      <div className="flex gap-2">
+        <pre className="min-w-0 flex-1 overflow-x-auto whitespace-pre-wrap break-all rounded-lg border bg-background/60 px-3 py-2 text-xs">{text}</pre>
+        <Button type="button" variant="outline" size="icon" aria-label={t("apiKeys.copy")} onClick={() => copy(text)}>
+          <Copy className="size-4" />
+        </Button>
+      </div>
+    </div>
+  );
+  return (
+    <section className="mb-6 space-y-3 rounded-2xl border bg-card/60 p-4">
+      <h3 className="flex items-center gap-2 font-semibold">
+        <KeyRound className="size-4" /> {t("apiKeys.mcpTitle")}
+      </h3>
+      <p className="text-sm text-muted-foreground">{t("apiKeys.mcpText")}</p>
+      {block(t("apiKeys.mcpUrl"), url)}
+      {block(t("apiKeys.mcpCode"), code)}
+      {block(t("apiKeys.mcpDesktop"), desktop)}
+      {!keyValue && <p className="text-xs text-muted-foreground">{t("apiKeys.mcpKeyHint")}</p>}
+    </section>
   );
 }

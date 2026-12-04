@@ -20,6 +20,7 @@ import { queueRoutes } from "./routes/queues.ts";
 import { contractTypeRoutes } from "./routes/contractTypes.ts";
 import { vendorRoutes } from "./routes/vendors.ts";
 import { apiKeyRoutes } from "./routes/apiKeys.ts";
+import { mcpRoutes } from "./routes/mcp.ts";
 import { openApiRoutes } from "./routes/openapi.ts";
 import { newsletterRoutes } from "./routes/newsletter.ts";
 import { reportRoutes } from "./routes/reports.ts";
@@ -156,6 +157,8 @@ export function createApp() {
   api.route("/admin/vendors", vendorRoutes);
   api.route("/admin/api-keys", apiKeyRoutes);
   api.route("/openapi.json", openApiRoutes);
+  // Claude through MCP: Bearer API key only (the route refuses a cookie session)
+  api.route("/mcp", mcpRoutes(() => app));
   api.route("/newsletter", newsletterRoutes);
   api.route("/reports", reportRoutes);
   api.route("/admin/itcloud", itcloudRoutes);

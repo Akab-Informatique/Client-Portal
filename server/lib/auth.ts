@@ -35,7 +35,7 @@ export type AuthContext = {
   /** Set while a technician views the portal as a client (read only). */
   viewAs: { clientId: string; clientName: string } | null;
   /** Set when the request comes from an API key (an outside tool such as Grok): who it is, for "changed by" marks */
-  apiKey?: { id: string; name: string };
+  apiKey?: { id: string; name: string; write: boolean };
 };
 
 export type AppEnv = { Variables: { auth: AuthContext | null } };

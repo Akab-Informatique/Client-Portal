@@ -1,0 +1,182 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import * as OTPAuth from "otpauth";
+
+process.env.NODE_ENV = "test";
+process.env.SEED_DEMO = "true";
+process.env.REQUIRE_MFA = "true";
+
+const { initDb, db, schema } = await import("../server/db/index.ts");
+const { seed } = await import("../server/db/seed.ts");
+const { createApp } = await import("../server/app.ts");
+const { and, eq } = await import("drizzle-orm");
+const { resetRateLimit } = await import("../server/lib/http.ts");
+const { devOutbox } = await import("../server/lib/mail.ts");
+
+let app: ReturnType<typeof createApp>;
+const PASSWORD = "akab-dev-password";
+
+/** Minimal browser: keeps the session cookie, sends JSON + same-origin headers (as in api.test.ts). */
+class Agent {
+  cookie = "";
+  async req(method: string, path: string, body?: unknown) {
+    const res = await app.request(path, {
+      method,
+      headers: {
+        host: "localhost",
+        origin: "http://localhost",
+        ...(body !== undefined ? { "content-type": "application/json" } : {}),
+        ...(this.cookie ? { cookie: this.cookie } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    for (const set of res.headers.getSetCookie()) {
+      const m = set.match(/^akab_session=([^;]*)/);
+      if (m) this.cookie = m[1] ? `akab_session=${m[1]}` : "";
+    }
+    const text = await res.text();
+    let json: any = null;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      json = text;
+    }
+    return { status: res.status, json };
+  }
+  get = (p: string) => this.req("GET", p);
+  post = (p: string, b: unknown = {}) => this.req("POST", p, b);
+  patch = (p: string, b: unknown) => this.req("PATCH", p, b);
+  del = (p: string) => this.req("DELETE", p);
+}
+
+const secrets = new Map<string, string>();
+let stepOffset = 0;
+function code(secret: string, offsetSteps = 0) {
+  const totp = new OTPAuth.TOTP({ secret: OTPAuth.Secret.fromBase32(secret) });
+  return totp.generate({ timestamp: Date.now() + offsetSteps * 30_000 });
+}
+
+async function signIn(email: string): Promise<Agent> {
+  const a = new Agent();
+  resetRateLimit("login:ip:unknown");
+  const r = await a.post("/api/auth/login", { email, password: PASSWORD });
+  expect(r.status).toBe(200);
+  if (r.json.stage === "mfa-setup") {
+    const s = await a.post("/api/auth/mfa/setup");
+    expect(s.status).toBe(200);
+    secrets.set(email, s.json.secret);
+  }
+  stepOffset = stepOffset === 0 ? -1 : stepOffset === -1 ? 1 : 0;
+  await db().update(schema.users).set({ mfaLastStep: null }).where(eq(schema.users.email, email));
+  const v = await a.post("/api/auth/mfa/verify", { code: code(secrets.get(email)!, stepOffset) });
+  expect(v.status).toBe(200);
+  return a;
+}
+
+
+beforeAll(async () => {
+  await initDb({ memory: true });
+  await seed();
+  app = createApp();
+});
+
+/** One JSON-RPC call to /api/mcp with a Bearer key (no cookie) */
+async function rpc(key: string | null, msg: unknown, cookie = "") {
+  const res = await app.request("/api/mcp", {
+    method: "POST",
+    headers: { host: "localhost", "content-type": "application/json", accept: "application/json, text/event-stream", ...(key ? { authorization: `Bearer ${key}` } : {}), ...(cookie ? { cookie } : {}) },
+    body: JSON.stringify(msg),
+  });
+  const text = await res.text();
+  let json: any = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    json = text;
+  }
+  return { status: res.status, json };
+}
+const call = (key: string, name: string, args: unknown = {}, id = 1) => rpc(key, { jsonrpc: "2.0", id, method: "tools/call", params: { name, arguments: args } });
+const toolText = (r: { json: any }) => r.json.result.content[0].text as string;
+
+describe("Claude through MCP", () => {
+  it("handshake, tools by right and write switch, refusals, create_ticket and notes", async () => {
+    const admin = await signIn("admin@akab.local");
+    const mk = async (name: string, permissions: string[], write: boolean) => (await admin.post("/api/admin/api-keys", { name, permissions, write })).json.key as string;
+    const readKey = await mk("Claude lecture", ["tickets.view", "crm.view"], false);
+    const writeKey = await mk("Claude écriture", ["tickets.view", "tickets.edit", "crm.view"], true);
+
+    // handshake: version negotiation, then the notification gets 202 and no body
+    const init = await rpc(readKey, { jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-03-26", capabilities: {}, clientInfo: { name: "t", version: "1" } } });
+    expect(init.status).toBe(200);
+    expect(init.json.result.protocolVersion).toBe("2025-03-26");
+    expect(init.json.result.capabilities.tools).toBeTruthy();
+    expect((await rpc(readKey, { jsonrpc: "2.0", method: "notifications/initialized" })).status).toBe(202);
+    expect((await rpc(readKey, { jsonrpc: "2.0", id: 2, method: "ping" })).json.result).toEqual({});
+    expect((await rpc(readKey, { jsonrpc: "2.0", id: 3, method: "nope" })).json.error.code).toBe(-32601);
+
+    // tools/list: a read-only key sees no write tool and none whose right it lacks
+    const names = async (k: string) => ((await rpc(k, { jsonrpc: "2.0", id: 4, method: "tools/list" })).json.result.tools as any[]).map((t) => t.name);
+    const ro = await names(readKey);
+    expect(ro).toContain("search_clients");
+    expect(ro).toContain("search_tickets");
+    expect(ro).not.toContain("create_ticket");
+    expect(ro).not.toContain("list_invoices");
+    const rw = await names(writeKey);
+    expect(rw).toContain("create_ticket");
+    expect(rw).toContain("add_ticket_note");
+    expect(rw).not.toContain("create_invoice");
+    const listed = (await rpc(writeKey, { jsonrpc: "2.0", id: 5, method: "tools/list" })).json.result.tools as any[];
+    expect(listed.find((t) => t.name === "search_clients").annotations.readOnlyHint).toBe(true);
+    expect(listed.find((t) => t.name === "add_ticket_note").annotations.openWorldHint).toBe(true);
+    expect(listed.find((t) => t.name === "create_ticket").inputSchema.properties.title).toBeTruthy();
+
+    // refused: a staff cookie, no key, a bad key
+    expect((await rpc(null, { jsonrpc: "2.0", id: 1, method: "ping" }, admin.cookie)).status).toBe(401);
+    expect((await rpc(null, { jsonrpc: "2.0", id: 1, method: "ping" })).status).toBe(401);
+    expect((await rpc("akab_nope", { jsonrpc: "2.0", id: 1, method: "ping" })).status).toBe(401);
+
+    // a read tool works
+    const clients = (await admin.get("/api/crm/clients")).json as any[];
+    const target = clients.find((c) => c.autotaskId != null && c.active);
+    expect(target).toBeTruthy();
+    const found = await call(readKey, "search_clients", { q: target.name.slice(0, 5) });
+    expect(found.json.result.isError).toBe(false);
+    expect(JSON.parse(toolText(found)).clients.some((c: any) => c.id === target.id)).toBe(true);
+
+    // a write tool on a read-only key is refused, hidden from the list
+    const denied = await call(readKey, "create_ticket", { clientId: target.id, title: "Non" });
+    expect(denied.json.error.code).toBe(-32602);
+
+    // create_ticket with a write key creates the ticket
+    const made = await call(writeKey, "create_ticket", { clientId: target.id, title: "Billet par Claude" });
+    expect(made.json.result.isError).toBe(false);
+    const created = JSON.parse(toolText(made));
+    expect(created.created).toBe(true);
+    const all = (await admin.get("/api/tickets?view=all")).json.items as any[];
+    const tk = all.find((t) => t.title === "Billet par Claude");
+    expect(tk).toBeTruthy();
+
+    // get_ticket by number, and a note: internal by default, no email unless asked
+    const got = await call(writeKey, "get_ticket", { id: tk.number });
+    expect(got.json.result.isError).toBe(false);
+    const sentBefore = devOutbox.length;
+    const note = await call(writeKey, "add_ticket_note", { id: tk.number, text: "Réponse visible", internal: false });
+    expect(note.json.result.isError).toBe(false);
+    expect(JSON.parse(toolText(note)).emailed).toBe(false);
+    expect(devOutbox.length).toBe(sentBefore);
+
+    // a route error becomes a tool error with its code
+    const bad = await call(writeKey, "update_ticket", { id: "999999999", status: "x" });
+    expect(bad.json.result.isError).toBe(true);
+    expect(toolText(bad)).toMatch(/Erreur \w+/);
+    const missing = await call(writeKey, "get_ticket", { id: "T19990101.0001" });
+    expect(missing.json.result.isError).toBe(true);
+    expect(toolText(missing)).toContain("not_found");
+
+    // audited by tool and key name, never the arguments
+    const logs = await db().select().from(schema.auditLog).where(eq(schema.auditLog.action, "mcp.tool"));
+    expect(logs.length).toBeGreaterThan(3);
+    expect(JSON.stringify(logs)).toContain("Claude écriture");
+    expect(JSON.stringify(logs)).not.toContain("Billet par Claude");
+  });
+});
