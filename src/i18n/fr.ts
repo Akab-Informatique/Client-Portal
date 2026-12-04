@@ -433,6 +433,7 @@ const fr = {
     marketing: "Marketing",
     myItTools: "Consoles TI",
     unifi: "Console UniFi",
+    uniview: "Uniview",
     vault: "Vault",
     quotesLatest: "Dernières soumissions",
     quotesNew: "Nouvelle soumission",

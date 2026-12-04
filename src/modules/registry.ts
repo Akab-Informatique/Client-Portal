@@ -1,4 +1,4 @@
-import { Cloud, Globe, Phone, Flag, Tv, FilePlus2, FileText, Kanban, HeartHandshake, MessagesSquare, History, Workflow, Coffee, BarChart3, BookOpen, Archive, ClipboardCheck, Building2, CalendarCheck, Clock, FileSignature, LayoutDashboard, Mail, Megaphone, MonitorSmartphone, Network, Newspaper, CalendarClock, Receipt, Store, Ticket, Wallet, TrendingUp, Wrench, Vault, type LucideIcon } from "lucide-react";
+import { Cloud, DatabaseBackup, Globe, Phone, Flag, Tv, FilePlus2, FileText, Kanban, HeartHandshake, MessagesSquare, History, Workflow, Coffee, BarChart3, BookOpen, Archive, ClipboardCheck, Building2, CalendarCheck, Clock, FileSignature, LayoutDashboard, Mail, Megaphone, MonitorSmartphone, Network, Newspaper, CalendarClock, Receipt, Store, Ticket, Wallet, TrendingUp, Wrench, Vault, type LucideIcon } from "lucide-react";
 import type { PermissionKey } from "@shared/permissions";
 
 /**
@@ -74,6 +74,7 @@ export const STAFF_MODULES: NavModule[] = [
   { key: "meetings", path: "/meetings", labelKey: "nav.meetings", icon: CalendarCheck, section: "team", permission: "meetings.view" },
   { key: "breakroom", path: "/breakroom", labelKey: "nav.breakroom", icon: Coffee, section: "team", permission: "breakroom.use" },
   { key: "unifi", path: "/it/unifi", labelKey: "nav.unifi", icon: Network, section: "ittools", permission: "unifi.view" },
+  { key: "uniview", path: "/it/uniview", labelKey: "nav.uniview", icon: DatabaseBackup, section: "ittools", permission: "uniview.view" },
   { key: "vault", path: "/it/vault", labelKey: "nav.vault", icon: Vault, section: "ittools", permission: "vault.use" },
   { key: "tv", path: "/tv", labelKey: "nav.tv", icon: Tv, section: "team", permission: "tv.view" },
   { key: "devices", path: "/devices", labelKey: "nav.devices", icon: MonitorSmartphone, section: "ittools", permission: "crm.view" },

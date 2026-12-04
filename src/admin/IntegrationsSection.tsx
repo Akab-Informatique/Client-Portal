@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Globe, Phone, PhoneCall, Users, Cloud, ArrowLeft, CalendarDays, CheckCircle2, ChevronRight, CreditCard, KeyRound, Loader2, MonitorPlay, Network, RefreshCw, Sparkles, XCircle, type LucideIcon, MessageSquareText } from "lucide-react";
+import { Globe, DatabaseBackup, Phone, PhoneCall, Users, Cloud, ArrowLeft, CalendarDays, CheckCircle2, ChevronRight, CreditCard, KeyRound, Loader2, MonitorPlay, Network, RefreshCw, Sparkles, XCircle, type LucideIcon, MessageSquareText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +23,7 @@ import { QuickBooksPage, QuickBooksStatus, useQuickBooksState } from "./QuickBoo
 import { ITCloudPage, ITCloudStatus, useITCloudState } from "./ITCloudIntegration";
 import { DattoPanel } from "./DattoRmm";
 import { UnifiPage, UnifiStatus, useUnifiState } from "./UnifiIntegration";
+import { UniviewAdminPage, UniviewStatus, useUniviewState } from "./UniviewIntegration";
 import { VoipmsVoicePage, VoipmsVoiceStatus, useVoipmsVoiceState } from "./VoipmsVoiceIntegration";
 import { PhonePage as FreePbxPage, PhoneStatus, usePhoneState } from "./PhoneIntegration";
 import { ClientAvailability, OwnPage, OwnStatus, useOwnState } from "./OwnIntegration";
@@ -50,6 +51,7 @@ const INTEGRATIONS: Integration[] = [
   { key: "voipmsVoice", useState: useVoipmsVoiceState, name: "VoIP.ms (voix)", icon: PhoneCall, Status: VoipmsVoiceStatus, Page: VoipmsVoicePage },
   { key: "phone", useState: usePhoneState, name: "Téléphonie (FreePBX)", icon: Phone, Status: PhoneStatus, Page: FreePbxPage },
   { key: "unifi", useState: useUnifiState, name: "UniFi (Ubiquiti)", icon: Network, Status: UnifiStatus, Page: UnifiPage },
+  { key: "uniview", useState: useUniviewState, name: "Uniview (Datto)", icon: DatabaseBackup, Status: UniviewStatus, Page: UniviewAdminPage },
   { key: "rmm", useState: useRmmState, name: "RMM", icon: MonitorPlay, Status: RmmStatus, Page: RmmPage },
   { key: "cloudflare", useState: () => useOwnState("cloudflare"), name: "Cloudflare", icon: Cloud, Status: () => <OwnStatus type="cloudflare" />, Page: () => <OwnPage type="cloudflare" /> },
   { key: "godaddy", useState: () => useOwnState("godaddy"), name: "GoDaddy", icon: Globe, Status: () => <OwnStatus type="godaddy" />, Page: () => <OwnPage type="godaddy" /> },

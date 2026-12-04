@@ -3,6 +3,7 @@ import { initReactI18next } from "react-i18next";
 import fr from "./fr";
 import en from "./en";
 import * as unifiTexts from "./unifi";
+import * as univiewTexts from "./uniview";
 import * as phoneTexts from "./phone";
 import * as clientIntegrationsTexts from "./clientIntegrations";
 import * as clientGoogleTexts from "./clientGoogle";
@@ -62,7 +63,7 @@ function applyLocale(lng: string) {
   document.title = TITLE[l];
 }
 // the self-managed clients feature keeps its texts in their own files
-for (const lng of ["fr", "en"] as const) for (const m of [smStaff, smClient, smDelegate, listTexts, reportTexts, assistantTexts, projTexts, projListTexts, projWorkTexts, projDeliverTexts, projBillTexts, projMgmtTexts, watchTexts, devicesTexts, termTexts, oppsTexts, billTimingTexts, plannedTexts, hourBankTexts, invChangeTexts, unifiTexts, phoneTexts, clientIntegrationsTexts, clientGoogleTexts, clientO365Texts, nocTexts, vaultTexts, equipLabelTexts]) i18n.addResourceBundle(lng, "translation", m[lng], true, false);
+for (const lng of ["fr", "en"] as const) for (const m of [smStaff, smClient, smDelegate, listTexts, reportTexts, assistantTexts, projTexts, projListTexts, projWorkTexts, projDeliverTexts, projBillTexts, projMgmtTexts, watchTexts, devicesTexts, termTexts, oppsTexts, billTimingTexts, plannedTexts, hourBankTexts, invChangeTexts, unifiTexts, univiewTexts, phoneTexts, clientIntegrationsTexts, clientGoogleTexts, clientO365Texts, nocTexts, vaultTexts, equipLabelTexts]) i18n.addResourceBundle(lng, "translation", m[lng], true, false);
 
 applyLocale(i18n.language);
 i18n.on("languageChanged", applyLocale);

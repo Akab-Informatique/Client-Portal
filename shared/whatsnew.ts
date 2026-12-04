@@ -8,6 +8,19 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-03.4",
+    date: "2026-12-03",
+    sections: [
+      {
+        fr: "Consoles TI",
+        en: "IT consoles",
+        items: [
+          { fr: "Nouvelle page « Uniview » : la santé de tous les appareils de sauvegarde Datto et de leurs sauvegardes (en retard, trop anciennes, vérification échouée), en lecture seule. Branchée dans Admin › Intégrations › Uniview (Datto). La surveillance automatique viendra à l'étape suivante.", en: "New \"Uniview\" page: the health of all Datto backup devices and their backups (late, too old, failed verification), read only. Connected in Admin › Integrations › Uniview (Datto). Automatic monitoring comes in the next stage." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-03.3",
     date: "2026-12-03",
     sections: [
