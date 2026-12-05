@@ -15,7 +15,7 @@ import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type Region = "us" | "eu";
-type View = { enabled: boolean; hasKey: boolean; ready: boolean; region: Region; ownTeamId: string | null; lastTest: { ok: boolean; at: string; error?: string; teams?: number; scope?: string } | null };
+type View = { enabled: boolean; hasKey: boolean; ready: boolean; region: Region; ownTeamId: string | null; lastTest: { ok: boolean; at: string; error?: string; detail?: string; teams?: number; scope?: string } | null };
 type Teams = { own: string | null; teams: { id: string; kind: "org" | "team"; label: string; disabled: boolean }[] };
 const KEY = ["admin", "inky"];
 
@@ -46,7 +46,10 @@ export function InkyPage() {
   const { data: s, isLoading } = useQuery({ queryKey: KEY, queryFn: () => api.get<View>("/admin/inky") });
   const teams = useQuery({ queryKey: [...KEY, "teams"], queryFn: () => api.get<Teams>("/admin/inky/teams"), enabled: Boolean(s?.ready), retry: false });
   const [key, setKey] = useState("");
-  const err = (e: unknown) => toast.error(e instanceof ApiError ? t(`inky.errors.${e.code}`, { defaultValue: t("inky.errors.generic") }) : t("common.error"));
+  const err = (e: unknown) => {
+    const code = e instanceof ApiError ? (e.fields?.find((f) => f.message.startsWith("inky_"))?.message ?? e.code) : "";
+    toast.error(e instanceof ApiError ? t(`inky.errors.${code}`, { defaultValue: t("inky.errors.generic") }) : t("common.error"));
+  };
   const save = useMutation({
     mutationFn: (p: { enabled: boolean; region: Region; apiKey?: string; ownTeamId?: string | null }) => api.put<View>("/admin/inky", p),
     onSuccess: (next) => {
@@ -156,7 +159,7 @@ export function InkyPage() {
           </Button>
           {s.lastTest && (
             <span className={cn("text-xs", s.lastTest.ok ? "text-emerald-400" : "text-red-400")}>
-              {s.lastTest.ok ? t("inky.admin.testOk", { count: s.lastTest.teams ?? 0, scope: scopeText(s.lastTest.scope) }) : t(`inky.errors.${s.lastTest.error}`, { defaultValue: t("inky.errors.generic") })} · {t("inky.admin.lastTest", { when: relativeTime(s.lastTest.at) })}
+              {s.lastTest.ok ? t("inky.admin.testOk", { count: s.lastTest.teams ?? 0, scope: scopeText(s.lastTest.scope) }) : t(`inky.errors.${s.lastTest.error}`, { defaultValue: t("inky.errors.generic") })}{s.lastTest.detail ? ` (${s.lastTest.detail})` : ""} · {t("inky.admin.lastTest", { when: relativeTime(s.lastTest.at) })}
             </span>
           )}
         </div>

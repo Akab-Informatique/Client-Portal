@@ -17,16 +17,24 @@ export const INKY_HOSTS = { us: "https://api.inkyphishfence.com", eu: "https://a
 export type InkyRegion = keyof typeof INKY_HOSTS;
 const TTL = 60_000;
 
+/** Why a call never got an answer, in a few harmless words (never the key) */
+function why(e: unknown, key: string): string {
+  const err = e as { name?: string; message?: string; cause?: { code?: string; message?: string } };
+  const raw = [err?.cause?.code, err?.cause?.message, err?.name, err?.message].filter(Boolean).join(" · ");
+  return (key ? raw.split(key).join("***") : raw).slice(0, 160);
+}
+
 export class InkyError extends Error {
   constructor(
     public code: string,
     public status = 502,
+    public detail?: string,
   ) {
     super(code);
   }
 }
 
-export type InkyTest = { ok: boolean; at: string; error?: string; teams?: number; scope?: string };
+export type InkyTest = { ok: boolean; at: string; error?: string; detail?: string; teams?: number; scope?: string };
 export type InkySettings = { enabled: boolean; apiKey: string | null; region: InkyRegion; ownTeamId: string | null; lastTest?: InkyTest };
 
 export async function inkySettings(): Promise<InkySettings> {
@@ -87,8 +95,8 @@ async function call<T>(s: InkySettings, method: "GET" | "POST" | "DELETE", path:
       redirect: "error",
       signal: AbortSignal.timeout(30_000),
     });
-  } catch {
-    throw new InkyError("inky_unreachable");
+  } catch (e) {
+    throw new InkyError("inky_unreachable", 502, why(e, s.apiKey));
   }
   if (res.status === 401) throw new InkyError("inky_unauthorized", 401);
   if (res.status === 403) throw new InkyError("inky_forbidden", 403);
@@ -339,7 +347,7 @@ export async function testInky(actorId: string | null) {
     const teams = await inkyTeams(s);
     lastTest = { ok: true, at: new Date().toISOString(), teams: teams.filter((t) => t.kind === "team").length, scope: me.scope };
   } catch (e) {
-    lastTest = { ok: false, at: new Date().toISOString(), error: e instanceof InkyError ? e.code : "inky_unreachable" };
+    lastTest = { ok: false, at: new Date().toISOString(), error: e instanceof InkyError ? e.code : "inky_unreachable", detail: e instanceof InkyError ? e.detail : undefined };
   }
   await saveInkySettings(actorId, { lastTest });
   return lastTest;

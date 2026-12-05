@@ -151,6 +151,7 @@ export const fr = {
       inky_rate_limited: "Trop de requêtes vers INKY : réessayez dans une minute.",
       inky_not_configured: "INKY n'est pas branché.",
       inky_unreachable: "Impossible de joindre INKY.",
+      inky_key_invalid: "La clé contient des caractères qui n'en font pas partie (espace, retour de ligne, guillemet…). Collez-la de nouveau, seule.",
     },
   },
 };
@@ -306,6 +307,7 @@ export const en = {
       inky_rate_limited: "Too many requests to INKY: try again in a minute.",
       inky_not_configured: "INKY is not connected.",
       inky_unreachable: "Cannot reach INKY.",
+      inky_key_invalid: "The key has characters that are not part of it (space, line break, quote…). Paste it again, alone.",
     },
   },
 };

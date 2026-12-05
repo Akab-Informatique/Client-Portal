@@ -42,7 +42,7 @@ export const inkyAdminRoutes = new Hono<AppEnv>()
         enabled: z.boolean(),
         region: z.enum(["us", "eu"]).default("us"),
         /** only sent when it changes */
-        apiKey: z.string().trim().min(8).max(400).optional(),
+        apiKey: z.string().trim().min(8).max(400).regex(/^[!-~]+$/, "inky_key_invalid").optional(),
         /** AKAB's own team, shown first on the page; null = found by itself */
         ownTeamId: z.string().trim().max(120).nullable().optional(),
       }),
