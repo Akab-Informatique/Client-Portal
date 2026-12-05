@@ -8,6 +8,22 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-05.1",
+    date: "2026-12-05",
+    sections: [
+      {
+        fr: "Consoles TI",
+        en: "IT consoles",
+        items: [
+          {
+            fr: "Nouvelle page INKY (sécurité courriel) : ton compte d'abord, puis le client de ton choix dans la liste. Onglets Aperçu (menaces par jour), Messages, Quarantaine (voir ce qu'INKY a mis de côté et autoriser un expéditeur ; libérer ou supprimer se fait dans la console INKY), Signalements, Listes (autorisés, bloqués, VIP) et Utilisation. L'administrateur la branche dans Admin › Intégrations › INKY avec une clé d'API de l'organisation racine.",
+            en: "New INKY (email security) page: your own account first, then any client from the list. Tabs Overview (threats per day), Messages, Quarantine (see what INKY set aside and allow a sender; releasing or deleting is done in the INKY console), Reports, Lists (allowed, blocked, VIP) and Usage. An administrator connects it in Admin › Integrations › INKY with an API key from the root organization.",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-04.4",
     date: "2026-12-04",
     sections: [

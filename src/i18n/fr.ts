@@ -434,6 +434,7 @@ const fr = {
     myItTools: "Consoles TI",
     unifi: "Console UniFi",
     uniview: "Uniview",
+    inky: "INKY",
     vault: "Vault",
     quotesLatest: "Dernières soumissions",
     quotesNew: "Nouvelle soumission",

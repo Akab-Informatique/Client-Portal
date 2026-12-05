@@ -217,6 +217,15 @@ export const MODULES = [
     ],
   },
   {
+    key: "inky",
+    audience: "staff",
+    label: { fr: "INKY (sécurité courriel)", en: "INKY (email security)" },
+    permissions: [
+      { key: "inky.view", label: { fr: "Voir INKY", en: "See INKY" }, description: { fr: "Lire les menaces courriel, les messages, les signalements et les listes INKY de chaque client, en lecture seule", en: "Read each client's INKY email threats, messages, reports and lists, read only" } },
+      { key: "inky.manage", label: { fr: "Gérer les listes INKY", en: "Manage INKY lists" }, description: { fr: "Ajouter ou retirer des expéditeurs autorisés, bloqués et des VIP chez un client", en: "Add or remove allowed senders, blocked senders and VIPs for a client" } },
+    ],
+  },
+  {
     key: "uniview",
     audience: "staff",
     label: { fr: "Uniview (sauvegardes Datto)", en: "Uniview (Datto backups)" },
@@ -805,7 +814,7 @@ export type ModuleKey = (typeof MODULES)[number]["key"];
 export const ACCESS_LAYOUT: { key: string; audience: Audience; label: Localized; modules: ModuleKey[] }[] = [
   { key: "team", audience: "staff", label: { fr: "Équipe", en: "Team" }, modules: ["dashboard", "meetings", "breakroom", "tv"] },
   { key: "tools", audience: "staff", label: { fr: "Utilitaires", en: "Utilities" }, modules: ["outlook", "timesheets", "chat", "sops", "kb", "assistant"] },
-  { key: "ittools", audience: "staff", label: { fr: "Consoles TI", en: "IT consoles" }, modules: ["unifi", "uniview", "vault"] },
+  { key: "ittools", audience: "staff", label: { fr: "Consoles TI", en: "IT consoles" }, modules: ["unifi", "uniview", "inky", "vault"] },
   { key: "command", audience: "staff", label: { fr: "Centre de commande", en: "Command center" }, modules: ["messages", "tickets", "pipeline", "projects", "proj", "sms", "phone"] },
   { key: "management", audience: "staff", label: { fr: "Gestion", en: "Management" }, modules: ["crm", "clientview", "store", "services", "reports", "hr"] },
   { key: "sales", audience: "staff", label: { fr: "Vente", en: "Sales" }, modules: ["opps", "opportunities", "quotes"] },
@@ -882,6 +891,7 @@ export const SYSTEM_ROLES: Array<{
       "tv.view",
       "unifi.view",
       "uniview.view",
+      "inky.view",
       "phone.use",
       "vault.use",
       "tickets.view",

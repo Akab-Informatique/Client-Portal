@@ -94,7 +94,8 @@ export const SECTION_ACCESS: Record<string, string[]> = {
   // API keys are for administrators only
   "API keys for outside tools (Grok…) (latest)": ["admin.integrations"],
   "Mes outils TI › Console UniFi (latest)": ["unifi.view", "admin.integrations"],
-  "Mes outils TI › Uniview (Datto backups) (latest)": ["uniview.view", "admin.integrations"],
+  "Uniview — Datto Backup portal (Mes outils TI › Uniview) (latest)": ["uniview.view", "admin.integrations"],
+  "Mes outils TI › INKY (email security) (latest)": ["inky.view", "admin.integrations"],
   "Newsletter (Gestion › Infolettre) (latest)": ["newsletter.view"],
   "Technical TV dashboard (latest)": ["tv.view", "tv.manage"],
   "Charges on a project (latest)": ["projects.view"],

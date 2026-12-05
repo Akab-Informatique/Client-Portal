@@ -34,6 +34,7 @@ const StorePage = lazy(() => pageLoaders.store().then((m) => ({ default: m.Store
 const OutlookPage = lazy(() => pageLoaders.outlook().then((m) => ({ default: m.OutlookPage })));
 const VaultPage = lazy(() => pageLoaders.vault().then((m) => ({ default: m.VaultPage })));
 const UnifiPage = lazy(() => pageLoaders.unifi().then((m) => ({ default: m.UnifiPage })));
+const InkyPage = lazy(() => pageLoaders.inky().then((m) => ({ default: m.InkyPage })));
 const UniviewPage = lazy(() => pageLoaders.uniview().then((m) => ({ default: m.UniviewPage })));
 const PhonePage = lazy(() => pageLoaders.voip().then((m) => ({ default: m.PhonePage })));
 const TvPage = lazy(() => pageLoaders.tv().then((m) => ({ default: m.TvPage })));
@@ -168,7 +169,8 @@ function StaffApp() {
         <Route path="outlook" element={<Guard permission="outlook.view"><OutlookPage /></Guard>} />
         <Route path="meetings" element={<Guard permission="meetings.view"><MeetingsPage /></Guard>} />
         <Route path="it/unifi" element={<Guard permission="unifi.view"><UnifiPage /></Guard>} />
-        <Route path="it/uniview" element={<Guard permission="uniview.view"><UniviewPage /></Guard>} />
+        <Route path="it/inky" element={<Guard permission="inky.view"><InkyPage /></Guard>} />
+        <Route path="it/uniview"element={<Guard permission="uniview.view"><UniviewPage /></Guard>} />
         <Route path="voip" element={<Guard permission="phone.use"><PhonePage /></Guard>} />
         <Route path="it/vault" element={<Guard permission="vault.use"><VaultPage /></Guard>} />
         <Route path="tv" element={<Guard permission="tv.view"><TvPage /></Guard>} />
