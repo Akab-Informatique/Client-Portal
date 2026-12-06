@@ -331,7 +331,6 @@ async function ticketContext(a: AuthContext, clientId: string) {
   const others = new Set(contactId ? await src.ticketsWithOtherContact(contactId) : []);
   const L = lookup(o);
   const alert = isAlert(L);
-  const name = a.user.name.trim().toLowerCase();
   return {
     src,
     L,
@@ -340,7 +339,7 @@ async function ticketContext(a: AuthContext, clientId: string) {
     visible: (t: NTicket) => t.company.id === company.id && !alert(t),
     // their tickets: they opened it (the contact) or are one of its other contacts; not a contact yet: by name.
     // A technician viewing the portal as the client is nobody's contact: every ticket of the company (as its main contact sees them)
-    mine: (t: NTicket) => (a.viewAs ? true : contactId ? t.contactId === contactId || others.has(t.id) : t.contact.trim().toLowerCase() === name),
+    mine: (t: NTicket) => (a.viewAs ? true : contactId ? t.contactId === contactId || others.has(t.id) : false),
   };
 }
 

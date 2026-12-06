@@ -253,7 +253,7 @@ export function DropInvoice() {
                 <span className="font-semibold tabular-nums">{money(x.totalCents, lang)}</span>
                 <span className={cn("rounded-full px-2 py-0.5 text-xs", x.status === "paid" ? "bg-emerald-500/15 text-emerald-400" : "bg-amber-500/15 text-amber-400")}>{t(x.status === "paid" ? "vendorInvoice.list.paid" : "vendorInvoice.list.toPay")}</span>
                 {x.sharepointUrl && (
-                  <a href={x.sharepointUrl} target="_blank" rel="noreferrer noopener" className="text-muted-foreground hover:text-foreground" aria-label={t("vendorInvoice.list.open")} title={t("vendorInvoice.list.open")}>
+                  <a href={/^https:\/\//i.test(x.sharepointUrl ?? "") ? x.sharepointUrl : undefined} target="_blank" rel="noreferrer noopener" className="text-muted-foreground hover:text-foreground" aria-label={t("vendorInvoice.list.open")} title={t("vendorInvoice.list.open")}>
                     <ExternalLink className="size-4" />
                   </a>
                 )}

@@ -10,11 +10,11 @@ import { isPermissionKey, type PermissionKey } from "../../shared/permissions.ts
 export const KEY_PREFIX = "akab_";
 
 /** Rights an API key can never carry, whoever made it: administration, HR, mailboxes, chats, the vault. */
-const FORBIDDEN = /^(admin\.|hr\.|outlook\.|chat\.|clientview\.|timesheets\.manage$|crm\.delete$|tickets\.delete$)/;
+const FORBIDDEN = /^(admin\.|hr\.|phone\.|tv\.manage$|outlook\.|chat\.|clientview\.|timesheets\.manage$|crm\.delete$|tickets\.delete$)/;
 export const keyAllowed = (p: string): p is PermissionKey => isPermissionKey(p) && !FORBIDDEN.test(p);
 
 /** Parts of the API a key never reaches (sign-in, security, the person's own account, integrations' secrets). */
-const BLOCKED_PATHS = ["/api/auth", "/api/admin", "/api/microsoft", "/api/outlook", "/api/chat", "/api/view-as", "/api/pay"];
+const BLOCKED_PATHS = ["/api/auth", "/api/admin", "/api/microsoft", "/api/outlook", "/api/chat", "/api/view-as", "/api/pay", "/api/phone/config", "/api/tv/bots", "/api/noc/settings"];
 const blocked = (path: string, method: string) =>
   BLOCKED_PATHS.some((p) => path === p || path.startsWith(p + "/")) || (path.startsWith("/api/me") && !(method === "GET" && path === "/api/me"));
 

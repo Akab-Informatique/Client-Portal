@@ -623,7 +623,7 @@ function ReportedTab({ team }: { team: string }) {
               {r.ticket && (
                 <p>
                   {r.ticket.url ? (
-                    <a className="inline-flex items-center gap-1 text-primary hover:underline" href={r.ticket.url} target="_blank" rel="noreferrer noopener">
+                    <a className="inline-flex items-center gap-1 text-primary hover:underline" href={/^https?:\/\//i.test(r.ticket.url) ? r.ticket.url : undefined} target="_blank" rel="noreferrer noopener">
                       {t("inky.reported.ticket", { number: r.ticket.number })}
                       <ExternalLink className="size-3" />
                     </a>

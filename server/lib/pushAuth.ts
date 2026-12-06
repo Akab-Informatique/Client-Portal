@@ -9,6 +9,7 @@ import { audit } from "./audit.ts";
 import { markSessionMfaVerified } from "./auth.ts";
 import { randomToken, seal, sha256, unseal } from "./crypto.ts";
 import { notify, notifyUserLocked } from "./notify.ts";
+import { clientIp } from "./http.ts";
 
 /**
  * Signing in with a push notification on the phone.
@@ -251,7 +252,7 @@ export async function startChallenge(c: Context, a: { user: { id: string; name: 
       nonce: randomToken().slice(0, 43),
       number,
       decoys: [...decoys],
-      ip: (c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || c.req.header("x-real-ip") || "").slice(0, 60),
+      ip: clientIp(c).slice(0, 60),
       userAgent: (c.req.header("user-agent") ?? "").slice(0, 300),
       expiresAt: new Date(now.getTime() + CHALLENGE_SECONDS * 1000),
     })

@@ -213,7 +213,10 @@ export async function processIncoming(m: Incoming): Promise<{ outcome: Outcome; 
     const named = TICKET_NUMBER.exec(m.subject)?.[0]?.toUpperCase();
     if (named && s.replies) {
       const t = (await src.list()).find((x) => x.number.toUpperCase() === named);
-      if (t) {
+      // the sender must belong to that ticket's company (their address, or their company's domain): the number alone proves nothing
+      const who = t ? await matchSender(from, null, "").catch(() => null) : null;
+      const theirs = !!t && !!who && who.how !== "akab" && who.how !== null && who.company?.id === t.company.id;
+      if (t && theirs) {
         await src.addMailReply(t.id, m.from!, m.text.slice(0, 7500));
         await keepFiles(t.id, m);
         // a reply on a closed ticket reopens it (never a merged one)
