@@ -11,6 +11,8 @@ import { checkTeam, InkyError, inkyReady, inkySettings } from "../lib/inky.ts";
 import {
   deleteMessages,
   ExoError,
+  fetchOne,
+  isProtected,
   exoReady,
   exoSettings,
   inspectCertificate,
@@ -39,6 +41,7 @@ const adminView = (s: ExoSettings) => ({
   ready: exoReady(s),
   clientId: s.clientId,
   hasKey: Boolean(s.keyPem),
+  protectedAddresses: s.protectedAddresses,
   /** the public part only: it is what Entra asks for */
   certPem: s.certPem,
   thumbprint: s.thumbprint,
@@ -67,6 +70,15 @@ export const inkyQuarantineAdminRoutes = new Hono<AppEnv>()
     const info = inspectCertificate(made.certPem, made.keyPem);
     await saveExoSettings(a.user.id, { certPem: made.certPem, keyPem: made.keyPem, thumbprint: info.thumbprint, expiresAt: info.expiresAt, enabled: false });
     await audit(a.user.id, "integration.inky_quarantine.certificate_made", null, { thumbprint: info.thumbprint });
+    return c.json(adminView(await exoSettings()));
+  })
+  /** Addresses whose quarantined mail is hidden from everyone without inky.quarantineAll (the owners, say) */
+  .put("/protected", async (c) => {
+    const a = auth(c);
+    const p = await body(c, z.object({ addresses: z.array(z.string().trim().toLowerCase().email().max(254)).max(100) }));
+    const list = [...new Set(p.addresses)];
+    await saveExoSettings(a.user.id, { protectedAddresses: list });
+    await audit(a.user.id, "integration.inky_quarantine.protected_set", null, { count: list.length });
     return c.json(adminView(await exoSettings()));
   })
   /** A certificate and key made elsewhere (openssl, a vault) */
@@ -141,6 +153,18 @@ async function ready(c: Context<AppEnv>, limit = 60) {
 
 /** a ticket number, T20261012.0001: the note goes on that ticket */
 const ticket = z.string().trim().toUpperCase().regex(/^T\d{8}\.\d{4}$/, "inky_invalid").optional();
+/** the right to see every message, protected addresses included */
+const seesAll = (c: Context<AppEnv>) => auth(c).permissions.includes("inky.quarantineAll");
+
+/** A message of a protected address cannot be released by someone who may not see it (looked up again, never trusted from the list) */
+async function guard(c: Context<AppEnv>, s: ExoSettings, tenant: string, list: string[]): Promise<void> {
+  if (seesAll(c) || s.protectedAddresses.length === 0) return;
+  for (const id of list) {
+    const m = await fetchOne(s, tenant, id);
+    if (!m || isProtected(m, s.protectedAddresses)) throw new HTTPException(403, { message: "forbidden" });
+  }
+}
+
 const ids = z.array(z.string().regex(/^[0-9a-fA-F-]{36}\\[0-9a-fA-F-]{36}$/, "inky_invalid")).min(1).max(50);
 
 /** A short audit line per message, and an internal note on a ticket when one is named */
@@ -174,7 +198,10 @@ export const inkyQuarantineRoutes = new Hono<AppEnv>()
     const q = z.object({ type: z.string().max(40).regex(/^[A-Za-z]*$/).optional(), recipient: z.string().max(254).email().optional(), sender: z.string().max(254).email().optional() }).safeParse({ type: c.req.query("type") || undefined, recipient: c.req.query("recipient")?.trim() || undefined, sender: c.req.query("sender")?.trim() || undefined });
     if (!q.success) throw new HTTPException(400, { message: "inky_invalid" });
     try {
-      return c.json(await listQuarantine(s, tenant, days, q.data));
+      const all = await listQuarantine(s, tenant, days, q.data);
+      if (seesAll(c)) return c.json({ ...all, hidden: 0 });
+      const shown = all.messages.filter((m) => !isProtected(m, s.protectedAddresses));
+      return c.json({ ...all, messages: shown, hidden: all.messages.length - shown.length });
     } catch (e) {
       throw fail(e);
     }
@@ -183,6 +210,7 @@ export const inkyQuarantineRoutes = new Hono<AppEnv>()
     const { s, tenant, teamId, label } = await ready(c, 20);
     const p = await body(c, z.object({ ids, reportFalsePositive: z.boolean().default(false), ticket }));
     if (!p.ids.every(validIdentity)) throw new HTTPException(400, { message: "inky_invalid" });
+    await guard(c, s, tenant, p.ids);
     let results: ActionResult[];
     try {
       results = await releaseMessages(s, tenant, p.ids, { reportFalsePositive: p.reportFalsePositive });

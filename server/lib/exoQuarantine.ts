@@ -19,7 +19,7 @@ const SYSTEM_MAILBOX = "{bb558c35-97f1-4cb9-8ff7-d53741dc928c}";
 
 export type TenantTest = { ok: boolean; at: string; error?: string; detail?: string };
 export type TenantLink = { tenantId: string; label: string; lastTest?: TenantTest };
-export type ExoSettings = { enabled: boolean; clientId: string; certPem: string; thumbprint: string; expiresAt: string | null; keyPem: string | null; tenants: Record<string, TenantLink> };
+export type ExoSettings = { /** addresses whose mail only people with inky.quarantineAll see */ protectedAddresses: string[]; enabled: boolean; clientId: string; certPem: string; thumbprint: string; expiresAt: string | null; keyPem: string | null; tenants: Record<string, TenantLink> };
 
 export class ExoError extends Error {
   constructor(
@@ -40,21 +40,21 @@ export const validIdentity = (v: string) => /^[0-9a-fA-F-]{36}\\[0-9a-fA-F-]{36}
 // ── settings ─────────────────────────────────────────────────────────────────
 export async function exoSettings(): Promise<ExoSettings> {
   const [row] = await db().select().from(schema.integrations).where(eq(schema.integrations.provider, EXO_PROVIDER));
-  const c = (row?.config ?? {}) as { clientId?: string; certPem?: string; thumbprint?: string; expiresAt?: string | null; tenants?: Record<string, TenantLink> };
+  const c = (row?.config ?? {}) as { protectedAddresses?: string[]; clientId?: string; certPem?: string; thumbprint?: string; expiresAt?: string | null; tenants?: Record<string, TenantLink> };
   let keyPem: string | null = null;
   try {
     keyPem = row?.secret ? unseal(row.secret) : null;
   } catch {
     keyPem = null;
   }
-  return { enabled: row?.enabled ?? false, clientId: c.clientId ?? "", certPem: c.certPem ?? "", thumbprint: c.thumbprint ?? "", expiresAt: c.expiresAt ?? null, keyPem, tenants: c.tenants ?? {} };
+  return { protectedAddresses: Array.isArray(c.protectedAddresses) ? c.protectedAddresses : [], enabled: row?.enabled ?? false, clientId: c.clientId ?? "", certPem: c.certPem ?? "", thumbprint: c.thumbprint ?? "", expiresAt: c.expiresAt ?? null, keyPem, tenants: c.tenants ?? {} };
 }
 
 export async function saveExoSettings(actorId: string | null, p: Partial<ExoSettings>) {
   const next = { ...(await exoSettings()), ...p };
   const values = {
     enabled: next.enabled,
-    config: { clientId: next.clientId, certPem: next.certPem, thumbprint: next.thumbprint, expiresAt: next.expiresAt, tenants: next.tenants },
+    config: { protectedAddresses: next.protectedAddresses, clientId: next.clientId, certPem: next.certPem, thumbprint: next.thumbprint, expiresAt: next.expiresAt, tenants: next.tenants },
     secret: next.keyPem ? seal(next.keyPem) : null,
     updatedBy: actorId,
     updatedAt: new Date(),
@@ -272,6 +272,19 @@ export async function listQuarantine(s: ExoSettings, tenantId: string, days: num
   }
   out.sort((a, b) => b.receivedAt.localeCompare(a.receivedAt));
   return { messages: out, more, days };
+}
+
+/** A message is protected when its sender or any recipient is on the list */
+export const isProtected = (m: { sender: string; recipients: string[] }, list: string[]) => list.length > 0 && [m.sender, ...m.recipients].some((x) => list.includes(x.toLowerCase()));
+
+/** One message by its identity (null when Exchange does not know it) */
+export async function fetchOne(s: ExoSettings, tenantId: string, id: string): Promise<QuarantineItem | null> {
+  try {
+    const rows = await invoke(s, tenantId, "Get-QuarantineMessage", { Identity: id });
+    return rows[0] ? mapItem(rows[0]) : null;
+  } catch {
+    return null;
+  }
 }
 
 export type ActionResult = { id: string; ok: boolean; error?: string };

@@ -13,6 +13,8 @@ export const fr = {
         "Pour chaque client : un administrateur de son locataire ouvre le lien de consentement (bouton ci-dessous), puis dans Entra › Rôles et administrateurs › « Administrateur Exchange » (ou Administrateur de la sécurité) › Ajouter des attributions › choisir l'application « AKAB Quarantaine ». Testez ensuite.",
       ],
       redirect: "À enregistrer sur l'application dans Entra, sous Authentification › Ajouter une plateforme › Web › URI de redirection (sinon le lien de consentement donne AADSTS500113) :",
+      protected: "Adresses protégées",
+      protectedHelp: "Un message dont l'expéditeur ou un destinataire est dans cette liste (une adresse par ligne) n'est visible, et ne peut être libéré, que par ceux qui ont le droit « Voir toute la quarantaine Microsoft 365 » (les administrateurs). Les techniciens ne le voient pas.",
       clientId: "ID d'application (client)",
       enable: "Activée",
       save: "Enregistrer",
@@ -64,6 +66,7 @@ export const fr = {
       askDeleteHelp: "Impossible à annuler.",
       done: "{{ok}} libéré(s), {{failed}} refusé(s).",
       deleted: "{{ok}} supprimé(s), {{failed}} refusé(s).",
+      hidden: "{{count}} message(s) masqué(s) (adresses protégées).",
       showMore: "Plus de 500 messages : affinez la période ou le filtre.",
     },
     errors: {
@@ -99,6 +102,8 @@ export const en = {
         "For each client: an administrator of its tenant opens the consent link (button below), then in Entra › Roles and administrators › \"Exchange Administrator\" (or Security Administrator) › Add assignments › pick the \"AKAB Quarantine\" application. Then test.",
       ],
       redirect: "Register this on the app in Entra, under Authentication › Add a platform › Web › Redirect URI (otherwise the consent link gives AADSTS500113):",
+      protected: "Protected addresses",
+      protectedHelp: "A message whose sender or any recipient is on this list (one address per line) is only visible, and can only be released, by people with the \"See the whole Microsoft 365 quarantine\" right (administrators). Technicians do not see it.",
       clientId: "Application (client) ID",
       enable: "On",
       save: "Save",
@@ -150,6 +155,7 @@ export const en = {
       askDeleteHelp: "This cannot be undone.",
       done: "{{ok}} released, {{failed}} refused.",
       deleted: "{{ok}} deleted, {{failed}} refused.",
+      hidden: "{{count}} message(s) hidden (protected addresses).",
       showMore: "More than 500 messages: narrow the period or the filter.",
     },
     errors: {

@@ -18,7 +18,7 @@ import { useCan } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
 type Item = { id: string; messageId: string; sender: string; recipients: string[]; subject: string; size: number; receivedAt: string; expiresAt: string | null; type: string; policy: string; direction: string; released: boolean; releaseStatus: string; requested: boolean; reportedFalsePositive: boolean };
-type Listing = { messages: Item[]; more: boolean; days: number };
+type Listing = { messages: Item[]; more: boolean; days: number; hidden: number };
 type Status = { ready: boolean; linked: boolean; label: string | null };
 type Result = { results: { id: string; ok: boolean; error?: string }[]; released?: number; deleted?: number; failed: number; noted: boolean };
 
@@ -178,6 +178,7 @@ export function MsQuarantine({ team }: { team: string }) {
           </ul>
         </div>
       )}
+      {(list.data?.hidden ?? 0) > 0 && <p className="text-center text-xs text-muted-foreground">{t("inkyms.page.hidden", { count: list.data!.hidden })}</p>}
       {list.data?.more && <p className="text-center text-xs text-muted-foreground">{t("inkyms.page.showMore")}</p>}
       <Dialog open={asking} onOpenChange={setAsking}>
         <DialogContent>

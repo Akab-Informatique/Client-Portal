@@ -15,7 +15,7 @@ import { dateTime, relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type Tenant = { teamId: string; tenantId: string; label: string; lastTest: { ok: boolean; at: string; error?: string; detail?: string } | null };
-type View = { enabled: boolean; ready: boolean; clientId: string; hasKey: boolean; certPem: string; thumbprint: string; expiresAt: string | null; tenants: Tenant[] };
+type View = { protectedAddresses: string[]; enabled: boolean; ready: boolean; clientId: string; hasKey: boolean; certPem: string; thumbprint: string; expiresAt: string | null; tenants: Tenant[] };
 type Teams = { own: string | null; teams: { id: string; kind: "org" | "team"; label: string; disabled: boolean }[] };
 const KEY = ["admin", "inky-ms"];
 
@@ -29,6 +29,7 @@ export function InkyQuarantineSetup({ inkyReady }: { inkyReady: boolean }) {
   const [clientId, setClientId] = useState<string | null>(null);
   const [team, setTeam] = useState("");
   const [tenant, setTenant] = useState("");
+  const [prot, setProt] = useState<string | null>(null);
   const err = (e: unknown) => toast.error(e instanceof ApiError ? t(`inkyms.errors.${e.code}`, { defaultValue: e.fields?.[0]?.message ? t(`inkyms.errors.${e.fields[0].message}`, { defaultValue: t("common.error") }) : t("common.error") }) : t("common.error"));
   const done = (next: View) => {
     qc.setQueryData(KEY, next);
@@ -41,6 +42,7 @@ export function InkyQuarantineSetup({ inkyReady }: { inkyReady: boolean }) {
     onSuccess: (n) => (done(n), setTenant(""), setTeam(""), toast.success(t("common.saved"))),
     onError: err,
   });
+  const protect = useMutation({ mutationFn: (addresses: string[]) => api.put<View>("/admin/inky-ms/protected", { addresses }), onSuccess: (n) => (done(n), setProt(null), toast.success(t("common.saved"))), onError: err });
   const unlink = useMutation({ mutationFn: (id: string) => api.del<View>(`/admin/inky-ms/tenants/${encodeURIComponent(id)}`), onSuccess: done, onError: err });
   const test = useMutation({
     mutationFn: (id: string) => api.post<{ ok: boolean; error?: string }>(`/admin/inky-ms/tenants/${encodeURIComponent(id)}/test`, {}),
@@ -139,6 +141,26 @@ export function InkyQuarantineSetup({ inkyReady }: { inkyReady: boolean }) {
             {t("inkyms.admin.save")}
           </Button>
         </form>
+        <div className="space-y-2">
+          <Label htmlFor="exo-protected">{t("inkyms.admin.protected")}</Label>
+          <p className="text-xs text-muted-foreground">{t("inkyms.admin.protectedHelp")}</p>
+          <textarea
+            id="exo-protected"
+            rows={3}
+            value={prot ?? s.protectedAddresses.join("\n")}
+            onChange={(e) => setProt(e.target.value)}
+            placeholder="prenom@akab.ca"
+            className="w-full rounded-md border bg-background px-3 py-2 font-mono text-xs"
+          />
+          <Button
+            type="button"
+            size="sm"
+            disabled={prot === null || protect.isPending}
+            onClick={() => protect.mutate((prot ?? "").split(/[\s,;]+/).map((x) => x.trim().toLowerCase()).filter(Boolean))}
+          >
+            {t("inkyms.admin.save")}
+          </Button>
+        </div>
         <div className="space-y-3">
           <div>
             <Label>{t("inkyms.admin.tenants")}</Label>

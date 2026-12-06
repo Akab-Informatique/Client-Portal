@@ -87,7 +87,7 @@ describe("Microsoft 365 quarantine from the INKY page", () => {
           expect((init.headers as Record<string, string>).authorization).toBe("Bearer exo-token");
           if (invokeMode === "forbidden") return json({ error: { code: "Forbidden", message: "The role assigned to application isn't supported in this scenario" } }, 403);
           if (b.CmdletName === "Get-QuarantineMessage")
-            return json({ value: [{ Identity: ID1, MessageId: "<a>", SenderAddress: "X@Bad.example", RecipientAddress: ["u@akab.ca"], Subject: "Facture", Size: 1200, ReceivedTime: "2026-12-04T10:00:00Z", Expires: "2027-01-03T10:00:00Z", Type: "Phish", PolicyName: "DefaultFullAccessPolicy", ReleaseStatus: "NOTRELEASED", Direction: "Inbound" }, { Identity: ID2, MessageId: "<b>", SenderAddress: "n@news.example", RecipientAddress: ["u@akab.ca", "v@akab.ca"], Subject: "Promo", Size: 50, ReceivedTime: "2026-12-05T10:00:00Z", Type: "Bulk", ReleaseStatus: "REQUESTED" }, { Identity: "garbage", Subject: "no" }] });
+            return json({ value: ([{ Identity: ID1, MessageId: "<a>", SenderAddress: "X@Bad.example", RecipientAddress: ["u@akab.ca"], Subject: "Facture", Size: 1200, ReceivedTime: "2026-12-04T10:00:00Z", Expires: "2027-01-03T10:00:00Z", Type: "Phish", PolicyName: "DefaultFullAccessPolicy", ReleaseStatus: "NOTRELEASED", Direction: "Inbound" }, { Identity: ID2, MessageId: "<b>", SenderAddress: "n@news.example", RecipientAddress: ["u@akab.ca", "v@akab.ca"], Subject: "Promo", Size: 50, ReceivedTime: "2026-12-05T10:00:00Z", Type: "Bulk", ReleaseStatus: "REQUESTED" }, { Identity: "garbage", Subject: "no" }] as any[]).filter((r) => !b.Parameters.Identity || r.Identity === b.Parameters.Identity) });
           if (b.CmdletName === "Release-QuarantineMessage" && b.Parameters.Identity === ID2) return json({ error: { code: "x", message: "Message already released" } }, 400);
           return json({ value: [] });
         }
@@ -149,6 +149,18 @@ describe("Microsoft 365 quarantine from the INKY page", () => {
       expect(list.json.messages[0]).toMatchObject({ requested: true, recipients: ["u@akab.ca", "v@akab.ca"] });
       const get = invoked.filter((i) => i.cmdlet === "Get-QuarantineMessage").pop()!;
       expect(get.params).toMatchObject({ PageSize: 100, Page: 1, Type: "Phish" });
+
+      // protected addresses: a technician neither sees nor releases them, an administrator does
+      expect((await call("PUT", "/api/admin/inky-ms/protected", { cookie: tech, body: { addresses: ["v@akab.ca"] } })).status).toBe(403);
+      expect((await call("PUT", "/api/admin/inky-ms/protected", { cookie: admin, body: { addresses: ["not-an-email"] } })).status).toBe(400);
+      expect((await call("PUT", "/api/admin/inky-ms/protected", { cookie: admin, body: { addresses: ["V@akab.ca"] } })).json.protectedAddresses).toEqual(["v@akab.ca"]);
+      const hiddenList = await call("GET", "/api/inky/ms/akab/messages?days=7", { cookie: tech });
+      expect(hiddenList.json.messages.map((m: any) => m.subject)).toEqual(["Facture"]);
+      expect(hiddenList.json.hidden).toBe(1);
+      expect((await call("GET", "/api/inky/ms/akab/messages?days=7", { cookie: admin })).json).toMatchObject({ hidden: 0 });
+      expect((await call("GET", "/api/inky/ms/akab/messages?days=7", { cookie: admin })).json.messages).toHaveLength(2);
+      expect((await call("POST", "/api/inky/ms/akab/release", { cookie: tech, body: { ids: [ID2] } })).status).toBe(403);
+      await call("PUT", "/api/admin/inky-ms/protected", { cookie: admin, body: { addresses: [] } });
 
       // release: a technician may, one refusal does not stop the others, each is logged
       expect((await call("POST", "/api/inky/ms/akab/release", { cookie: client, body: { ids: [ID1] } })).status).toBe(403);
