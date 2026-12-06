@@ -1,0 +1,8 @@
+## Toujours noter les connaissances dans le coffre Obsidian
+
+- `C:\ObsidianAKAB` est la base de connaissances partagée d'AKAB (coffre Obsidian, synchronisé en direct par LiveSync).
+- **À chaque** session, peu importe le projet : avant de terminer une tâche, écrire dans le coffre ce qui vaut la peine d'être gardé — décisions, état des projets, infos clients, notes de réunion, procédures, configurations de serveurs, leçons apprises, liens vers les livrables (dépôts, PR, artefacts).
+- Suivre les règles du coffre dans `C:\ObsidianAKAB\CLAUDE.md` (dossiers, gabarits dans `_Templates/`, liens `[[...]]`, frontmatter). Mettre à jour une note existante plutôt que d'en créer une en double ; pas sûr de l'endroit → `00-Inbox/`.
+- Si la session n'a pas accès au dossier, le demander plutôt que de sauter l'étape.
+- Le code reste dans son dépôt : des notes courtes qui y renvoient, jamais de code ni de fichiers entiers.
+- Ne jamais écrire de mots de passe, jetons, clés ou autres secrets dans le coffre. Ne jamais supprimer de note (les déplacer dans `90-Archives/`), ne jamais toucher à `.obsidian/`.

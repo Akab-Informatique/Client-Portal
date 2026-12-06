@@ -11,6 +11,7 @@ import { api, ApiError } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 import { useCan } from "@/lib/session";
 import { cn } from "@/lib/utils";
+import { ConnectGuide } from "./ConnectGuide";
 import { colorOf, GraphCanvas, type GLink, type GNode } from "./GraphCanvas";
 
 type GraphData = { graph: { nodes: GNode[]; links: GLink[]; hyperedges: unknown[] } | null; hasReport?: boolean; vault?: { enabled: boolean; configured: boolean; lastBuild: { at: string; ok: boolean; error?: string } | null; running: boolean }; meta?: { source?: string; nodes: number; edges: number; communities: number; version: string | null; uploadedAt: string; uploadedBy: string | null } };
@@ -42,6 +43,7 @@ export function GraphifyPage() {
             {data?.vault?.lastBuild && !data.vault.lastBuild.ok && <p className="mt-1 text-xs text-red-400">{t("graphify.rebuild.lastError", { code: t(`obsidian.errors.${data.vault.lastBuild.error}`, { defaultValue: data.vault.lastBuild.error ?? "" }) })}</p>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <ConnectGuide />
             {data?.graph && (
               <div className="flex gap-1 rounded-xl border bg-card/60 p-1">
                 {(["graph", "report"] as const).map((k) => (

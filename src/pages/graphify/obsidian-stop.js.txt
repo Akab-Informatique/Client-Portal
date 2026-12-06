@@ -1,0 +1,51 @@
+// Stop hook: before a session finishes, make sure it recorded its knowledge in the Obsidian vault.
+// Blocks once (stop_hook_active) when the session did real work (file edits or several commands)
+// but never wrote anything under C:\ObsidianAKAB. Never fails the session: any error = let it stop.
+const fs = require("fs");
+
+const VAULT = /obsidianakab/i;
+const WRITE_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
+const SHELL_TOOLS = new Set(["Bash", "PowerShell"]);
+
+let raw = "";
+process.stdin.on("data", (d) => (raw += d));
+process.stdin.on("end", () => {
+  try {
+    const input = JSON.parse(raw || "{}");
+    if (input.stop_hook_active) return; // already reminded once for this stop
+    const path = input.transcript_path;
+    if (!path || !fs.existsSync(path)) return;
+
+    let edits = 0, shells = 0, vault = false;
+    for (const line of fs.readFileSync(path, "utf8").split("\n")) {
+      if (!line.includes('"tool_use"')) continue;
+      let entry;
+      try { entry = JSON.parse(line); } catch { continue; }
+      const content = entry?.message?.content;
+      if (!Array.isArray(content)) continue;
+      for (const part of content) {
+        if (part?.type !== "tool_use") continue;
+        const name = part.name || "";
+        const args = JSON.stringify(part.input || {});
+        const inVault = VAULT.test(args);
+        if (WRITE_TOOLS.has(name)) inVault ? (vault = true) : edits++;
+        else if (SHELL_TOOLS.has(name)) {
+          if (inVault && /(>|sed -i|Set-Content|Add-Content|Out-File|cp |mv |Move-Item|Copy-Item)/i.test(args)) vault = true;
+          else shells++;
+        }
+      }
+    }
+
+    if (vault || (edits === 0 && shells < 3)) return;
+    process.stdout.write(JSON.stringify({
+      decision: "block",
+      reason:
+        "Avant de terminer : cette session a fait du travail mais n'a rien noté dans le coffre Obsidian (C:\\ObsidianAKAB). " +
+        "Écris ce qui vaut la peine d'être gardé (décisions, état du projet, procédures, infos client, leçons, liens vers les livrables) " +
+        "en suivant C:\\ObsidianAKAB\\CLAUDE.md : français, frontmatter, mettre à jour une note existante plutôt qu'en créer une en double, " +
+        "jamais de secrets, ne jamais supprimer de note ni toucher .obsidian/. Si vraiment rien ne vaut d'être noté, dis-le en une ligne et termine.",
+    }));
+  } catch {
+    // never block on a hook error
+  }
+});

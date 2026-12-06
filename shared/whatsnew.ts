@@ -8,6 +8,22 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-05.8",
+    date: "2026-12-05",
+    sections: [
+      {
+        fr: "IA",
+        en: "AI",
+        items: [
+          {
+            fr: "Nouveau bouton « Connecter mon IA à HexaLink » sur la page HexaLink : un script PowerShell installe presque tout (Obsidian, Node.js, Claude Code, la règle de notes et le rappel automatique, le lien au portail), avec le guide pas à pas en dessous.",
+            en: "New \"Connect my AI to HexaLink\" button on the HexaLink page: a PowerShell script installs almost everything (Obsidian, Node.js, Claude Code, the note-taking rule and the automatic reminder, the portal link), with the step-by-step guide below it.",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-05.7",
     date: "2026-12-05",
     sections: [
@@ -37,7 +53,7 @@ export const WHATS_NEW: WhatsNewEntry[] = [
     ],
   },
   {
-    id: "2026-12-05.5",
+    id: "2026-12-05.5b",
     date: "2026-12-05",
     sections: [
       {
