@@ -1,13 +1,13 @@
 /**
- * The knowledge graph of an Obsidian vault, built without any AI from the notes' own links: one node per note,
- * an edge per [[wikilink]] or markdown link to another note, one node per #tag. Communities are found by label
- * propagation (deterministic) and named after the folder most of their notes live in.
+ * The knowledge graph of an Obsidian vault, built without any AI from the notes' own content: one node per note,
+ * a named edge per [[wikilink]] or markdown link (relation = the heading it sits under, or the frontmatter field).
+ * Communities are the note types (frontmatter `type`, else the top folder). Tags stay on the node, no tag nodes.
  * Pure functions: the note text is read, never kept.
  */
 import type { CleanGraph } from "./graphify.ts";
 
 export type VaultNote = { path: string; text: string };
-export type RawNode = { id: string; label: string; community: number | null; community_name: string; file_type: string; source_file: string };
+export type RawNode = { id: string; label: string; community: number | null; community_name: string; file_type: string; source_file: string; tags: string[] };
 export type RawEdge = { source: string; target: string; relation: string; confidence: string };
 export type RawGraph = { nodes: RawNode[]; links: RawEdge[] };
 
@@ -15,6 +15,7 @@ const base = (p: string) => p.slice(p.lastIndexOf("/") + 1);
 const stem = (p: string) => base(p).replace(/\.md$/i, "");
 const dirOf = (p: string) => (p.includes("/") ? p.slice(0, p.lastIndexOf("/")) : "");
 const low = (s: string) => s.toLowerCase();
+const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 
 /** Code blocks and inline code never hold links or tags */
 function stripCode(t: string): string {
@@ -31,7 +32,76 @@ function normalise(path: string): string {
   return out.join("/");
 }
 
-export function buildVaultGraph(notes: VaultNote[]): RawGraph {
+/** canonical singular type key -> French plural name (one name per key, so two groups never share a name) */
+const NAMES: Record<string, string> = {
+  client: "Clients", projet: "Projets", "procédure": "Procédures", ressource: "Ressources", outil: "Outils", "réunion": "Réunions",
+  journal: "Journal", "décision": "Décisions", contact: "Contacts", index: "Index", finance: "Finance", "légal": "Légal",
+  marketing: "Marketing", supervision: "Supervision", inbox: "Inbox", archive: "Archives", note: "Notes",
+};
+/** folded word (frontmatter type or folder name, singular or plural) -> canonical key */
+const ALIASES: Record<string, string> = {
+  client: "client", clients: "client", projet: "projet", projets: "projet", project: "projet", projects: "projet",
+  procedure: "procédure", procedures: "procédure", sop: "procédure", ressource: "ressource", ressources: "ressource",
+  outil: "outil", outils: "outil", tool: "outil", tools: "outil", reunion: "réunion", reunions: "réunion", meeting: "réunion", meetings: "réunion",
+  journal: "journal", journaux: "journal", daily: "journal", decision: "décision", decisions: "décision",
+  contact: "contact", contacts: "contact", index: "index", finance: "finance", finances: "finance",
+  legal: "légal", legale: "légal", marketing: "marketing", supervision: "supervision",
+  inbox: "inbox", archive: "archive", archives: "archive", note: "note", notes: "note",
+};
+const keyOf = (word: string): string => {
+  const f = fold(word).replace(/^[\d\s._-]+/, "").trim();
+  return ALIASES[f] ?? f;
+};
+const typeEntry = (key: string): [string, string] => [key, NAMES[key] ?? key.charAt(0).toUpperCase() + key.slice(1)];
+
+function typeOf(raw: string, path: string): [string, string] {
+  if (["readme", "index", "_index"].includes(fold(stem(path)))) return typeEntry("index");
+  if (fold(raw)) return typeEntry(keyOf(raw));
+  const folder = dirOf(path).split("/")[0].trim();
+  if (!folder) return typeEntry("note");
+  return typeEntry(keyOf(folder.replace(/^_/, "")) || "note");
+}
+
+/** Heading (or frontmatter field) text -> French relation */
+function relationOf(h: string): string {
+  const f = fold(h);
+  if (/^(parent|entreprise mere|societe mere|maison mere)/.test(f)) return "filiale de";
+  if (/^projets?/.test(f)) return "projet";
+  if (/^contacts?/.test(f)) return "contact";
+  if (/^clients?/.test(f)) return "client";
+  if (/^(outils?|voir aussi|ressources?)/.test(f)) return "voir aussi";
+  if (/^procedures?/.test(f)) return "procédure";
+  if (/^(historique|journal)/.test(f)) return "historique";
+  return "référence";
+}
+
+type Front = { fields: Map<string, string[]>; body: string };
+/** A small YAML subset: `k: v`, `k: [a, b]`, and `k:` followed by `- item` lines */
+function parseFront(text: string): Front {
+  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/);
+  const fields = new Map<string, string[]>();
+  if (!m) return { fields, body: text };
+  const clean = (v: string) => v.trim().replace(/^["']|["']$/g, "");
+  let key = "";
+  for (const line of m[1].split(/\r?\n/)) {
+    const kv = line.match(/^([A-Za-zÀ-ÿ_][\wÀ-ÿ -]*):\s*(.*)$/);
+    const item = line.match(/^\s*-\s+(.*)$/);
+    if (kv) {
+      key = fold(kv[1]);
+      const v = kv[2].trim();
+      const list = fields.get(key) ?? [];
+      if (v.startsWith("[") && v.endsWith("]") && !v.startsWith("[[")) list.push(...v.slice(1, -1).split(",").map(clean).filter(Boolean));
+      else if (v) list.push(clean(v));
+      fields.set(key, list);
+    } else if (item && key) fields.get(key)!.push(clean(item[1]));
+  }
+  return { fields, body: text.slice(m[0].length) };
+}
+
+const SKIPPED_FOLDERS = ["_templates", "90-archives"];
+export function buildVaultGraph(allNotes: VaultNote[]): RawGraph {
+  // template notes and the archive are never nodes
+  const notes = allNotes.filter((n) => !SKIPPED_FOLDERS.includes(low(n.path.split("/")[0])));
   const sorted = [...notes].sort((a, b) => (a.path < b.path ? -1 : 1));
   const byPath = new Map<string, string>(); // lower-cased path (with .md) -> path
   const byStem = new Map<string, string[]>(); // lower-cased file name -> paths
@@ -57,7 +127,23 @@ export function buildVaultGraph(notes: VaultNote[]): RawGraph {
   };
 
   const nodes = new Map<string, RawNode>();
-  for (const n of sorted) nodes.set(n.path, { id: n.path, label: stem(n.path), community: null, community_name: "", file_type: "document", source_file: n.path });
+  const fronts = new Map<string, Front>();
+  for (const n of sorted) {
+    const fm = parseFront(n.text);
+    fronts.set(n.path, fm);
+    const body = stripCode(fm.body);
+    const h1 = body.match(/^#[ \t]+(.+?)[ \t#]*$/m)?.[1]?.trim();
+    const title = fm.fields.get("title")?.[0]?.trim() || h1 || stem(n.path);
+    const kind = typeOf(fm.fields.get("type")?.[0] ?? "", n.path);
+    const tags = new Set<string>();
+    const addTag = (t: string) => {
+      const v = low(t.replace(/^#/, "").trim()).replace(/\/+$/, "");
+      if (v && /\D/.test(v) && !/\s/.test(v)) tags.add(v);
+    };
+    for (const t of [...(fm.fields.get("tags") ?? []), ...(fm.fields.get("tag") ?? [])]) for (const p of t.split(/[,\s]+/)) addTag(p);
+    for (const m of body.matchAll(/(?:^|[\s(])#([\p{L}\p{N}_/-]+)/gu)) addTag(m[1]);
+    nodes.set(n.path, { id: n.path, label: title, community: null, community_name: kind[1], file_type: kind[0], source_file: n.path, tags: [...tags].slice(0, 12) });
+  }
   const seen = new Set<string>();
   const links: RawEdge[] = [];
   const add = (s: string, t: string, relation: string) => {
@@ -67,129 +153,86 @@ export function buildVaultGraph(notes: VaultNote[]): RawGraph {
     seen.add(k);
     links.push({ source: s, target: t, relation, confidence: "EXTRACTED" });
   };
+  const wiki = (raw: string) => raw.split("|")[0].split("#")[0].split("^")[0];
 
   for (const n of sorted) {
-    const body = stripCode(n.text.replace(/^---\r?\n[\s\S]*?\r?\n---/, " "));
-    for (const m of body.matchAll(/\[\[([^\]\n]+?)\]\]/g)) {
-      let target = m[1].split("|")[0];
-      target = target.split("#")[0].split("^")[0];
-      const to = resolve(target, n.path);
-      if (to) add(n.path, to, "references");
+    const fm = fronts.get(n.path)!;
+    for (const [field, values] of fm.fields) {
+      if (field === "title" || field === "tags" || field === "tag" || field === "type") continue;
+      for (const v of values)
+        for (const m of v.matchAll(/\[\[([^\]\n]+?)\]\]/g)) {
+          const to = resolve(wiki(m[1]), n.path);
+          if (to) add(n.path, to, relationOf(field));
+        }
     }
-    for (const m of body.matchAll(/\[[^\]\n]*\]\(([^)\s]+?)(?:\s+"[^"]*")?\)/g)) {
-      let href = m[1];
-      if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("#")) continue;
-      href = href.split("#")[0];
-      try {
-        href = decodeURIComponent(href);
-      } catch {
-        /* keep as is */
+    let heading = "";
+    for (const line of stripCode(fm.body).split("\n")) {
+      const h = line.match(/^#{1,6}[ \t]+(.+?)[ \t#]*$/);
+      if (h) heading = h[1];
+      const relation = relationOf(heading);
+      for (const m of line.matchAll(/\[\[([^\]\n]+?)\]\]/g)) {
+        const to = resolve(wiki(m[1]), n.path);
+        if (to) add(n.path, to, relation);
       }
-      if (!/\.md$/i.test(href)) continue;
-      const to = resolve(href, n.path);
-      if (to) add(n.path, to, "references");
-    }
-    for (const m of body.matchAll(/(?:^|[\s(])#([\p{L}\p{N}_/-]+)/gu)) {
-      const tag = low(m[1]).replace(/\/+$/, "");
-      if (!tag || !/\D/.test(tag)) continue;
-      const id = `tag:${tag}`;
-      if (!nodes.has(id)) nodes.set(id, { id, label: `#${tag}`, community: null, community_name: "", file_type: "tag", source_file: "" });
-      add(n.path, id, "tagged");
+      for (const m of line.matchAll(/\[[^\]\n]*\]\(([^)\s]+?)(?:\s+"[^"]*")?\)/g)) {
+        let href = m[1];
+        if (/^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("#")) continue;
+        href = href.split("#")[0];
+        try {
+          href = decodeURIComponent(href);
+        } catch {
+          /* keep as is */
+        }
+        if (!/\.md$/i.test(href)) continue;
+        const to = resolve(href, n.path);
+        if (to) add(n.path, to, relation);
+      }
     }
   }
 
-  // label propagation, deterministic: nodes in id order, ties go to the smallest label
-  const ids = [...nodes.keys()].sort();
-  const index = new Map(ids.map((id, i) => [id, i]));
-  const adj: number[][] = ids.map(() => []);
-  for (const l of links) {
-    const a = index.get(l.source)!;
-    const b = index.get(l.target)!;
-    adj[a].push(b);
-    adj[b].push(a);
-  }
-  const label = ids.map((_, i) => i);
-  for (let round = 0; round < 30; round++) {
-    let changed = false;
-    for (let i = 0; i < ids.length; i++) {
-      if (!adj[i].length) continue;
-      const count = new Map<number, number>();
-      for (const j of adj[i]) count.set(label[j], (count.get(label[j]) ?? 0) + 1);
-      let best = label[i];
-      let bestN = -1;
-      for (const [lb, c] of [...count.entries()].sort((a, b) => a[0] - b[0])) {
-        if (c > bestN) {
-          best = lb;
-          bestN = c;
-        }
-      }
-      if (best !== label[i]) {
-        label[i] = best;
-        changed = true;
-      }
-    }
-    if (!changed) break;
-  }
-  const groups = new Map<number, number[]>();
-  const orphans: number[] = [];
-  ids.forEach((_, i) => {
-    if (adj[i].length) groups.set(label[i], [...(groups.get(label[i]) ?? []), i]);
-    else orphans.push(i);
-  });
-  const ordered = [...groups.values()].sort((a, b) => b.length - a.length || a[0] - b[0]);
-  if (orphans.length) ordered.push(orphans);
-  ordered.forEach((members, c) => {
-    const isOrphans = members === orphans;
-    const folders = new Map<string, number>();
-    let top = members[0];
-    for (const i of members) {
-      const nd = nodes.get(ids[i])!;
-      if (adj[i].length > adj[top].length) top = i;
-      if (nd.file_type === "document") {
-        const f = dirOf(nd.source_file).split("/")[0];
-        if (f) folders.set(f, (folders.get(f) ?? 0) + 1);
-      }
-    }
-    const folder = [...folders.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0];
-    const name = isOrphans && !folder ? "Notes isolées" : (folder ?? nodes.get(ids[top])!.label);
-    for (const i of members) {
-      const nd = nodes.get(ids[i])!;
-      nd.community = c;
-      nd.community_name = name;
-    }
-  });
+  // communities = note types, biggest first
+  const counts = new Map<string, number>();
+  for (const nd of nodes.values()) counts.set(nd.community_name, (counts.get(nd.community_name) ?? 0) + 1);
+  const order = [...counts.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).map((e) => e[0]);
+  for (const nd of nodes.values()) nd.community = order.indexOf(nd.community_name);
   return { nodes: [...nodes.values()], links };
 }
 
 /** A short French report from the cleaned graph (so a node dropped as a secret is not named here) */
 export function buildVaultReport(g: CleanGraph, when = new Date()): string {
   const deg = new Map<string, number>();
+  const rels = new Map<string, number>();
   for (const l of g.links) {
     deg.set(l.source, (deg.get(l.source) ?? 0) + 1);
     deg.set(l.target, (deg.get(l.target) ?? 0) + 1);
+    const r = l.relation || "référence";
+    rels.set(r, (rels.get(r) ?? 0) + 1);
   }
-  const notes = g.nodes.filter((n) => n.file_type === "document");
-  const tags = g.nodes.filter((n) => n.file_type === "tag");
-  const top = [...notes].sort((a, b) => (deg.get(b.id) ?? 0) - (deg.get(a.id) ?? 0) || (a.label < b.label ? -1 : 1)).slice(0, 15);
-  const comm = new Map<number, { name: string; n: number }>();
-  for (const n of g.nodes) if (n.community !== null) comm.set(n.community, { name: n.community_name, n: (comm.get(n.community)?.n ?? 0) + 1 });
-  const orphans = notes.filter((n) => !deg.get(n.id)).length;
+  const top = [...g.nodes].sort((a, b) => (deg.get(b.id) ?? 0) - (deg.get(a.id) ?? 0) || (a.label < b.label ? -1 : 1)).slice(0, 15);
+  const types = new Map<string, number>();
+  for (const n of g.nodes) {
+    const k = n.community_name || "Sans type";
+    types.set(k, (types.get(k) ?? 0) + 1);
+  }
+  const orphans = g.nodes.filter((n) => !deg.get(n.id)).length;
   return [
     "# Rapport du graphe du coffre",
     "",
     `Reconstruit depuis le coffre (LiveSync) le ${when.toISOString().slice(0, 10)}.`,
     "",
-    `- Notes : ${notes.length}`,
-    `- Étiquettes : ${tags.length}`,
+    `- Notes : ${g.nodes.length}`,
     `- Liens : ${g.links.length}`,
-    `- Communautés : ${comm.size}`,
+    `- Types de notes : ${types.size}`,
     `- Notes isolées (sans aucun lien) : ${orphans}`,
+    "",
+    "## Notes par type",
+    ...[...types.entries()].sort((a, b) => b[1] - a[1]).map(([name, n]) => `- ${name} : ${n}`),
+    "",
+    "## Relations les plus fréquentes",
+    ...[...rels.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([r, n]) => `- ${r} : ${n}`),
     "",
     "## Notes les plus liées",
     ...top.map((n) => `- ${n.label} (${deg.get(n.id) ?? 0} liens)`),
-    "",
-    "## Communautés",
-    ...[...comm.values()].sort((a, b) => b.n - a.n).slice(0, 25).map((c) => `- ${c.name} : ${c.n} nœuds`),
     "",
   ].join("\n");
 }

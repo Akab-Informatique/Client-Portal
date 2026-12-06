@@ -8,6 +8,19 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-05.15h",
+    date: "2026-12-05",
+    sections: [
+      {
+        fr: "IA",
+        en: "AI",
+        items: [
+          { fr: "HexaLink plus clair : un seul groupe par type de note (client, projet, outil…), une couleur par type et par sorte de lien, plus de lueur, des légendes cliquables et un filtre par tag. Les modèles et les archives ne sont plus dans le graphe.", en: "Clearer HexaLink: one group per note type (client, project, tool…), a colour per type and per kind of link, no glow, clickable legends and a tag filter. Templates and archives are no longer in the graph." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-05.14",
     date: "2026-12-05",
     sections: [

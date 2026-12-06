@@ -12,7 +12,8 @@ import { dateTime } from "@/lib/format";
 import { useCan } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { ConnectGuide } from "./ConnectGuide";
-import { colorOf, GraphCanvas, type GLink, type GNode } from "./GraphCanvas";
+import { GraphCanvas, type GLink, type GNode } from "./GraphCanvas";
+import { relColor, tagColor, typeColor } from "./colors";
 
 type GraphData = { graph: { nodes: GNode[]; links: GLink[]; hyperedges: unknown[] } | null; hasReport?: boolean; vault?: { enabled: boolean; configured: boolean; lastBuild: { at: string; ok: boolean; error?: string } | null; running: boolean }; meta?: { source?: string; nodes: number; edges: number; communities: number; version: string | null; uploadedAt: string; uploadedBy: string | null } };
 
@@ -78,18 +79,30 @@ export function GraphifyPage() {
   );
 }
 
-function GraphView({ nodes, links }: { nodes: GNode[]; links: GLink[] }) {
+function GraphView({ nodes: allNodes, links: allLinks }: { nodes: GNode[]; links: GLink[] }) {
   const { t } = useTranslation();
   const [q, setQ] = useState("");
+  const [tag, setTag] = useState("");
+  const tagList = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const n of allNodes) for (const x of n.tags ?? []) m.set(x, (m.get(x) ?? 0) + 1);
+    return [...m.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1)).slice(0, 60);
+  }, [allNodes]);
+  const nodes = useMemo(() => (tag ? allNodes.filter((n) => n.tags?.includes(tag)) : allNodes), [allNodes, tag]);
+  const links = useMemo(() => {
+    if (!tag) return allLinks;
+    const ok = new Set(nodes.map((n) => n.id));
+    return allLinks.filter((l) => ok.has(l.source) && ok.has(l.target));
+  }, [allLinks, nodes, tag]);
   const [hidden, setHidden] = useState<Set<number | null>>(new Set());
   const [selected, setSelected] = useState<string | null>(null);
   const [focus, setFocus] = useState<{ id: string; tick: number } | null>(null);
   const [resetTick, setResetTick] = useState(0);
   const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const communities = useMemo(() => {
-    const m = new Map<number | null, { name: string; count: number }>();
+    const m = new Map<number | null, { name: string; count: number; type: string }>();
     for (const n of nodes) {
-      const c = m.get(n.community) ?? { name: n.community_name || (n.community === null ? t("graphify.noCommunity") : `#${n.community}`), count: 0 };
+      const c = m.get(n.community) ?? { name: n.community_name || (n.community === null ? t("graphify.noCommunity") : `#${n.community}`), count: 0, type: n.file_type };
       c.count++;
       m.set(n.community, c);
     }
@@ -152,7 +165,7 @@ function GraphView({ nodes, links }: { nodes: GNode[]; links: GLink[] }) {
             {matchList.slice(0, 30).map((n) => (
               <li key={n.id}>
                 <button type="button" onClick={() => goto(n.id)} className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-accent">
-                  <span className="size-2 shrink-0 rounded-full" style={{ background: colorOf(n.community) }} />
+                  <span className="size-2 shrink-0 rounded-full" style={{ background: typeColor(n.file_type) }} />
                   <span className="truncate">{n.label}</span>
                 </button>
               </li>
@@ -178,7 +191,7 @@ function GraphView({ nodes, links }: { nodes: GNode[]; links: GLink[] }) {
                   onClick={() => toggle(c)}
                   className={cn("flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition", off ? "border-border/50 text-muted-foreground/50 line-through" : "bg-background/40 hover:bg-accent")}
                 >
-                  <span className="size-2 shrink-0 rounded-full" style={{ background: off ? "#555" : colorOf(c) }} />
+                  <span className="size-2 shrink-0 rounded-full" style={{ background: off ? "#555" : typeColor(info.type) }} />
                   <span className="truncate">{info.name}</span>
                   <span className="text-muted-foreground">{info.count}</span>
                 </button>
@@ -186,10 +199,22 @@ function GraphView({ nodes, links }: { nodes: GNode[]; links: GLink[] }) {
             })}
           </div>
         </div>
+        {tagList.length > 0 && (
+          <div>
+            <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("graphify.tags")}</h3>
+            <div className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
+              {tagList.map(([x, n]) => (
+                <button key={x} type="button" onClick={() => setTag(tag === x ? "" : x)} style={{ borderColor: tagColor(x), color: tagColor(x), background: `color-mix(in srgb, ${tagColor(x)} ${tag === x ? 30 : 10}%, transparent)` }} className="rounded-full border px-2 py-0.5 text-xs transition hover:brightness-125">
+                  #{x} <span className="opacity-60">{n}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <p className="text-[11px] leading-snug text-muted-foreground">{t("graphify.hint")}</p>
       </aside>
       <div className={cn("relative overflow-hidden", full ? "h-screen" : "h-[calc(100vh-14rem)] min-h-[420px] rounded-2xl border")}>
-        <GraphCanvas nodes={nodes} links={links} hidden={hidden} matches={matches} selectedId={selected} focus={focus} resetTick={resetTick} onSelect={setSelected} />
+        <GraphCanvas nodes={nodes} links={links} hidden={hidden} onToggleCommunity={toggle} matches={matches} selectedId={selected} focus={focus} resetTick={resetTick} onSelect={setSelected} />
         <Button type="button" size="sm" variant="secondary" className="absolute bottom-3 left-3" onClick={() => setResetTick((x) => x + 1)}>
           <Crosshair className="size-4" /> {t("graphify.reset")}
         </Button>
@@ -208,14 +233,24 @@ function GraphView({ nodes, links }: { nodes: GNode[]; links: GLink[] }) {
               <div>
                 <dt className="text-xs text-muted-foreground">{t("graphify.node.community")}</dt>
                 <dd className="flex items-center gap-1.5">
-                  <span className="size-2 rounded-full" style={{ background: colorOf(sel.community) }} />
+                  <span className="size-2 rounded-full" style={{ background: typeColor(sel.file_type) }} />
                   {sel.community_name || (sel.community === null ? t("graphify.noCommunity") : `#${sel.community}`)}
                 </dd>
               </div>
               {sel.file_type && (
                 <div>
                   <dt className="text-xs text-muted-foreground">{t("graphify.node.type")}</dt>
-                  <dd>{sel.file_type}</dd>
+                  <dd><span className="rounded-full px-2 py-0.5 text-xs font-medium text-black" style={{ background: typeColor(sel.file_type) }}>{sel.file_type}</span></dd>
+                </div>
+              )}
+              {sel.tags && sel.tags.length > 0 && (
+                <div>
+                  <dt className="text-xs text-muted-foreground">{t("graphify.tags")}</dt>
+                  <dd className="flex flex-wrap gap-1">
+                    {sel.tags.map((x) => (
+                      <button key={x} type="button" onClick={() => setTag(x)} style={{ borderColor: tagColor(x), color: tagColor(x), background: `color-mix(in srgb, ${tagColor(x)} 10%, transparent)` }} className="rounded-full border px-2 py-0.5 text-xs hover:brightness-125">#{x}</button>
+                    ))}
+                  </dd>
                 </div>
               )}
               {sel.source_file && (
@@ -234,10 +269,10 @@ function GraphView({ nodes, links }: { nodes: GNode[]; links: GLink[] }) {
                   <li key={`${n.node.id}-${i}`}>
                     <button type="button" onClick={() => goto(n.node.id)} className="w-full rounded-md px-2 py-1 text-left text-sm hover:bg-accent">
                       <span className="flex items-center gap-2">
-                        <span className="size-2 shrink-0 rounded-full" style={{ background: colorOf(n.node.community) }} />
+                        <span className="size-2 shrink-0 rounded-full" style={{ background: typeColor(n.node.file_type) }} />
                         <span className="truncate">{n.node.label}</span>
                       </span>
-                      {n.relation && <span className="ml-4 block truncate text-xs text-muted-foreground">{n.relation.replace(/_/g, " ")}</span>}
+                      {n.relation && <span className="ml-4 block truncate text-xs" style={{ color: relColor(n.relation) }}>{n.relation.replace(/_/g, " ")}</span>}
                     </button>
                   </li>
                 ))}

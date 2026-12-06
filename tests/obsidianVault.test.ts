@@ -132,13 +132,13 @@ describe("Obsidian (LiveSync) vault -> graph", () => {
     expect(g.json.meta.source).toBe("livesync");
     const ids = g.json.graph.nodes.map((n: any) => n.id).sort();
     // "Mot de passe" dropped by the sanitizer, deleted / hidden / non-markdown skipped
-    expect(ids).toEqual(["Clients/Acme.md", "Infra/Serveur.md", "Wiki.md", "tag:2024", "tag:infra"].filter((x) => x !== "tag:2024"));
+    expect(ids).toEqual(["Clients/Acme.md", "Infra/Serveur.md", "Wiki.md"]);
     const rel = (s: string, t: string) => g.json.graph.links.some((l: any) => l.source === s && l.target === t);
     expect(rel("Infra/Serveur.md", "Clients/Acme.md")).toBe(true); // alias
     expect(rel("Infra/Serveur.md", "Wiki.md")).toBe(true); // heading
     expect(rel("Wiki.md", "Infra/Serveur.md")).toBe(true); // case-insensitive basename
-    expect(rel("Clients/Acme.md", "tag:infra")).toBe(true);
-    const comm = new Set(g.json.graph.nodes.filter((n: any) => n.file_type === "document").map((n: any) => n.community_name));
+    expect(g.json.graph.nodes.find((n: any) => n.id === "Clients/Acme.md").tags).toEqual(["infra"]);
+    const comm = new Set(g.json.graph.nodes.map((n: any) => n.community_name));
     expect(comm.size).toBeGreaterThan(0);
     const all = JSON.stringify(g.json) + (await call("GET", "/api/graphify/report", { cookie: tech })).text;
     expect(all).not.toContain("secrete-du-client-unique");
@@ -163,7 +163,7 @@ describe("Obsidian (LiveSync) vault -> graph", () => {
 });
 
 describe("vault graph builder", () => {
-  it("resolves links like Obsidian and names communities by folder", () => {
+  it("resolves links like Obsidian, with note types as communities and tags kept on the nodes", () => {
     const g = buildVaultGraph([
       { path: "A/x.md", text: "[[y]] [[B/z#h]] [t](../B/z.md) `[[code]]` #Tag" },
       { path: "A/y.md", text: "" },
@@ -174,10 +174,49 @@ describe("vault graph builder", () => {
     expect(has("A/x.md", "A/y.md")).toBe(true);
     expect(has("A/x.md", "B/z.md")).toBe(true);
     expect(has("B/z.md", "A/x.md")).toBe(true);
-    expect(has("A/x.md", "tag:tag")).toBe(true);
-    expect(g.links.filter((l) => l.relation === "references" && l.source === "A/x.md" && l.target === "B/z.md").length).toBe(1);
-    const x = g.nodes.find((n) => n.id === "A/x.md")!;
-    expect(["A", "B"]).toContain(x.community_name);
-    expect(g.nodes.find((n) => n.id === "lonely.md")!.community_name).toBe("Notes isolées");
+    expect(g.nodes.some((n) => n.id.startsWith("tag:"))).toBe(false);
+    expect(g.nodes.find((n) => n.id === "A/x.md")!.tags).toEqual(["tag"]);
+    expect(g.links.filter((l) => l.source === "A/x.md" && l.target === "B/z.md").length).toBe(1);
+    expect(g.nodes.find((n) => n.id === "A/x.md")!.community_name).toBe("A");
+    expect(g.nodes.find((n) => n.id === "lonely.md")!.community_name).toBe("Notes");
+  });
+
+  it("types notes from the frontmatter, names links after their heading or field, and uses the title", () => {
+    const g = buildVaultGraph([
+      { path: "20-Clients/Acme.md", text: "---\ntype: Client\ntitle: Acme Inc.\ntags: [mensuel, vip]\n---\n# Autre\n## Projets liés\n- [[Site]]\n## Contacts\n[[Marie]] [[Marie]]\n## Voir aussi\n[[Acme]]\n" },
+      { path: "Projets/Site.md", text: "---\ntype: projet\nclient: \"[[Acme]]\"\nparent:\n  - [[Marie]]\n---\nTexte [[Marie]]" },
+      { path: "Gens/Marie.md", text: "---\ntype: contact\n---\n# Marie Tremblay\n" },
+      { path: "Docs/README.md", text: "# Accueil" },
+    ]);
+    const rel = (s: string, t: string) => g.links.filter((l) => l.source === s && l.target === t).map((l) => l.relation).sort();
+    expect(rel("20-Clients/Acme.md", "Projets/Site.md")).toEqual(["projet"]);
+    expect(rel("20-Clients/Acme.md", "Gens/Marie.md")).toEqual(["contact"]);
+    expect(rel("20-Clients/Acme.md", "20-Clients/Acme.md")).toEqual([]); // no self link
+    expect(rel("Projets/Site.md", "20-Clients/Acme.md")).toEqual(["client"]);
+    expect(rel("Projets/Site.md", "Gens/Marie.md")).toEqual(["filiale de", "référence"]);
+    const n = (id: string) => g.nodes.find((x) => x.id === id)!;
+    expect(n("20-Clients/Acme.md")).toMatchObject({ label: "Acme Inc.", file_type: "client", community_name: "Clients", tags: ["mensuel", "vip"] });
+    expect(n("Gens/Marie.md")).toMatchObject({ label: "Marie Tremblay", community_name: "Contacts" });
+    expect(n("Docs/README.md")).toMatchObject({ file_type: "index", community_name: "Index" });
+  });
+
+  it("gives a folder and a frontmatter type the same group, and skips templates and the archive", () => {
+    const g = buildVaultGraph([
+      { path: "10-Projets/A.md", text: "[[B]] [[T]] [[Old]]" },
+      { path: "Autre/B.md", text: "---\ntype: projet\n---\n" },
+      { path: "60-Légal/L.md", text: "" },
+      { path: "_Journal/J.md", text: "" },
+      { path: "_Templates/T.md", text: "x" },
+      { path: "90-Archives/Old.md", text: "x" },
+    ]);
+    const n = (id: string) => g.nodes.find((x) => x.id === id)!;
+    expect(n("10-Projets/A.md").file_type).toBe("projet");
+    expect(n("Autre/B.md").file_type).toBe("projet");
+    expect(n("10-Projets/A.md").community).toBe(n("Autre/B.md").community);
+    expect(n("60-Légal/L.md")).toMatchObject({ file_type: "légal", community_name: "Légal" });
+    expect(n("_Journal/J.md").file_type).toBe("journal");
+    expect(g.nodes.some((x) => x.id.startsWith("_Templates") || x.id.startsWith("90-Archives"))).toBe(false);
+    expect(g.links.some((l) => l.target.startsWith("_Templates") || l.target.startsWith("90-Archives"))).toBe(false);
+    expect(new Set(g.nodes.map((x) => x.community_name)).size).toBe(g.nodes.map((x) => x.community_name).filter((v, i, a) => a.indexOf(v) === i).length);
   });
 });

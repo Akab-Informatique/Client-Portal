@@ -1,19 +1,22 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { relColor, relKey, typeColor } from "./colors";
 
-export type GNode = { id: string; label: string; community: number | null; community_name: string; file_type: string; source_file: string };
+export type GNode = { id: string; label: string; community: number | null; community_name: string; file_type: string; source_file: string; tags?: string[] };
 export type GLink = { source: string; target: string; relation: string; confidence: string };
 
-/** Colours that read on the dark theme; community n takes PALETTE[n % length] */
+/** Legacy community palette (nodes are coloured by note type now, see colors.ts) */
 export const PALETTE = ["#f5b82e", "#4cc9f0", "#e56b9f", "#7bd88f", "#b28dff", "#ff8a4c", "#5ee0c4", "#e8e06a", "#6c9bff", "#ff6b6b", "#c3a6ff", "#9bd14f"];
 export const colorOf = (c: number | null) => (c === null ? "#8a8a93" : PALETTE[((c % PALETTE.length) + PALETTE.length) % PALETTE.length]);
 
-type SimState = { sim: Sim[]; index: Map<string, number>; edges: [number, number][]; adj: number[][]; cam: { x: number; y: number; k: number }; alpha: number; hover: number; drag: null | { type: "pan" | "node"; i: number; sx: number; sy: number; cx: number; cy: number; moved: boolean }; size: { w: number; h: number }; props: Props; raf: number; dirty: boolean };
+type SimState = { rels: string[]; sim: Sim[]; index: Map<string, number>; edges: [number, number][]; adj: number[][]; cam: { x: number; y: number; k: number }; alpha: number; hover: number; drag: null | { type: "pan" | "node"; i: number; sx: number; sy: number; cx: number; cy: number; moved: boolean }; size: { w: number; h: number }; props: Props & { hiddenRel: Set<string> }; raf: number; dirty: boolean };
 type Sim = { x: number; y: number; vx: number; vy: number; r: number; deg: number; fixed: boolean };
 
 type Props = {
   nodes: GNode[];
   links: GLink[];
   hidden: Set<number | null>;
+  onToggleCommunity?: (c: number | null) => void;
   matches: Set<string> | null;
   selectedId: string | null;
   focus: { id: string; tick: number } | null;
@@ -25,10 +28,13 @@ type Props = {
  * Force-directed graph drawn on a canvas (no library, nothing loaded from outside): repulsion is worked out on a grid so a
  * few thousand nodes stay smooth, springs pull linked nodes together, a gentle pull keeps everything near the middle.
  */
-export function GraphCanvas({ nodes, links, hidden, matches, selectedId, focus, resetTick, onSelect }: Props) {
+export function GraphCanvas({ nodes, links, hidden, onToggleCommunity, matches, selectedId, focus, resetTick, onSelect }: Props) {
+  const { t } = useTranslation();
+  const [hiddenRel, setHiddenRel] = useState<Set<string>>(new Set());
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const state = useRef<SimState>({
+    rels: [] as string[],
     sim: [] as Sim[],
     index: new Map<string, number>(),
     edges: [] as [number, number][],
@@ -38,11 +44,25 @@ export function GraphCanvas({ nodes, links, hidden, matches, selectedId, focus, 
     hover: -1,
     drag: null as null | { type: "pan" | "node"; i: number; sx: number; sy: number; cx: number; cy: number; moved: boolean },
     size: { w: 600, h: 400 },
-    props: null as unknown as Props,
+    props: null as unknown as SimState["props"],
     raf: 0,
     dirty: true,
   });
-  state.current.props = { nodes, links, hidden, matches, selectedId, focus, resetTick, onSelect };
+  state.current.props = { nodes, links, hidden, hiddenRel, onToggleCommunity, matches, selectedId, focus, resetTick, onSelect };
+  const relCounts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const l of links) m.set(relKey(l.relation), (m.get(relKey(l.relation)) ?? 0) + 1);
+    return [...m.entries()].sort((a, b) => b[1] - a[1]);
+  }, [links]);
+  const typeCounts = useMemo(() => {
+    const m = new Map<number | null, { type: string; name: string; n: number }>();
+    for (const nd of nodes) {
+      const c = m.get(nd.community) ?? { type: nd.file_type, name: nd.community_name || nd.file_type || "-", n: 0 };
+      c.n++;
+      m.set(nd.community, c);
+    }
+    return [...m.entries()].sort((a, b) => b[1].n - a[1].n);
+  }, [nodes]);
   const tip = useRef<HTMLDivElement>(null);
 
   // build the simulation when the data changes
@@ -51,12 +71,14 @@ export function GraphCanvas({ nodes, links, hidden, matches, selectedId, focus, 
     const n = nodes.length;
     s.index = new Map(nodes.map((nd, i) => [nd.id, i]));
     s.edges = [];
+    s.rels = [];
     s.adj = nodes.map(() => []);
     for (const l of links) {
       const a = s.index.get(l.source);
       const b = s.index.get(l.target);
       if (a === undefined || b === undefined || a === b) continue;
       s.edges.push([a, b]);
+      s.rels.push(relKey(l.relation));
       s.adj[a].push(b);
       s.adj[b].push(a);
     }
@@ -96,7 +118,7 @@ export function GraphCanvas({ nodes, links, hidden, matches, selectedId, focus, 
 
   useEffect(() => {
     state.current.dirty = true;
-  }, [hidden, matches, selectedId]);
+  }, [hidden, hiddenRel, matches, selectedId]);
 
   // canvas size, drawing loop and pointer handling
   useEffect(() => {
@@ -213,19 +235,15 @@ export function GraphCanvas({ nodes, links, hidden, matches, selectedId, focus, 
     cv.addEventListener("pointerleave", leave);
     cv.addEventListener("wheel", wheel, { passive: false });
 
-    let last = 0;
-    const loop = (now: number) => {
+    const loop = () => {
       s.raf = requestAnimationFrame(loop);
       if (s.alpha > 0.02 && !reduce) {
         step(s);
         s.dirty = true;
       }
-      // keep the light pulses and the breathing moving (about 40 pictures a second), but not in a hidden tab
-      if (!reduce && !document.hidden && s.edges.length <= 6000 && now - last > 25) s.dirty = true;
       if (!s.dirty) return;
       s.dirty = false;
-      last = now;
-      draw(ctx, s, dpr, now, reduce);
+      draw(ctx, s, dpr);
     };
     s.raf = requestAnimationFrame(loop);
     return () => {
@@ -242,6 +260,54 @@ export function GraphCanvas({ nodes, links, hidden, matches, selectedId, focus, 
   return (
     <div ref={wrap} className="relative h-full w-full overflow-hidden bg-[#0b0b0d]">
       <canvas ref={canvas} className="block h-full w-full touch-none" style={{ cursor: "grab" }} />
+      <div className="absolute bottom-3 right-3 flex max-h-[60%] w-48 flex-col gap-2 overflow-auto rounded-lg border border-white/10 bg-[#0b0b0d]/90 p-2 text-xs text-zinc-200">
+        <div>
+          <div className="mb-1 font-semibold uppercase tracking-wide text-zinc-400">{t("graphify.legend.types")}</div>
+          {typeCounts.map(([c, info]) => {
+            const off = hidden.has(c);
+            return (
+              <button key={String(c)} type="button" aria-pressed={!off} onClick={() => onToggleCommunity?.(c)} className={`flex w-full items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-white/10 ${off ? "opacity-40" : ""}`}>
+                <span className="size-2.5 shrink-0 rounded-full" style={{ background: typeColor(info.type) }} />
+                <span className={`flex-1 truncate ${off ? "line-through" : ""}`}>{info.name}</span>
+                <span className="text-zinc-400">{info.n}</span>
+              </button>
+            );
+          })}
+        </div>
+        <div>
+          <div className="mb-1 flex items-center justify-between">
+            <span className="font-semibold uppercase tracking-wide text-zinc-400">{t("graphify.legend.title")}</span>
+            {hiddenRel.size > 0 && (
+              <button type="button" className="text-[11px] text-amber-300 hover:underline" onClick={() => setHiddenRel(new Set())}>
+                {t("graphify.legend.reset")}
+              </button>
+            )}
+          </div>
+          {relCounts.map(([rel, n]) => {
+            const off = hiddenRel.has(rel);
+            return (
+              <button
+                key={rel}
+                type="button"
+                aria-pressed={!off}
+                onClick={() =>
+                  setHiddenRel((prev) => {
+                    const nx = new Set(prev);
+                    if (nx.has(rel)) nx.delete(rel);
+                    else nx.add(rel);
+                    return nx;
+                  })
+                }
+                className={`flex w-full items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-white/10 ${off ? "opacity-40" : ""}`}
+              >
+                <span className="h-0.5 w-4 shrink-0 rounded" style={{ background: relColor(rel) }} />
+                <span className={`flex-1 truncate ${off ? "line-through" : ""}`}>{rel || t("graphify.legend.other")}</span>
+                <span className="text-zinc-400">{n}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
       <div ref={tip} className="pointer-events-none absolute hidden max-w-[220px] rounded-lg border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-lg" />
     </div>
   );
@@ -337,49 +403,23 @@ function fit(s: SimState) {
   s.cam.y = s.size.h / 2 - ((y0 + y1) / 2) * k;
 }
 
-const spriteCache = new Map<string, HTMLCanvasElement>();
-/** Soft round glow of one colour, drawn once and stamped for every node */
-function glowSprite(color: string) {
-  let c = spriteCache.get(color);
-  if (c) return c;
-  c = document.createElement("canvas");
-  c.width = c.height = 128;
-  const g = c.getContext("2d")!;
-  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  gr.addColorStop(0, color + "ff");
-  gr.addColorStop(0.18, color + "99");
-  gr.addColorStop(0.45, color + "30");
-  gr.addColorStop(1, color + "00");
-  g.fillStyle = gr;
-  g.fillRect(0, 0, 128, 128);
-  spriteCache.set(color, c);
-  return c;
-}
-
-function draw(ctx: CanvasRenderingContext2D, s: SimState, dpr: number, now: number, reduce: boolean) {
+function draw(ctx: CanvasRenderingContext2D, s: SimState, dpr: number) {
   const { w, h } = s.size;
-  const { nodes, hidden, matches, selectedId } = s.props;
+  const { nodes, hidden, matches, selectedId, hiddenRel } = s.props;
   const k = s.cam.k;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.globalCompositeOperation = "source-over";
   ctx.globalAlpha = 1;
   ctx.fillStyle = "#0b0b0d";
   ctx.fillRect(0, 0, w, h);
-  // dot field that pans and zooms with the graph, faded when too dense
+  // very faint dot grid
   const dotPx = 48 * k;
-  if (dotPx > 10) {
-    const a = Math.min(0.2, (dotPx - 10) / 120);
-    ctx.fillStyle = `rgba(255,226,74,${a})`;
+  if (dotPx > 14) {
+    ctx.fillStyle = "rgba(255,255,255,0.05)";
     const ox = ((s.cam.x % dotPx) + dotPx) % dotPx;
     const oy = ((s.cam.y % dotPx) + dotPx) % dotPx;
-    for (let x = ox; x < w; x += dotPx) for (let y = oy; y < h; y += dotPx) ctx.fillRect(x - 0.75, y - 0.75, 1.5, 1.5);
+    for (let x = ox; x < w; x += dotPx) for (let y = oy; y < h; y += dotPx) ctx.fillRect(x - 0.5, y - 0.5, 1, 1);
   }
-  // vignette
-  const vg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.3, w / 2, h / 2, Math.max(w, h) * 0.75);
-  vg.addColorStop(0, "rgba(11,11,13,0)");
-  vg.addColorStop(1, "rgba(0,0,0,0.55)");
-  ctx.fillStyle = vg;
-  ctx.fillRect(0, 0, w, h);
 
   ctx.translate(s.cam.x, s.cam.y);
   ctx.scale(k, k);
@@ -396,114 +436,110 @@ function draw(ctx: CanvasRenderingContext2D, s: SimState, dpr: number, now: numb
   }
   const dim = centre >= 0 || matches !== null;
   const lit = (i: number) => (matches ? matches.has(nodes[i].id) : true) && (centre >= 0 ? focusSet.has(i) : true);
-  const t = now / 1000;
   const many = s.edges.length > 2500;
-  const col = (i: number) => colorOf(nodes[i].community);
+  // line width in world units: about 1.2 px on screen at zoom 1, growing gently, never under 0.8 px
+  const lw = Math.max(0.8, Math.min(2, 1.2 * Math.sqrt(k))) / k;
+  const labels: { x: number; y: number; text: string; c: string }[] = [];
 
-  // links: gradient from one community colour to the other, light adds up where they cross
-  ctx.globalCompositeOperation = "lighter";
-  ctx.lineCap = "round";
-  const particles: { x: number; y: number; c: string; a: number }[] = [];
-  const pCap = k < 0.5 ? 150 : 500;
+  // links: straight, thin, solid, coloured by relation, under the nodes
+  ctx.lineCap = "butt";
+  const draws: { e: number; touches: boolean; on: boolean }[] = [];
   for (let e = 0; e < s.edges.length; e++) {
     const [i, j] = s.edges[e];
     if (hidden.has(nodes[i].community) || hidden.has(nodes[j].community)) continue;
+    if (hiddenRel.has(s.rels[e])) continue;
     const p = s.sim[i];
     const q = s.sim[j];
     if ((p.x < x0 && q.x < x0) || (p.x > x1 && q.x > x1) || (p.y < y0 && q.y < y0) || (p.y > y1 && q.y > y1)) continue;
     const touches = centre >= 0 && (i === centre || j === centre);
     const on = centre >= 0 ? touches : matches ? matches.has(nodes[i].id) && matches.has(nodes[j].id) : true;
-    const base = touches ? 0.95 : on ? (dim ? 0.55 : many ? 0.2 : 0.3) : 0.04;
-    const ca = col(i);
-    const cb = col(j);
-    if (many && !touches) {
-      ctx.strokeStyle = ca;
-    } else {
-      const g = ctx.createLinearGradient(p.x, p.y, q.x, q.y);
-      g.addColorStop(0, ca);
-      g.addColorStop(1, cb);
-      ctx.strokeStyle = g;
-    }
-    if (touches || (on && !many && s.edges.length < 1200)) {
-      // soft halo pass
-      ctx.globalAlpha = base * (touches ? 0.28 : 0.1);
-      ctx.lineWidth = (touches ? 6 : 4) / k;
-      ctx.beginPath();
-      ctx.moveTo(p.x, p.y);
-      ctx.lineTo(q.x, q.y);
-      ctx.stroke();
-    }
-    ctx.globalAlpha = base;
-    ctx.lineWidth = (touches ? 1.8 : 0.9) / k;
+    draws.push({ e, touches, on });
+  }
+  // dimmed first, then normal, then highlighted on top
+  draws.sort((a, b) => Number(a.touches) * 2 + Number(a.on) - (Number(b.touches) * 2 + Number(b.on)));
+  for (const { e, touches, on } of draws) {
+    const [i, j] = s.edges[e];
+    const p = s.sim[i];
+    const q = s.sim[j];
+    const c = relColor(s.rels[e]);
+    ctx.globalAlpha = touches ? 1 : on ? (dim ? 0.5 : many ? 0.28 : 0.42) : 0.15;
+    ctx.strokeStyle = c;
+    ctx.fillStyle = c;
+    ctx.lineWidth = touches ? lw * 2 : lw;
+    const dx = q.x - p.x;
+    const dy = q.y - p.y;
+    const d = Math.sqrt(dx * dx + dy * dy) || 1;
+    const ux = dx / d;
+    const uy = dy / d;
+    const ex = q.x - ux * q.r;
+    const ey = q.y - uy * q.r;
     ctx.beginPath();
-    ctx.moveTo(p.x, p.y);
-    ctx.lineTo(q.x, q.y);
+    ctx.moveTo(p.x + ux * p.r, p.y + uy * p.r);
+    ctx.lineTo(ex, ey);
     ctx.stroke();
-    if (!reduce && on && particles.length < pCap && (touches || !dim) && (touches || e % (k < 0.5 ? 4 : 2) === 0)) {
-      const ph = (t * (touches ? 0.45 : 0.22) + ((e * 0.61803) % 1)) % 1;
-      particles.push({ x: p.x + (q.x - p.x) * ph, y: p.y + (q.y - p.y) * ph, c: ph < 0.5 ? ca : cb, a: touches ? 1 : 0.7 });
+    // small arrowhead toward the target (skipped on dense graphs when zoomed out)
+    if (d > q.r + p.r + 6 / k && (!many || touches || k > 0.8)) {
+      const al = (touches ? 8 : 5.5) / Math.max(k, 0.6);
+      const aw = al * 0.45;
+      ctx.beginPath();
+      ctx.moveTo(ex, ey);
+      ctx.lineTo(ex - ux * al - uy * aw, ey - uy * al + ux * aw);
+      ctx.lineTo(ex - ux * al + uy * aw, ey - uy * al - ux * aw);
+      ctx.closePath();
+      ctx.fill();
     }
+    if (touches && s.rels[e]) labels.push({ x: (p.x + q.x) / 2, y: (p.y + q.y) / 2, text: s.rels[e], c });
   }
-  // travelling light pulses (data flowing along the links)
-  for (const pt of particles) {
-    ctx.globalAlpha = pt.a * 0.55;
-    const r = 5 / k;
-    ctx.drawImage(glowSprite(pt.c), pt.x - r, pt.y - r, r * 2, r * 2);
-    ctx.globalAlpha = pt.a;
-    ctx.fillStyle = "#fff";
-    ctx.beginPath();
-    ctx.arc(pt.x, pt.y, 0.9 / k, 0, Math.PI * 2);
-    ctx.fill();
-  }
+  ctx.globalAlpha = 1;
 
-  // nodes: glowing halo, coloured core, hot centre
+  // nodes: flat circles with a thin darker outline, coloured by note type
   for (let i = 0; i < nodes.length; i++) {
     const nd = nodes[i];
     if (hidden.has(nd.community)) continue;
     const p = s.sim[i];
     if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1) continue;
     const on = !dim || lit(i);
-    const c = colorOf(nd.community);
-    const isSel = i === sel;
-    const breathe = isSel && !reduce ? 1 + 0.18 * Math.sin(t * 2.4) : 1;
-    ctx.globalCompositeOperation = "lighter";
-    ctx.globalAlpha = on ? (isSel ? 0.95 : 0.7) : 0.08;
-    const hr = p.r * (isSel ? 4.2 : 3.2) * breathe;
-    ctx.drawImage(glowSprite(c), p.x - hr, p.y - hr, hr * 2, hr * 2);
-    ctx.globalCompositeOperation = "source-over";
-    ctx.globalAlpha = on ? 1 : 0.2;
+    const c = typeColor(nd.file_type);
+    ctx.globalAlpha = on ? 1 : 0.15;
     ctx.fillStyle = c;
+    ctx.strokeStyle = shade(c);
+    ctx.lineWidth = 1 / k;
     ctx.beginPath();
     ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = "rgba(255,255,255,0.75)";
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, p.r * 0.38, 0, Math.PI * 2);
-    ctx.fill();
-    // thin halo ring
-    ctx.strokeStyle = c;
-    ctx.globalAlpha = on ? 0.55 : 0.1;
-    ctx.lineWidth = 1 / k;
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, p.r + 2.5 / k + (p.r > 8 ? 1 : 0), 0, Math.PI * 2);
     ctx.stroke();
-    if (isSel || (matches && matches.has(nd.id))) {
+    if (i === sel || (matches && matches.has(nd.id))) {
       ctx.strokeStyle = "#fff";
-      ctx.globalAlpha = 0.9;
-      ctx.lineWidth = 1.6 / k;
+      ctx.globalAlpha = 0.95;
+      ctx.lineWidth = 1.5 / k;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, (p.r + 5 / k) * (isSel ? breathe : 1), 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, p.r + 3 / k, 0, Math.PI * 2);
       ctx.stroke();
     }
   }
   ctx.globalAlpha = 1;
-  ctx.globalCompositeOperation = "source-over";
-  // labels: big nodes when zoomed out, everything near the focus, more when zoomed in
-  ctx.font = `${12 / k}px "Instrument Sans", system-ui, sans-serif`;
+
+  // labels on a dark pill: big nodes when zoomed out, everything near the focus, more when zoomed in
+  const fs = 12 / k;
+  ctx.font = `${fs}px "Instrument Sans", system-ui, sans-serif`;
   ctx.textAlign = "center";
-  ctx.fillStyle = "rgba(244,244,241,0.95)";
-  ctx.shadowColor = "rgba(255,206,26,0.55)";
-  ctx.shadowBlur = 6;
+  ctx.textBaseline = "middle";
+  const pill = (x: number, y: number, text: string, fg: string, border?: string) => {
+    const tw = ctx.measureText(text).width;
+    const px = 4 / k;
+    const hh = fs + 4 / k;
+    ctx.fillStyle = "rgba(11,11,13,0.88)";
+    ctx.beginPath();
+    ctx.roundRect(x - tw / 2 - px, y - hh / 2, tw + px * 2, hh, hh / 2);
+    ctx.fill();
+    if (border) {
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 1 / k;
+      ctx.stroke();
+    }
+    ctx.fillStyle = fg;
+    ctx.fillText(text, x, y);
+  };
   for (let i = 0; i < nodes.length; i++) {
     const nd = nodes[i];
     if (hidden.has(nd.community)) continue;
@@ -513,7 +549,15 @@ function draw(ctx: CanvasRenderingContext2D, s: SimState, dpr: number, now: numb
     const sx = p.x * k + s.cam.x;
     const sy = p.y * k + s.cam.y;
     if (sx < -50 || sx > w + 50 || sy < -20 || sy > h + 20) continue;
-    ctx.fillText(nd.label.length > 38 ? `${nd.label.slice(0, 37)}…` : nd.label, p.x, p.y + p.r + 12 / k);
+    pill(p.x, p.y + p.r + 11 / k, nd.label.length > 38 ? `${nd.label.slice(0, 37)}…` : nd.label, "rgba(244,244,241,0.95)");
   }
-  ctx.shadowBlur = 0;
+  for (const l of labels) pill(l.x, l.y, l.text, l.c, l.c);
+  ctx.textBaseline = "alphabetic";
+}
+
+/** Darker version of a #rrggbb colour, for the node outline */
+function shade(hex: string) {
+  const n = parseInt(hex.slice(1), 16);
+  const f = 0.55;
+  return `rgb(${Math.round(((n >> 16) & 255) * f)},${Math.round(((n >> 8) & 255) * f)},${Math.round((n & 255) * f)})`;
 }

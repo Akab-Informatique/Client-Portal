@@ -5,7 +5,7 @@
 export const MAX_NODES = 20_000;
 export const MAX_EDGES = 60_000;
 
-export type CleanNode = { id: string; label: string; community: number | null; community_name: string; file_type: string; source_file: string };
+export type CleanNode = { id: string; label: string; community: number | null; community_name: string; file_type: string; source_file: string; tags?: string[] };
 export type CleanEdge = { source: string; target: string; relation: string; confidence: string };
 export type CleanHyper = { id: string; label: string; nodes: string[]; relation: string };
 export type CleanGraph = { nodes: CleanNode[]; links: CleanEdge[]; hyperedges: CleanHyper[]; graphifyVersion: string | null };
@@ -22,6 +22,13 @@ export function scrub(s: string): string {
   return s.replace(LONG_BLOB, (m) => (/[0-9]/.test(m) || /^[0-9a-fA-F]+$/.test(m) ? "[…]" : m));
 }
 const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+
+/** At most 12 short tags, none that looks like a secret; the key is left out when there is none */
+function cleanTags(v: unknown): { tags?: string[] } {
+  if (!Array.isArray(v)) return {};
+  const tags = v.filter((t): t is string => typeof t === "string").map((t) => t.trim().slice(0, 40)).filter((t) => t && !looksSecret(t)).map(scrub).slice(0, 12);
+  return tags.length ? { tags } : {};
+}
 
 export class GraphTooBig extends Error {}
 
@@ -45,6 +52,7 @@ export function cleanGraph(raw: any): CleanGraph {
       community_name: scrub(str(n.community_name, 200)),
       file_type: str(n.file_type, 40),
       source_file: scrub(file),
+      ...cleanTags(n.tags),
     });
   }
   const links: CleanEdge[] = [];
