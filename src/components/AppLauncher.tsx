@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import { arrayMove, rectSortingStrategy, SortableContext, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
@@ -123,7 +126,18 @@ function usePins() {
         toast.error(t("common.error"));
       });
   };
-  return { keys, toggle };
+  const set = (next: string[]) => {
+    const before = keys;
+    setKeys(next);
+    api
+      .put("/me/preferences", { launcherPins: next })
+      .then(() => qc.invalidateQueries({ queryKey: ["auth"] }))
+      .catch(() => {
+        setKeys(before);
+        toast.error(t("common.error"));
+      });
+  };
+  return { keys, toggle, set };
 }
 
 /** The square button of the top bar that opens the launcher. */
@@ -513,6 +527,7 @@ export function useQuickKeys(enabled: boolean, toggleLauncher: () => void, open 
   const [peek, setPeek] = useState(false);
   const isOpen = useRef(open);
   isOpen.current = open;
+  const peekRef = useRef(false);
   const state = useRef({ down: 0, used: false, held: false });
   useEffect(() => {
     if (!enabled) {
@@ -528,8 +543,11 @@ export function useQuickKeys(enabled: boolean, toggleLauncher: () => void, open 
       const quick = Date.now() - s.down < HOLD_MS && !s.used;
       s.held = false;
       s.used = false;
-      setPeek(false);
-      if (quick) toggleLauncher();
+      // a quick tap opens the launcher; a long press leaves the overlay open (click a number or press it; Esc, Ctrl + L or a click outside closes it)
+      if (quick) {
+        setPeek(false);
+        toggleLauncher();
+      }
     };
     // Alt + Space belongs to the operating system's window menu on Windows, so Ctrl + L (the browser's address bar is overridden), Ctrl + Space and the key left of 1 (` ou §) work too
     const editable = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
@@ -538,6 +556,10 @@ export function useQuickKeys(enabled: boolean, toggleLauncher: () => void, open 
       if (trigger(e)) {
         e.preventDefault();
         if (e.repeat || s.held) return;
+        if (peekRef.current) {
+          setPeek(false);
+          return;
+        }
         if (isOpen.current) {
           toggleLauncher();
           return;
@@ -564,61 +586,93 @@ export function useQuickKeys(enabled: boolean, toggleLauncher: () => void, open 
       window.removeEventListener("blur", end);
     };
   }, [enabled, toggleLauncher]);
+  peekRef.current = peek;
   return { peek, hidePeek: () => setPeek(false) };
 }
 
-/** The overlay shown while the quick keys are held. */
+/** One app of the quick keys: sortable (drag to rearrange), with its number. */
+function PeekItem({ m, i, pinned, onOpen, onRemove }: { m: NavModule; i: number; pinned: boolean; onOpen: () => void; onRemove: () => void }) {
+  const { t } = useTranslation();
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: m.key });
+  return (
+    <li ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={cn("group/peek relative", isDragging && "z-10 opacity-80")}>
+      <div {...attributes} {...listeners} role="button" tabIndex={0} onClick={onOpen} onKeyDown={(e) => e.key === "Enter" && onOpen()} className="flex cursor-grab items-center gap-2.5 rounded-2xl border bg-card/60 p-2.5 outline-none transition hover:border-[color:var(--gold)]/50 hover:bg-card focus-visible:border-[color:var(--gold)] active:cursor-grabbing">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[color:var(--gold)]/12 text-primary ring-1 ring-inset ring-[color:var(--gold)]/30">
+          <m.icon className="size-[18px]" />
+        </span>
+        <span className="min-w-0 flex-1 truncate text-sm font-medium">{t(m.labelKey)}</span>
+        <kbd className="grid size-6 shrink-0 place-items-center rounded-md border border-[color:var(--gold)]/40 bg-[color:var(--gold)]/10 text-xs font-bold text-primary">{i + 1}</kbd>
+      </div>
+      {pinned && (
+        <button type="button" onClick={onRemove} title={t("launcher.unpin")} aria-label={`${t("launcher.unpin")} : ${t(m.labelKey)}`} className="absolute -right-1.5 -top-1.5 grid size-5 place-items-center rounded-full border bg-background text-muted-foreground opacity-0 transition hover:text-foreground focus-visible:opacity-100 group-hover/peek:opacity-100">
+          <X className="size-3" />
+        </button>
+      )}
+    </li>
+  );
+}
+
+/** The quick overlay: held keys show it, a long press leaves it open so the apps can be clicked, dragged into the order wanted, or opened with their number. */
 export function QuickPeek({ open, onDone }: { open: boolean; onDone: () => void }) {
   const { t } = useTranslation();
   const me = useMe();
   const can = useCan();
   const navigate = useNavigate();
+  const pins = usePins();
   const apps = useMemo(() => (open ? STAFF_MODULES.filter((m) => !m.upcoming && !m.hideInNav && moduleVisible(m, me, can)) : []), [open, me, can]);
   const list = useMemo(() => {
     if (!open) return [] as NavModule[];
     const usage = readUsage();
-    const pins = (me.preferences.launcherPins ?? []).map((k) => apps.find((m) => m.key === k)).filter((m): m is NavModule => !!m);
-    const rest = apps.filter((m) => !pins.includes(m)).sort((a, b) => (usage[b.key] ?? 0) - (usage[a.key] ?? 0));
-    return [...pins, ...rest].slice(0, 9);
-  }, [open, apps, me.preferences.launcherPins]);
+    const mine = pins.keys.map((k) => apps.find((m) => m.key === k)).filter((m): m is NavModule => !!m);
+    const rest = apps.filter((m) => !mine.includes(m)).sort((a, b) => (usage[b.key] ?? 0) - (usage[a.key] ?? 0));
+    return [...mine, ...rest].slice(0, 9);
+  }, [open, apps, pins.keys]);
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }));
+  const go = (m: NavModule) => {
+    navigate(m.path);
+    onDone();
+  };
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onDone();
+        return;
+      }
       const d = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1];
       const m = d ? list[Number(d) - 1] : undefined;
       if (!m) return;
       e.preventDefault();
-      navigate(m.path);
-      onDone();
+      go(m);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, list, navigate, onDone]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, list, onDone]);
+  const onDragEnd = (e: DragEndEvent) => {
+    if (!e.over || e.active.id === e.over.id) return;
+    const keys = list.map((m) => m.key);
+    const moved = arrayMove(keys, keys.indexOf(String(e.active.id)), keys.indexOf(String(e.over.id)));
+    // the order seen becomes yours (Mes apps); pins beyond the nine shown keep their place at the end
+    pins.set([...moved, ...pins.keys.filter((k) => !moved.includes(k))]);
+  };
   return createPortal(
     <AnimatePresence>
       {open && (
-        <motion.div
-          initial={{ opacity: 0, y: 14, scale: 0.97 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 8, scale: 0.98 }}
-          transition={{ duration: 0.12 }}
-          className="pointer-events-none fixed inset-0 z-[85] grid place-items-center"
-          aria-hidden
-        >
-          <div className="w-[min(560px,92vw)] rounded-3xl border border-[color:var(--gold)]/30 bg-background/90 p-4 shadow-[0_30px_120px_-30px_var(--gold)] backdrop-blur-2xl">
-            <ul className="grid grid-cols-3 gap-2.5">
-              {list.map((m, i) => (
-                <li key={m.key} className="relative flex items-center gap-2.5 rounded-2xl border bg-card/60 p-2.5">
-                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[color:var(--gold)]/12 text-primary ring-1 ring-inset ring-[color:var(--gold)]/30">
-                    <m.icon className="size-[18px]" />
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{t(m.labelKey)}</span>
-                  <kbd className="grid size-6 shrink-0 place-items-center rounded-md border border-[color:var(--gold)]/40 bg-[color:var(--gold)]/10 text-xs font-bold text-primary">{i + 1}</kbd>
-                </li>
-              ))}
-            </ul>
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.12 }} className="fixed inset-0 z-[85] grid place-items-center bg-black/35 backdrop-blur-[2px]" onMouseDown={(e) => e.target === e.currentTarget && onDone()}>
+          <motion.div initial={{ y: 14, scale: 0.97 }} animate={{ y: 0, scale: 1 }} exit={{ y: 8, scale: 0.98 }} transition={{ duration: 0.12 }} role="dialog" aria-label={t("launcher.open")} className="w-[min(560px,92vw)] rounded-3xl border border-[color:var(--gold)]/30 bg-background/92 p-4 shadow-[0_30px_120px_-30px_var(--gold)] backdrop-blur-2xl">
+            <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+              <SortableContext items={list.map((m) => m.key)} strategy={rectSortingStrategy}>
+                <ul className="grid grid-cols-3 gap-2.5">
+                  {list.map((m, i) => (
+                    <PeekItem key={m.key} m={m} i={i} pinned={pins.keys.includes(m.key)} onOpen={() => go(m)} onRemove={() => pins.toggle(m.key)} />
+                  ))}
+                </ul>
+              </SortableContext>
+            </DndContext>
             <p className="mt-3 text-center text-[11px] text-muted-foreground">{t("launcher.peekHint")}</p>
-          </div>
+          </motion.div>
         </motion.div>
       )}
     </AnimatePresence>,

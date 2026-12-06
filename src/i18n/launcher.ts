@@ -25,7 +25,7 @@ export const fr = {
     view: "Affichage",
     view_icons: "Icônes",
     view_list: "Liste",
-    peekHint: "Gardez Ctrl + L (ou Ctrl + Espace) enfoncé · appuyez sur un chiffre pour ouvrir · relâchez pour fermer · un tap rapide ouvre la recherche",
+    peekHint: "Cliquez une app ou appuyez sur son chiffre · glissez pour les réorganiser (votre ordre est gardé) · Échap ou clic à côté pour fermer",
     makeDefault: "Ouvrir avec le nouveau look par défaut (mon compte)",
   },
 };
@@ -55,7 +55,7 @@ export const en = {
     view: "View",
     view_icons: "Icons",
     view_list: "List",
-    peekHint: "Hold Ctrl + L (or Ctrl + Space) · press a number to open · let go to close · a quick tap opens the search",
+    peekHint: "Click an app or press its number · drag to rearrange (your order is kept) · Esc or click outside to close",
     makeDefault: "Open with the new look by default (my account)",
   },
 };

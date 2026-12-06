@@ -8,6 +8,19 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-05.16",
+    date: "2026-12-05",
+    sections: [
+      {
+        fr: "Navigation",
+        en: "Navigation",
+        items: [
+          { fr: "Un appui long sur Ctrl + L laisse l'aperçu des apps ouvert : cliquez une app ou appuyez sur son chiffre, Échap ou un clic à côté pour fermer. Glissez les apps pour changer leur ordre (et donc leur chiffre) ; la croix les retire.", en: "A long press on Ctrl + L leaves the apps overview open: click an app or press its number, Esc or a click outside to close. Drag the apps to change their order (and so their number); the cross removes them." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-05.15h",
     date: "2026-12-05",
     sections: [
