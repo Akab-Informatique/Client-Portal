@@ -2,7 +2,7 @@
 export const fr = {
   launcher: {
     open: "Applications",
-    openHint: "Ouvrir les applications (Alt + Espace)",
+    openHint: "Ouvrir les applications (tap Alt + Espace) · garder enfoncé pour l'aperçu rapide",
     searchPlaceholder: "Chercher une application…",
     pinned: "Mes apps",
     pinnedEmpty: "Ajoutez vos applications à « Mes apps » avec l'étoile : elles seront ici, à portée de main.",
@@ -21,13 +21,18 @@ export const fr = {
     toggleTitleOff: "Essayer le nouveau look : lanceur d'applications",
     preview: "aperçu",
     home: "Accueil",
+    view: "Affichage",
+    view_grid: "Cartes compactes",
+    view_icons: "Icônes",
+    view_list: "Liste",
+    peekHint: "Gardez Alt + Espace enfoncé · appuyez sur un chiffre pour ouvrir · relâchez pour fermer · un tap rapide ouvre la recherche",
     makeDefault: "Ouvrir avec le nouveau look par défaut (mon compte)",
   },
 };
 export const en = {
   launcher: {
     open: "Apps",
-    openHint: "Open the apps (Alt + Space)",
+    openHint: "Open the apps (tap Alt + Space) · hold for the quick view",
     searchPlaceholder: "Search an app…",
     pinned: "My apps",
     pinnedEmpty: "Add your apps to My apps with the star: they will be here, one click away.",
@@ -46,6 +51,11 @@ export const en = {
     toggleTitleOff: "Try the new look: app launcher",
     preview: "preview",
     home: "Home",
+    view: "View",
+    view_grid: "Compact cards",
+    view_icons: "Icons",
+    view_list: "List",
+    peekHint: "Hold Alt + Space · press a number to open · let go to close · a quick tap opens the search",
     makeDefault: "Open with the new look by default (my account)",
   },
 };

@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
 import { toast } from "sonner";
-import { LayoutGrid, Search, Sparkles, Star, X } from "lucide-react";
+import { Grid3x3, LayoutGrid, List, Search, Sparkles, Star, X } from "lucide-react";
 import { LogoMark } from "@/components/brand/Logo";
 import { NAV_SECTIONS, STAFF_MODULES, type NavModule } from "@/modules/registry";
 import { moduleVisible } from "@/modules/visible";
@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 
 const LOOK_KEY = "akab.look.launcher";
 const USAGE_KEY = "akab.launcher.usage";
+const VIEW_KEY = "akab.launcher.view";
 const LOOK_EVENT = "akab-look";
 
 /** Is the new look on (this computer)? */
@@ -182,6 +183,25 @@ export function AppLauncher({ open, onClose }: { open: boolean; onClose: () => v
   const input = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const [usage, setUsage] = useState<Record<string, number>>({});
+  // how the apps are laid out (per computer): compact cards, icons only, or a list
+  const [view, setViewState] = useState<"grid" | "icons" | "list">(() => {
+    const v = (() => {
+      try {
+        return localStorage.getItem(VIEW_KEY);
+      } catch {
+        return null;
+      }
+    })();
+    return v === "icons" || v === "list" ? v : "grid";
+  });
+  const setView = (v: "grid" | "icons" | "list") => {
+    setViewState(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      /* ignore */
+    }
+  };
   // the new look as the default of this account (a computer's own choice still wins on that computer)
   const [isDefault, setIsDefault] = useState(me.preferences.look === "launcher");
   useEffect(() => setIsDefault(me.preferences.look === "launcher"), [me.preferences.look]);
@@ -271,54 +291,71 @@ export function AppLauncher({ open, onClose }: { open: boolean; onClose: () => v
     }
   };
 
-  const Tile = ({ m, big = false }: { m: NavModule; big?: boolean }) => {
+  const Tile = ({ m }: { m: NavModule; big?: boolean }) => {
     const pinnedNow = pins.keys.includes(m.key);
     const sec = NAV_SECTIONS.find((s) => s.key === m.section);
     const count = m.badge === "opps" ? oppsNew : 0;
+    const on = current === m.key;
+    const icon = (size: string, ico: string) => (
+      <span className={cn("relative grid shrink-0 place-items-center bg-gradient-to-br from-[color:var(--gold-light)]/25 via-[color:var(--gold)]/15 to-[color:var(--gold-2)]/10 text-primary ring-1 ring-inset ring-[color:var(--gold)]/30", size)}>
+        <m.icon className={ico} />
+        {count > 0 && <span className="absolute -right-1.5 -top-1.5 grid min-w-4 place-items-center rounded-full bg-grad-gold px-1 text-[9px] font-bold text-[#1a1204]">{count}</span>}
+      </span>
+    );
+    const star = (cls: string) => (
+      <button
+        type="button"
+        onClick={() => pins.toggle(m.key)}
+        title={t(pinnedNow ? "launcher.unpin" : "launcher.pin")}
+        aria-label={`${t(pinnedNow ? "launcher.unpin" : "launcher.pin")} : ${t(m.labelKey)}`}
+        aria-pressed={pinnedNow}
+        className={cn("absolute grid size-6 place-items-center rounded-md text-muted-foreground opacity-0 transition hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/tile:opacity-100", pinnedNow && "text-[color:var(--gold)] opacity-100 hover:text-[color:var(--gold)]", cls)}
+      >
+        <Star className={cn("size-3", pinnedNow && "fill-current")} />
+      </button>
+    );
+    const base = "outline-none transition focus-visible:border-[color:var(--gold)] focus-visible:ring-2 focus-visible:ring-[color:var(--gold)]/40";
+    const open = { "data-app": true, onClick: () => launch(m), onMouseEnter: () => preloadRoute(m.path, qc), onFocus: () => preloadRoute(m.path, qc) };
+    if (view === "list")
+      return (
+        <li className="group/tile relative">
+          <button type="button" {...open} className={cn(base, "flex w-full items-center gap-3 rounded-lg border border-transparent px-2.5 py-1.5 text-left hover:border-[color:var(--gold)]/30 hover:bg-card", on && "border-[color:var(--gold)]/30 bg-[color:var(--gold)]/[0.06]")}>
+            {icon("size-7 rounded-md", "size-3.5")}
+            <span className="min-w-0 flex-1 truncate text-sm font-medium">{t(m.labelKey)}</span>
+            {sec && <span className="hidden w-36 truncate text-xs text-muted-foreground sm:block">{t(sec.labelKey)}</span>}
+            {(usage[m.key] ?? 0) > 1 && <span className="hidden w-24 text-right text-[11px] tabular-nums text-muted-foreground md:block">{t("launcher.opens", { count: usage[m.key] })}</span>}
+            {on && <span className="size-1.5 rounded-full bg-grad-gold shadow-[0_0_8px_var(--gold)]" aria-hidden />}
+            <span className="w-6" />
+          </button>
+          {star("right-2 top-1/2 -translate-y-1/2")}
+        </li>
+      );
+    if (view === "icons")
+      return (
+        <li className="group/tile relative">
+          <button type="button" {...open} className={cn(base, "flex w-full flex-col items-center gap-1.5 rounded-xl border border-transparent px-1 py-2.5 hover:border-[color:var(--gold)]/30 hover:bg-card", on && "border-[color:var(--gold)]/30 bg-[color:var(--gold)]/[0.06]")}>
+            {icon("size-11 rounded-xl", "size-5")}
+            <span className="line-clamp-2 w-full text-center text-[11px] font-medium leading-tight">{t(m.labelKey)}</span>
+          </button>
+          {star("right-0.5 top-0.5")}
+        </li>
+      );
     return (
       <li className="group/tile relative">
-        <button
-          type="button"
-          data-app
-          onClick={() => launch(m)}
-          onMouseEnter={() => preloadRoute(m.path, qc)}
-          onFocus={() => preloadRoute(m.path, qc)}
-          className={cn(
-            "relative flex w-full flex-col items-start gap-3 rounded-2xl border bg-card/50 p-3.5 text-left outline-none transition",
-            "hover:-translate-y-0.5 hover:border-[color:var(--gold)]/50 hover:bg-card hover:shadow-[0_12px_30px_-14px_var(--gold)] focus-visible:border-[color:var(--gold)] focus-visible:ring-2 focus-visible:ring-[color:var(--gold)]/40",
-            current === m.key && "border-[color:var(--gold)]/40 bg-[color:var(--gold)]/[0.06]",
-            big ? "min-h-[7.5rem]" : "min-h-[6.5rem]",
-          )}
-        >
-          <span className="relative grid size-11 place-items-center rounded-xl bg-gradient-to-br from-[color:var(--gold-light)]/25 via-[color:var(--gold)]/15 to-[color:var(--gold-2)]/10 text-primary ring-1 ring-inset ring-[color:var(--gold)]/30">
-            <m.icon className="size-5" />
-            {count > 0 && <span className="absolute -right-1.5 -top-1.5 grid min-w-5 place-items-center rounded-full bg-grad-gold px-1 text-[10px] font-bold text-[#1a1204]">{count}</span>}
+        <button type="button" {...open} className={cn(base, "flex w-full items-center gap-2.5 rounded-xl border bg-card/50 px-2.5 py-2 text-left hover:border-[color:var(--gold)]/50 hover:bg-card", on && "border-[color:var(--gold)]/40 bg-[color:var(--gold)]/[0.06]")}>
+          {icon("size-8 rounded-lg", "size-4")}
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13px] font-semibold leading-tight">{t(m.labelKey)}</span>
+            {sec && <span className="block truncate text-[10px] text-muted-foreground">{t(sec.labelKey)}</span>}
           </span>
-          <span className="min-w-0 max-w-full">
-            <span className="block truncate text-sm font-semibold leading-tight">{t(m.labelKey)}</span>
-            {sec && <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{t(sec.labelKey)}</span>}
-          </span>
-          {current === m.key && <span className="absolute right-3 top-3.5 size-1.5 rounded-full bg-grad-gold shadow-[0_0_8px_var(--gold)]" aria-hidden />}
+          {on && <span className="size-1.5 shrink-0 rounded-full bg-grad-gold shadow-[0_0_8px_var(--gold)]" aria-hidden />}
         </button>
-        <button
-          type="button"
-          onClick={() => pins.toggle(m.key)}
-          title={t(pinnedNow ? "launcher.unpin" : "launcher.pin")}
-          aria-label={`${t(pinnedNow ? "launcher.unpin" : "launcher.pin")} : ${t(m.labelKey)}`}
-          aria-pressed={pinnedNow}
-          className={cn(
-            "absolute right-2 top-2 grid size-7 place-items-center rounded-md text-muted-foreground opacity-0 transition hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover/tile:opacity-100",
-            pinnedNow && "text-[color:var(--gold)] opacity-100 hover:text-[color:var(--gold)]",
-            current === m.key && "right-6",
-          )}
-        >
-          <Star className={cn("size-3.5", pinnedNow && "fill-current")} />
-        </button>
+        {star("right-1 top-1")}
       </li>
     );
   };
 
-  const grid = "grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5";
+  const grid = view === "list" ? "flex flex-col gap-0.5" : view === "icons" ? "grid grid-cols-4 gap-1 sm:grid-cols-6 lg:grid-cols-8 xl:grid-cols-9" : "grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4";
   const Heading = ({ children, extra }: { children: React.ReactNode; extra?: React.ReactNode }) => (
     <h3 className="mb-2.5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
       {children}
@@ -353,6 +390,13 @@ export function AppLauncher({ open, onClose }: { open: boolean; onClose: () => v
                   className="h-12 w-full rounded-xl border bg-card/70 pl-10 pr-4 text-base outline-none transition placeholder:text-muted-foreground focus:border-[color:var(--gold)]/60 focus:ring-2 focus:ring-[color:var(--gold)]/25"
                 />
               </div>
+              <div className="hidden items-center rounded-xl border p-0.5 sm:flex" role="group" aria-label={t("launcher.view")}>
+                {([["grid", LayoutGrid], ["icons", Grid3x3], ["list", List]] as const).map(([k, Ico]) => (
+                  <button key={k} type="button" aria-pressed={view === k} title={t(`launcher.view_${k}`)} onClick={() => setView(k)} className={cn("grid size-8 place-items-center rounded-lg text-muted-foreground transition hover:text-foreground", view === k && "bg-[color:var(--gold)]/15 text-primary")}>
+                    <Ico className="size-4" />
+                  </button>
+                ))}
+              </div>
               <button type="button" onClick={onClose} aria-label="Esc" className="grid size-10 place-items-center rounded-xl border text-muted-foreground transition hover:bg-accent hover:text-foreground">
                 <X className="size-4" />
               </button>
@@ -373,7 +417,7 @@ export function AppLauncher({ open, onClose }: { open: boolean; onClose: () => v
                   <p className="py-16 text-center text-muted-foreground">{t("launcher.noResults", { q: q.trim() })}</p>
                 )
               ) : (
-                <div className="space-y-9">
+                <div className="space-y-6">
                   <section>
                     <Heading extra={<Star className="size-3 fill-current text-[color:var(--gold)]" />}>{t("launcher.pinned")}</Heading>
                     {pinned.length ? (
@@ -400,7 +444,7 @@ export function AppLauncher({ open, onClose }: { open: boolean; onClose: () => v
                   </section>
                   <section>
                     <Heading>{t("launcher.all")}</Heading>
-                    <div className="space-y-6">
+                    <div className="space-y-4">
                       {sections.map((s) => (
                         <div key={s.key}>
                           <p className="mb-2 text-xs font-medium text-muted-foreground/90">{t(s.labelKey)}</p>
@@ -425,6 +469,119 @@ export function AppLauncher({ open, onClose }: { open: boolean; onClose: () => v
             </div>
           </motion.div>
         </div>
+      )}
+    </AnimatePresence>,
+    document.body,
+  );
+}
+
+/**
+ * Quick keys (new look only): HOLD Alt + Space and a light overlay shows your apps — Mes apps first, then the most used —
+ * each with a number; press 1–9 while holding to jump there; letting go hides it. A quick tap opens the full launcher
+ * (search) instead. Returns what the layout needs: the overlay's state and the launcher toggle.
+ */
+export function useQuickKeys(enabled: boolean, toggleLauncher: () => void) {
+  const [peek, setPeek] = useState(false);
+  const state = useRef({ down: 0, used: false, held: false });
+  useEffect(() => {
+    if (!enabled) {
+      setPeek(false);
+      return;
+    }
+    const s = state.current;
+    const HOLD_MS = 220;
+    let timer: number | undefined;
+    const end = () => {
+      window.clearTimeout(timer);
+      if (!s.held) return;
+      const quick = Date.now() - s.down < HOLD_MS && !s.used;
+      s.held = false;
+      s.used = false;
+      setPeek(false);
+      if (quick) toggleLauncher();
+    };
+    const down = (e: KeyboardEvent) => {
+      if (e.altKey && e.code === "Space") {
+        e.preventDefault();
+        if (e.repeat || s.held) return;
+        s.held = true;
+        s.used = false;
+        s.down = Date.now();
+        // the overlay shows once the key has been held a moment (a tap does not flash it)
+        timer = window.setTimeout(() => s.held && setPeek(true), HOLD_MS);
+      } else if (s.held && /^(Digit|Numpad)[1-9]$/.test(e.code)) {
+        s.used = true; // QuickPeek reads the digit; the tap must not open the launcher afterwards
+      }
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code === "Space" || e.key === "Alt") end();
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", end);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", end);
+    };
+  }, [enabled, toggleLauncher]);
+  return { peek, hidePeek: () => setPeek(false) };
+}
+
+/** The overlay shown while the quick keys are held. */
+export function QuickPeek({ open, onDone }: { open: boolean; onDone: () => void }) {
+  const { t } = useTranslation();
+  const me = useMe();
+  const can = useCan();
+  const navigate = useNavigate();
+  const apps = useMemo(() => (open ? STAFF_MODULES.filter((m) => !m.upcoming && !m.hideInNav && moduleVisible(m, me, can)) : []), [open, me, can]);
+  const list = useMemo(() => {
+    if (!open) return [] as NavModule[];
+    const usage = readUsage();
+    const pins = (me.preferences.launcherPins ?? []).map((k) => apps.find((m) => m.key === k)).filter((m): m is NavModule => !!m);
+    const rest = apps.filter((m) => !pins.includes(m)).sort((a, b) => (usage[b.key] ?? 0) - (usage[a.key] ?? 0));
+    return [...pins, ...rest].slice(0, 9);
+  }, [open, apps, me.preferences.launcherPins]);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      const d = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1];
+      const m = d ? list[Number(d) - 1] : undefined;
+      if (!m) return;
+      e.preventDefault();
+      navigate(m.path);
+      onDone();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, list, navigate, onDone]);
+  return createPortal(
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0, y: 14, scale: 0.97 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          exit={{ opacity: 0, y: 8, scale: 0.98 }}
+          transition={{ duration: 0.12 }}
+          className="pointer-events-none fixed inset-0 z-[85] grid place-items-center"
+          aria-hidden
+        >
+          <div className="w-[min(560px,92vw)] rounded-3xl border border-[color:var(--gold)]/30 bg-background/90 p-4 shadow-[0_30px_120px_-30px_var(--gold)] backdrop-blur-2xl">
+            <ul className="grid grid-cols-3 gap-2.5">
+              {list.map((m, i) => (
+                <li key={m.key} className="relative flex items-center gap-2.5 rounded-2xl border bg-card/60 p-2.5">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-[color:var(--gold)]/12 text-primary ring-1 ring-inset ring-[color:var(--gold)]/30">
+                    <m.icon className="size-[18px]" />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{t(m.labelKey)}</span>
+                  <kbd className="grid size-6 shrink-0 place-items-center rounded-md border border-[color:var(--gold)]/40 bg-[color:var(--gold)]/10 text-xs font-bold text-primary">{i + 1}</kbd>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-3 text-center text-[11px] text-muted-foreground">{t("launcher.peekHint")}</p>
+          </div>
+        </motion.div>
       )}
     </AnimatePresence>,
     document.body,

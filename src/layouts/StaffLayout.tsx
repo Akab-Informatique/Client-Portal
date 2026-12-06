@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useEffect, useState } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { motion } from "motion/react";
@@ -24,7 +24,7 @@ import { LanguageToggle } from "@/components/LanguageToggle";
 import { CommandPalette } from "@/components/CommandPalette";
 import { AssistantButton } from "@/components/assistant/AssistantButton";
 import { WhatsNewButton } from "@/components/WhatsNew";
-import { AppLauncher, CurrentApp, LauncherButton, LookToggle, useNewLook, useUsageTracker } from "@/components/AppLauncher";
+import { AppLauncher, CurrentApp, LauncherButton, LookToggle, QuickPeek, useNewLook, useQuickKeys, useUsageTracker } from "@/components/AppLauncher";
 import { TodoBar } from "@/pages/pipeline/TodoBar";
 import { PhoneProvider } from "@/lib/phone/context";
 import { CallCard } from "@/pages/phone/CallCard";
@@ -115,17 +115,8 @@ export function StaffLayout() {
   }, [collapsed]);
   useEffect(() => setMobileOpen(false), [location.pathname]);
   useEffect(() => setLauncherOpen(false), [location.pathname]);
-  useEffect(() => {
-    if (!newLook) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.altKey && e.code === "Space") {
-        e.preventDefault();
-        setLauncherOpen((o) => !o);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [newLook]);
+  const toggleLauncher = useCallback(() => setLauncherOpen((o) => !o), []);
+  const { peek, hidePeek } = useQuickKeys(newLook && !launcherOpen, toggleLauncher);
   useEffect(() => preloadPagesWhenIdle(), []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -186,6 +177,7 @@ export function StaffLayout() {
       </div>
 
       {newLook && <AppLauncher open={launcherOpen} onClose={() => setLauncherOpen(false)} />}
+      {newLook && <QuickPeek open={peek} onDone={hidePeek} />}
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
       {me.isAdmin && adminSection !== null && (
         <Suspense fallback={null}>

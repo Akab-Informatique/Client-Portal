@@ -8,6 +8,20 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-05.11",
+    date: "2026-12-05",
+    sections: [
+      {
+        fr: "Navigation",
+        en: "Navigation",
+        items: [
+          { fr: "Nouveau look : gardez Alt + Espace enfoncé pour voir vos apps avec un chiffre chacune (1 à 9 pour ouvrir), relâchez pour fermer ; un tap rapide ouvre la recherche.", en: "New look: hold Alt + Space to see your apps with a number each (1 to 9 to open), let go to close; a quick tap opens the search." },
+          { fr: "Le lanceur est plus compact et s'affiche en cartes compactes, en icônes ou en liste (boutons en haut de la fenêtre).", en: "The launcher is more compact and shows as compact cards, icons or a list (buttons at the top of the window)." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-05.10q",
     date: "2026-12-05",
     sections: [
