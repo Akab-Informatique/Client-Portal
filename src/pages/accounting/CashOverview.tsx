@@ -28,6 +28,7 @@ export type CashFlowData = {
   endCents: number;
   lowest: { date: string; balanceCents: number };
   shortfall: { date: string; balanceCents: number } | null;
+  credit: { owedCents: number | null; limitCents: number | null; availableCents: number | null; status: "ok" | "covered" | "short"; repay: { monthlyCents: number; monthsToRepay: number | null } };
   ap: { quickbooksCents: number; portalCents: number; differenceCents: number; ok: boolean } | null;
   pendingDetections: number;
   cards: CardAcc[];
@@ -195,16 +196,55 @@ export function CashOverview() {
         </p>
       )}
 
-      <div className={cn("flex items-start gap-3 rounded-2xl border p-4", d.shortfall ? "border-red-500/50 bg-red-500/10" : "border-emerald-500/40 bg-emerald-500/10")}>
-        {d.shortfall ? <CircleAlert className="mt-0.5 size-5 shrink-0 text-red-300" /> : <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-300" />}
+      <section className="glass space-y-1 rounded-2xl border p-5">
+        <h2 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("cashFlow.repay.title")}</h2>
+        {d.credit.owedCents === null ? (
+          <p className="text-xs text-muted-foreground">{t("cashFlow.repay.hint")}</p>
+        ) : (
+          <dl className="grid gap-3 text-sm sm:grid-cols-4">
+            <div>
+              <dt className="text-xs text-muted-foreground">{t("cashFlow.repay.owed")}</dt>
+              <dd className="font-semibold tabular-nums">{money(d.credit.owedCents, lang)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">{t("cashFlow.repay.available")}</dt>
+              <dd className="font-semibold tabular-nums">{d.credit.availableCents === null ? "—" : money(d.credit.availableCents, lang)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">{t("cashFlow.repay.monthly")}</dt>
+              <dd className="font-semibold tabular-nums">{money(d.credit.repay.monthlyCents, lang)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted-foreground">{t("cashFlow.repay.months")}</dt>
+              <dd className="font-semibold tabular-nums">{d.credit.repay.monthsToRepay ?? "—"}</dd>
+            </div>
+          </dl>
+        )}
+      </section>
+
+      <div className={cn("flex items-start gap-3 rounded-2xl border p-4", d.credit.status === "short" ? "border-red-500/50 bg-red-500/10" : d.credit.status === "covered" ? "border-amber-500/50 bg-amber-500/10" : "border-emerald-500/40 bg-emerald-500/10")}>
+        {d.credit.status === "short" ? <CircleAlert className="mt-0.5 size-5 shrink-0 text-red-300" /> : d.credit.status === "covered" ? <CircleAlert className="mt-0.5 size-5 shrink-0 text-amber-300" /> : <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-300" />}
         <div className="text-sm">
-          {d.shortfall ? (
+          {d.credit.status === "short" && d.shortfall ? (
             <>
               <p className="font-semibold text-red-200">{t("cashFlow.verdict.short", { date: shortDate(d.shortfall.date), amount: money(d.shortfall.balanceCents, lang) })}</p>
               <p className="text-muted-foreground">{t("cashFlow.verdict.shortHint", { date: shortDate(d.lowest.date), amount: money(d.lowest.balanceCents, lang) })}</p>
             </>
+          ) : d.credit.status === "covered" && d.shortfall ? (
+            <p className="font-semibold text-amber-200">{t("cashFlow.verdict.covered", { date: shortDate(d.shortfall.date), amount: money(d.lowest.balanceCents, lang), available: money(d.credit.availableCents ?? 0, lang) })}</p>
           ) : (
-            <p className="font-semibold text-emerald-200">{t("cashFlow.verdict.ok", { amount: money(d.lowest.balanceCents, lang), date: shortDate(d.lowest.date) })}</p>
+            <>
+              <p className="font-semibold text-emerald-200">{t("cashFlow.verdict.ok", { amount: money(d.lowest.balanceCents, lang), date: shortDate(d.lowest.date) })}</p>
+              {d.credit.owedCents !== null && (
+                <p className="text-muted-foreground">
+                  {d.credit.owedCents <= 0
+                    ? t("cashFlow.verdict.repayNone")
+                    : d.credit.repay.monthlyCents > 0
+                      ? t("cashFlow.verdict.repay", { amount: money(d.credit.repay.monthlyCents, lang), debt: money(d.credit.owedCents, lang), months: d.credit.repay.monthsToRepay ?? 0 })
+                      : t("cashFlow.verdict.repayNoRoom")}
+                </p>
+              )}
+            </>
           )}
         </div>
         <dl className="ml-auto hidden shrink-0 gap-6 text-right text-xs sm:flex">
@@ -218,7 +258,7 @@ export function CashOverview() {
           </div>
           <div>
             <dt className="text-muted-foreground">{t("cashFlow.totals.end")}</dt>
-            <dd className={cn("text-base font-semibold tabular-nums", d.endCents < 0 && "text-red-300")}>{money(d.endCents, lang)}</dd>
+            <dd className={cn("text-base font-semibold tabular-nums", d.endCents < 0 && (d.credit.status === "short" ? "text-red-300" : "text-amber-300"))}>{money(d.endCents, lang)}</dd>
           </div>
         </dl>
       </div>
@@ -230,7 +270,7 @@ export function CashOverview() {
         </div>
         <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {d.months.map((m, i) => (
-            <MonthTile key={m.month} m={m} current={i === 0} active={m.month === month} lang={lang} locale={locale} onPick={() => setMonth(m.month === month ? null : m.month)} />
+            <MonthTile key={m.month} m={m} current={i === 0} active={m.month === month} covered={d.credit.status !== "short"} lang={lang} locale={locale} onPick={() => setMonth(m.month === month ? null : m.month)} />
           ))}
         </ul>
         {(d.leftOut.noDueIn > 0 || d.leftOut.noDueOut > 0) && <p className="text-xs text-muted-foreground">{t("cashFlow.leftOut", { in: money(d.leftOut.noDueIn, lang), out: money(d.leftOut.noDueOut, lang), beyond: "" })}</p>}
@@ -242,7 +282,7 @@ export function CashOverview() {
   );
 }
 
-function MonthTile({ m, current, active, lang, locale, onPick }: { m: MonthCard; current: boolean; active: boolean; lang: string; locale: string; onPick: () => void }) {
+function MonthTile({ m, current, active, covered, lang, locale, onPick }: { m: MonthCard; current: boolean; active: boolean; covered: boolean; lang: string; locale: string; onPick: () => void }) {
   const { t } = useTranslation();
   const max = Math.max(m.inCents, m.outCents, 1);
   return (
@@ -253,13 +293,13 @@ function MonthTile({ m, current, active, lang, locale, onPick }: { m: MonthCard;
         aria-pressed={active}
         className={cn(
           "glass group flex h-full w-full flex-col gap-2 rounded-2xl border p-4 text-left transition hover:-translate-y-px hover:border-[color:var(--gold)]/60 active:translate-y-0",
-          m.short && "border-red-500/50",
+          m.short && (covered ? "border-amber-500/50" : "border-red-500/50"),
           active && "ring-2 ring-[color:var(--gold)]",
         )}
       >
         <span className="flex items-center justify-between gap-2">
           <span className="text-sm font-semibold capitalize">{monthName(m.month, locale)}</span>
-          {current ? <span className="rounded-full bg-[color:var(--gold)]/20 px-2 py-0.5 text-[10px] font-medium text-primary">{t("cashFlow.months.current")}</span> : m.short ? <span className="rounded-full bg-red-500/20 px-2 py-0.5 text-[10px] font-medium text-red-300">{t("cashFlow.months.short")}</span> : null}
+          {current ? <span className="rounded-full bg-[color:var(--gold)]/20 px-2 py-0.5 text-[10px] font-medium text-primary">{t("cashFlow.months.current")}</span> : m.short ? <span className={cn("rounded-full px-2 py-0.5 text-[10px] font-medium", covered ? "bg-amber-500/20 text-amber-300" : "bg-red-500/20 text-red-300")}>{t("cashFlow.months.short")}</span> : null}
         </span>
         <span>
           <span className="block text-[11px] text-muted-foreground">{t("cashFlow.months.out")}</span>
@@ -284,7 +324,7 @@ function MonthTile({ m, current, active, lang, locale, onPick }: { m: MonthCard;
         <span className="mt-auto flex items-baseline justify-between gap-2 border-t pt-2 text-xs">
           <span className="tabular-nums text-muted-foreground">{whole(m.startCents, locale)}</span>
           <span className="text-muted-foreground">→</span>
-          <span className={cn("font-semibold tabular-nums", m.endCents < 0 && "text-red-300")}>{whole(m.endCents, locale)}</span>
+          <span className={cn("font-semibold tabular-nums", m.endCents < 0 && (covered ? "text-amber-300" : "text-red-300"))}>{whole(m.endCents, locale)}</span>
         </span>
       </button>
     </li>

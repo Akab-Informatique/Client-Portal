@@ -8,6 +8,21 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-06.cf2",
+    date: "2026-12-06",
+    sections: [
+      {
+        fr: "Suivi du cash flow",
+        en: "Cash flow tracking",
+        items: [
+          { fr: "Le verdict tient compte du crédit disponible : si le compte passe sous 0 mais que la carte et la marge le couvrent, c'est en orange (couvert), plus en rouge. Le rouge reste seulement quand même le crédit ne suffit pas.", en: "The verdict counts the credit available: when the account would go below 0 but the card and the line cover it, it shows amber (covered), no longer red. Red stays only when even the credit is not enough." },
+          { fr: "Nouvelle carte « Remboursement carte et marge » : ce que tu dois, le crédit disponible, combien tu peux rembourser chaque mois sans jamais passer sous 0, et en combien de mois.", en: "New \"Card and line repayment\" card: what you owe, the credit available, how much you can repay each month without ever going below 0, and in how many months." },
+          { fr: "Les lignes de contrat Azure, à montant variable ou au prix bouche-trou (99 999 $) ne comptent plus comme argent qui rentre.", en: "Azure, variable-amount and placeholder-priced (99,999 $) contract lines no longer count as money in." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-06.cf1",
     date: "2026-12-06",
     sections: [

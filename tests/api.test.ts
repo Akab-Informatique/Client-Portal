@@ -15865,3 +15865,44 @@ describe("cash actuals: real transactions imported from statements", () => {
     expect(del.json.deletedLines).toBe(7);
   });
 });
+
+describe("cash flow: credit outlook and contract lines with a placeholder price", () => {
+  it("creditOutlook: ok, covered by the room on the card, short, and the repay figure", async () => {
+    const { creditOutlook } = await import("../server/lib/cashFlow.ts");
+    const accts = [{ limitCents: 1_000_000, balanceCents: 400_000 }, { limitCents: 500_000, balanceCents: 500_000 }];
+    const months = (ends: number[]) => ends.map((endCents) => ({ endCents }));
+    // positive all along: ok, repay = min(end_k / k) = 100 000 / 3 -> 33 333; debt 900 000 -> 28 months
+    const ok = creditOutlook(accts, months([100_000, 200_000, 100_000]), 50_000, 50_000);
+    expect(ok).toMatchObject({ status: "ok", owedCents: 900_000, limitCents: 1_500_000, availableCents: 600_000, repay: { monthlyCents: 33_333, monthsToRepay: 28 } });
+    // lowest -300 000 is within the 600 000 of room: covered, and nothing can be repaid
+    const cov = creditOutlook(accts, months([-300_000, 10_000]), 50_000, -300_000);
+    expect(cov.status).toBe("covered");
+    expect(cov.repay).toEqual({ monthlyCents: 0, monthsToRepay: null });
+    // beyond the room, or no credit known: short
+    expect(creditOutlook(accts, months([-700_000]), 50_000, -700_000).status).toBe("short");
+    const none = creditOutlook([], months([-1]), 0, -1);
+    expect(none).toMatchObject({ status: "short", availableCents: null, owedCents: null });
+  });
+
+  it("the forecast leaves out variable-amount, Azure and placeholder-price contract lines (counted in leftOut.variableContractLines)", async () => {
+    resetRateLimit("login:ip:unknown");
+    const admin = await signIn("admin@akab.local");
+    await db().delete(schema.recurringPayments);
+    const [cl] = await db().insert(schema.clients).values({ name: "Zz Azure inc." }).returning();
+    const [k] = await db().insert(schema.clientContracts).values({ clientId: cl.id, name: "Zz Services Azure", billingMode: "monthly", typeKey: "recurring", startDate: "2025-01-01", endDate: "2035-12-31", billingPeriod: "monthly" }).returning();
+    const [svc] = await db().insert(schema.services).values({ name: "Zz Consommation", kind: "recurring", priceCents: 100, variableAmount: true } as any).returning();
+    const base = { contractId: k.id, kind: "recurring", addedOn: "2025-01-01" };
+    await db().insert(schema.contractServices).values([
+      { ...base, name: "Zz Ligne normale", priceCents: 123_400 },
+      { ...base, name: "Zz Microsoft Azure", priceCents: 5_000 },
+      { ...base, name: "Zz Variable", priceCents: 5_000, serviceId: svc.id },
+      { ...base, name: "Zz Placeholder", priceCents: 9_999_900 },
+    ]);
+    const r = (await admin.get("/api/cash-flow")).json;
+    expect(r.leftOut.variableContractLines).toBeGreaterThanOrEqual(3);
+    const month = r.months[3].month;
+    const days = (await admin.get(`/api/cash-flow?month=${month}`)).json.days as any[];
+    const ev = days.flatMap((d) => d.events).filter((e: any) => e.ref === `k:${k.id}`);
+    expect(ev.reduce((x: number, e: any) => x + e.cents, 0)).toBe(123_400);
+  });
+});

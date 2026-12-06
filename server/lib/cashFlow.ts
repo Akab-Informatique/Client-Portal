@@ -11,6 +11,7 @@ import { nonRecurringCard, otherSpending } from "./cashStatements.ts";
 import { actuals } from "./cashActuals.ts";
 import { billsSummary } from "./vendorBills.ts";
 import { apCheck } from "./apCheck.ts";
+import { PLACEHOLDER_CENTS } from "./billables.ts";
 
 /**
  * Cash flow (Accounting, Suivi du cash flow): twelve months from today, month by month and day by day, starting from
@@ -121,7 +122,7 @@ async function cardPayments(months: { month: string }[], today: string, dueDay: 
 }
 
 /** What the active contracts will charge on dates after today (before taxes), as money expected on the charge day plus the clients' usual delay. */
-async function contractEvents(s: ForecastSettings, today: string, horizon: string): Promise<ForecastEvent[]> {
+async function contractEvents(s: ForecastSettings, today: string, horizon: string): Promise<{ events: ForecastEvent[]; variableLines: number }> {
   const d = db();
   const rows = (
     await d
@@ -130,8 +131,14 @@ async function contractEvents(s: ForecastSettings, today: string, horizon: strin
       .innerJoin(schema.clients, eq(schema.clients.id, schema.clientContracts.clientId))
       .where(and(eq(schema.clientContracts.active, true), eq(schema.clients.active, true), isNotNull(schema.clientContracts.startDate), isNotNull(schema.clientContracts.endDate)))
   ).filter((r) => !r.k.bankPrepaid);
-  if (!rows.length) return [];
-  const lines = await d.select().from(schema.contractServices);
+  if (!rows.length) return { events: [], variableLines: 0 };
+  const allLines = await d.select().from(schema.contractServices);
+  // lines whose amount is typed each month (or that carry a placeholder price, Azure) are not forecast
+  const varIds = new Set((await d.select({ id: schema.services.id }).from(schema.services).where(eq(schema.services.variableAmount, true))).map((r) => r.id));
+  const plain = (x: string) => x.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const isVariable = (l: (typeof allLines)[number]) => (l.serviceId != null && varIds.has(l.serviceId)) || plain(l.name).includes("azure") || l.priceCents >= PLACEHOLDER_CENTS;
+  const lines = allLines.filter((l) => !isVariable(l));
+  const variableLines = allLines.length - lines.length;
   // charge dates already in Approbation (or invoiced) are not expected a second time
   const made = new Set<string>();
   for (const r of await d.select({ sourceId: schema.billingItems.sourceId }).from(schema.billingItems).where(like(schema.billingItems.sourceId, "contract:%"))) {
@@ -155,7 +162,7 @@ async function contractEvents(s: ForecastSettings, today: string, horizon: strin
       out.push({ kind: "in", date, cents: e.amountCents, label: `${client} · ${k.name}`, ref: `k:${k.id}`, late: false, category: "contracts", estimated: true });
     }
   }
-  return out;
+  return { events: out, variableLines };
 }
 
 export type MonthCard = {
@@ -172,7 +179,28 @@ export type MonthCard = {
   lowestCents: number;
   byCategory: Record<FlowCategory, number>;
 };
-export type FlowDay = { date: string; inCents: number; outCents: number; balanceCents: number; past: boolean; events: ForecastEvent[] };
+/** Is a negative bank balance covered by the room left on the cards and the credit line, and what can be repaid each month. */
+export function creditOutlook(
+  accts: { limitCents: number | null; balanceCents: number | null }[],
+  months: { endCents: number }[],
+  cashNowCents: number,
+  lowestCents: number,
+) {
+  const withBal = accts.filter((a) => a.balanceCents != null);
+  const owedCents = withBal.reduce((x, a) => x + (a.balanceCents ?? 0), 0);
+  const limitCents = withBal.reduce((x, a) => x + (a.limitCents ?? 0), 0);
+  const both = accts.filter((a) => a.balanceCents != null && a.limitCents != null);
+  const availableCents = both.length ? both.reduce((x, a) => x + Math.max(0, (a.limitCents ?? 0) - (a.balanceCents ?? 0)), 0) : null;
+  const status: "ok" | "covered" | "short" = lowestCents >= 0 ? "ok" : availableCents != null && -lowestCents <= availableCents ? "covered" : "short";
+  let monthlyCents = 0;
+  if (cashNowCents >= 0 && months.every((m) => m.endCents >= 0)) {
+    monthlyCents = Math.max(0, Math.floor(Math.min(...months.map((m, i) => m.endCents / (i + 1)))));
+  }
+  const monthsToRepay = monthlyCents > 0 && owedCents > 0 ? Math.ceil(owedCents / monthlyCents) : null;
+  return { owedCents: withBal.length ? owedCents : null, limitCents: withBal.length ? limitCents : null, availableCents, status, repay: { monthlyCents, monthsToRepay } };
+}
+
+export type FlowDay ={ date: string; inCents: number; outCents: number; balanceCents: number; past: boolean; events: ForecastEvent[] };
 
 const CATS: FlowCategory[] = ["bills", "recurring", "detected", "payroll", "invoices", "contracts", "card", "average"];
 
@@ -189,7 +217,8 @@ export async function cashFlow(opts: { month?: string; today?: string; forceCash
   const cardEvents = [...base.events, ...detected].filter((e) => e.card && e.date <= horizon);
   const cardPay = await cardPayments(months, today, s.cardDueDay, cardEvents);
   const bankOther = await bankOtherEvents(months, today, base.payroll.cents > 0);
-  const all: ForecastEvent[] = [...base.events, ...detected, ...cardPay.events, ...bankOther.events, ...(await contractEvents(s, today, horizon))];
+  const contracts = await contractEvents(s, today, horizon);
+  const all: ForecastEvent[] = [...base.events, ...detected, ...cardPay.events, ...bankOther.events, ...contracts.events];
   // order inside a day: money in first, then payroll / DAS, fixed payments, vendors, the card, the credit line
   const inside = all.filter((e) => e.date <= horizon && (e.date >= today || e.card)).sort((a, b) => a.date.localeCompare(b.date) || (a.kind === "in" ? -1 : 1) - (b.kind === "in" ? -1 : 1) || (a.rank ?? 3) - (b.rank ?? 3));
 
@@ -248,7 +277,9 @@ export async function cashFlow(opts: { month?: string; today?: string; forceCash
     afterNextPaymentCents: a.balanceCents != null && a.kind === "card" ? Math.max(0, a.balanceCents - (nextCard?.cents ?? 0)) : a.balanceCents,
   }));
   const real = await actuals({ skipForecast: true });
+  const credit = creditOutlook(cardAccounts, cards, cash.totalCents, lowest.balanceCents);
   return {
+    credit,
     today,
     horizon,
     ap: await apCheck(summary.portalPayableCents, opts.forceCash),
@@ -268,7 +299,7 @@ export async function cashFlow(opts: { month?: string; today?: string; forceCash
     cardPayment: { dueDay: s.cardDueDay, next: nextCard ? { date: nextCard.date, cents: nextCard.cents, ...nextCard.detail } : null, avgNonRecurringCents: cardPay.other.avgCents, avgBankOtherCents: bankOther.other.avgCents, byCategory: cardPay.other.byCategory },
     /** what the statements say went out each month, against what this forecast has going out (the full months after the first) */
     statements: { actualAvgOutCents: real.avgRealOutCents, monthsCounted: real.monthsCounted, forecastAvgOutCents: Math.round(cards.slice(1).reduce((x, m) => x + m.outCents, 0) / Math.max(1, cards.length - 1)) },
-    leftOut: { noAmount: base.noAmount, noDay: base.noDay, noDueIn: base.noDueIn, noDueOut: base.noDueOut, beyondIn: sum("in", true), beyondOut: sum("out", true) },
+    leftOut: { noAmount: base.noAmount, noDay: base.noDay, noDueIn: base.noDueIn, noDueOut: base.noDueOut, variableContractLines: contracts.variableLines, beyondIn: sum("in", true), beyondOut: sum("out", true) },
     ...(opts.month ? { month: opts.month, days: dayRows } : {}),
   };
 }
