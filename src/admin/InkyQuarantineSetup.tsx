@@ -53,7 +53,7 @@ export function InkyQuarantineSetup({ inkyReady }: { inkyReady: boolean }) {
   });
   if (isLoading || !s) return <Skeleton className="h-64 rounded-2xl" />;
   const id = clientId ?? s.clientId;
-  const consentUrl = (tn: string) => `https://login.microsoftonline.com/${encodeURIComponent(tn)}/adminconsent?client_id=${encodeURIComponent(s.clientId)}`;
+  const consentUrl = (tn: string) => `https://login.microsoftonline.com/${encodeURIComponent(tn)}/adminconsent?client_id=${encodeURIComponent(s.clientId)}&redirect_uri=${encodeURIComponent(window.location.origin)}`;
   const download = () => {
     const url = URL.createObjectURL(new Blob([s.certPem], { type: "application/x-x509-ca-cert" }));
     const a = document.createElement("a");
@@ -85,6 +85,9 @@ export function InkyQuarantineSetup({ inkyReady }: { inkyReady: boolean }) {
             <li key={i}>{x}</li>
           ))}
         </ol>
+        <p className="rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 text-xs">
+          {t("inkyms.admin.redirect")} <code className="select-all font-mono font-semibold">{window.location.origin}</code>
+        </p>
         <div className="space-y-2">
           <Label>{t("inkyms.admin.cert")}</Label>
           {s.hasKey ? (
