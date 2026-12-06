@@ -12,6 +12,7 @@ import { asSeen, seesFull, team as planningTeam } from "./planning.ts";
 import { addDay, gaugeQueues } from "../lib/meetingsData.ts";
 import { briefOf, briefWeek, buildBrief } from "../lib/weekBrief.ts";
 import { rateLimit } from "../lib/http.ts";
+import { namesOf, projectViews } from "../lib/proj.ts";
 
 /**
  * Weekly team meeting dashboard (meetings.view). Tickets: every technician
@@ -368,12 +369,17 @@ export const meetingRoutes = new Hono<AppEnv>()
       .innerJoin(schema.users, eq(schema.users.id, ab.userId))
       .where(and(lte(ab.startDate, to), gte(ab.endDate, from)))
       .orderBy(asc(schema.users.name));
-    const p = schema.meetingProjects;
-    const projects = await db()
-      .select({ id: p.id, title: p.title, client: p.client, dueDate: p.dueDate })
-      .from(p)
-      .where(and(isNull(p.doneAt), gte(p.dueDate, from), lte(p.dueDate, to)))
-      .orderBy(asc(p.dueDate));
+    const p = schema.projProjects;
+    const projects = a.permissions.includes("proj.view")
+      ? (
+          await db()
+            .select({ id: p.id, number: p.number, name: p.name, client: schema.clients.name, dueDate: p.dueDate })
+            .from(p)
+            .leftJoin(schema.clients, eq(schema.clients.id, p.clientId))
+            .where(and(inArray(p.status, ["planning", "active", "waiting_customer", "waiting_vendor"]), gte(p.dueDate, from), lte(p.dueDate, to)))
+            .orderBy(asc(p.dueDate))
+        ).map((x) => ({ id: x.id, title: `${x.number} ${x.name}`, client: x.client, dueDate: x.dueDate }))
+      : [];
     // Tickets due that week: the ticket source may be unreachable, the rest still shows
     let tickets: { id: number; number: string; title: string; company: string; dueAt: string; assignee: string | null }[] = [];
     let ticketsError = false;
@@ -507,121 +513,60 @@ export const meetingRoutes = new Hono<AppEnv>()
     return c.json({ ok: true });
   })
 
-  // ── Projects in progress (meetings.manage to change) ──
+  // ── Projects in progress: the projects of the Projects module (read only here; they are changed in the project) ──
   .get("/team", async (c) => c.json(await team()))
 
   .get("/projects", async (c) => {
+    const a = auth(c);
+    // the projects belong to their own module: without its right the section is empty and says so
+    if (!a.permissions.includes("proj.view")) return c.json({ doneCount: 0, restricted: true, items: [] });
     const done = c.req.query("done") === "1";
-    const p = schema.meetingProjects;
-    const projects = await db()
+    const p = schema.projProjects;
+    const closed = ["done", "delivered"] as const;
+    const open = ["planning", "active", "waiting_customer", "waiting_vendor"] as const;
+    const rows = await db()
       .select()
       .from(p)
-      .where(done ? isNotNull(p.doneAt) : isNull(p.doneAt))
-      // Open: the closest due date first (no date last); done: the latest first
-      .orderBy(...(done ? [desc(p.doneAt)] : [asc(p.dueDate), asc(p.createdAt)]))
+      .where(inArray(p.status, done ? [...closed] : [...open]))
+      // open: the closest due date first (none last); done: the latest first
+      .orderBy(...(done ? [desc(p.updatedAt)] : [sql`${p.dueDate} asc nulls last`, asc(p.createdAt)]))
       .limit(done ? 50 : 500);
-    const notes = projects.length
-      ? await db()
-          .select()
-          .from(schema.meetingProjectNotes)
-          .where(
-            inArray(
-              schema.meetingProjectNotes.projectId,
-              projects.map((x) => x.id),
-            ),
-          )
-          .orderBy(desc(schema.meetingProjectNotes.createdAt))
-      : [];
-    const members = projects.length
-      ? await db()
-          .select({ projectId: schema.meetingProjectMembers.projectId, id: schema.users.id, name: schema.users.name })
-          .from(schema.meetingProjectMembers)
-          .innerJoin(schema.users, eq(schema.users.id, schema.meetingProjectMembers.userId))
-          .where(
-            inArray(
-              schema.meetingProjectMembers.projectId,
-              projects.map((x) => x.id),
-            ),
-          )
-          .orderBy(asc(schema.users.name))
-      : [];
-    const doneCount = done ? projects.length : (await db().select({ id: p.id }).from(p).where(isNotNull(p.doneAt))).length;
+    const [views, doneRows] = await Promise.all([projectViews(rows), done ? Promise.resolve(rows) : db().select({ id: p.id }).from(p).where(inArray(p.status, [...closed]))]);
+    const ids = rows.map((x) => x.id);
+    const [notes, names] = await Promise.all([
+      ids.length
+        ? db()
+            .select({ projectId: schema.projNotes.projectId, id: schema.projNotes.id, text: schema.projNotes.text, internal: schema.projNotes.internal, authorName: schema.users.name, createdAt: schema.projNotes.createdAt })
+            .from(schema.projNotes)
+            .leftJoin(schema.users, eq(schema.users.id, schema.projNotes.authorId))
+            .where(inArray(schema.projNotes.projectId, ids))
+            .orderBy(desc(schema.projNotes.createdAt))
+        : Promise.resolve([]),
+      namesOf(views.flatMap((v) => v.memberIds)),
+    ]);
     return c.json({
-      doneCount,
-      items: projects.map((x) => ({
-        id: x.id,
-        title: x.title,
-        client: x.client,
-        dueDate: x.dueDate,
-        doneAt: x.doneAt,
-        createdAt: x.createdAt,
-        members: members.filter((m) => m.projectId === x.id).map((m) => ({ id: m.id, name: m.name })),
-        notes: notes.filter((n) => n.projectId === x.id).map((n) => ({ id: n.id, text: n.text, authorName: n.authorName, createdAt: n.createdAt })),
+      doneCount: doneRows.length,
+      restricted: false,
+      items: views.map((v) => ({
+        id: v.id,
+        number: v.number,
+        name: v.name,
+        status: v.status,
+        client: v.client?.name ?? null,
+        dueDate: v.dueDate,
+        lead: v.lead?.name ?? null,
+        members: v.memberIds.map((id) => ({ id, name: names.get(id) ?? "" })).filter((x) => x.name),
+        taskTotal: v.taskTotal,
+        taskDone: v.taskDone,
+        workedHours: v.workedHours,
+        soldHours: v.soldHours,
+        // the last three notes (public replies and internal notes, as the project shows them)
+        notes: notes
+          .filter((n) => n.projectId === v.id)
+          .slice(0, 3)
+          .map((n) => ({ id: n.id, text: n.text.slice(0, 600), internal: n.internal, authorName: n.authorName ?? "", createdAt: n.createdAt })),
       })),
     });
-  })
-
-  .post("/projects", requirePermission("meetings.manage"), async (c) => {
-    const a = auth(c);
-    const v = await body(c, zProject);
-    const [row] = await db()
-      .insert(schema.meetingProjects)
-      .values({ title: v.title, client: v.client ?? null, dueDate: v.dueDate ?? null, createdBy: a.user.id })
-      .returning({ id: schema.meetingProjects.id });
-    if (v.memberIds?.length) await setMembers(row.id, v.memberIds);
-    await audit(a.user.id, "meeting.project.created", row.id, { title: v.title });
-    return c.json({ id: row.id }, 201);
-  })
-
-  .patch("/projects/:id", requirePermission("meetings.manage"), async (c) => {
-    const a = auth(c);
-    const id = projectId(c.req.param("id"));
-    const v = await body(c, zProject.partial().extend({ done: z.boolean().optional() }));
-    const set: Partial<typeof schema.meetingProjects.$inferInsert> = { updatedAt: new Date() };
-    if (v.title !== undefined) set.title = v.title;
-    if (v.client !== undefined) set.client = v.client;
-    if (v.dueDate !== undefined) set.dueDate = v.dueDate;
-    if (v.done !== undefined) set.doneAt = v.done ? new Date() : null;
-    const rows = await db().update(schema.meetingProjects).set(set).where(eq(schema.meetingProjects.id, id)).returning({ id: schema.meetingProjects.id });
-    if (!rows.length) throw new HTTPException(404, { message: "not_found" });
-    if (v.memberIds !== undefined) await setMembers(id, v.memberIds);
-    await audit(a.user.id, "meeting.project.updated", id, { fields: Object.keys(v) });
-    return c.json({ ok: true });
-  })
-
-  .delete("/projects/:id", requirePermission("meetings.manage"), async (c) => {
-    const a = auth(c);
-    const id = projectId(c.req.param("id"));
-    const rows = await db().delete(schema.meetingProjects).where(eq(schema.meetingProjects.id, id)).returning({ title: schema.meetingProjects.title });
-    if (!rows.length) throw new HTTPException(404, { message: "not_found" });
-    await audit(a.user.id, "meeting.project.deleted", id, { title: rows[0].title });
-    return c.json({ ok: true });
-  })
-
-  .post("/projects/:id/notes", requirePermission("meetings.manage"), async (c) => {
-    const a = auth(c);
-    const id = projectId(c.req.param("id"));
-    const v = await body(c, z.object({ text: z.string().trim().min(1).max(4000) }));
-    const [p] = await db().select({ id: schema.meetingProjects.id }).from(schema.meetingProjects).where(eq(schema.meetingProjects.id, id));
-    if (!p) throw new HTTPException(404, { message: "not_found" });
-    const [n] = await db()
-      .insert(schema.meetingProjectNotes)
-      .values({ projectId: id, text: v.text, authorId: a.user.id, authorName: a.user.name })
-      .returning({ id: schema.meetingProjectNotes.id });
-    await db().update(schema.meetingProjects).set({ updatedAt: new Date() }).where(eq(schema.meetingProjects.id, id));
-    return c.json({ id: n.id }, 201);
-  })
-
-  .delete("/projects/:id/notes/:noteId", requirePermission("meetings.manage"), async (c) => {
-    const id = projectId(c.req.param("id"));
-    const noteId = projectId(c.req.param("noteId"));
-    const n = schema.meetingProjectNotes;
-    const rows = await db()
-      .delete(n)
-      .where(and(eq(n.id, noteId), eq(n.projectId, id)))
-      .returning({ id: n.id });
-    if (!rows.length) throw new HTTPException(404, { message: "not_found" });
-    return c.json({ ok: true });
   });
 
 /**
@@ -750,30 +695,6 @@ async function eventTicket(id: number | null | undefined) {
 async function checkMember(userId: string) {
   if (!(await team()).some((u) => u.id === userId)) throw new HTTPException(400, { message: "invalid_member" });
 }
-
-/** Replace the project's team (only active staff; anything else is refused). */
-async function setMembers(projectId: string, ids: string[]) {
-  const wanted = [...new Set(ids)];
-  const allowed = new Set((await team()).map((u) => u.id));
-  if (wanted.some((id) => !allowed.has(id))) throw new HTTPException(400, { message: "invalid_member" });
-  await db().delete(schema.meetingProjectMembers).where(eq(schema.meetingProjectMembers.projectId, projectId));
-  if (wanted.length)
-    await db()
-      .insert(schema.meetingProjectMembers)
-      .values(wanted.map((userId) => ({ projectId, userId })));
-}
-
-const zProject = z.object({
-  title: z.string().trim().min(1).max(200),
-  memberIds: z.array(zUuid).max(50).optional(),
-  client: zOptText(200),
-  dueDate: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .nullable()
-    .optional()
-    .or(z.literal("").transform(() => null)),
-});
 
 function projectId(v: string) {
   const r = zUuid.safeParse(v);

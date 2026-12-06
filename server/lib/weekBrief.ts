@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, isNull, lte } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNull, lte } from "drizzle-orm";
 import { db, schema } from "../db/index.ts";
 import { holidaysBetween } from "../../shared/holidays.ts";
 import { AiError, aiSettings, askClaudeJson } from "./ai.ts";
@@ -8,6 +8,8 @@ import { calendarOfDay, dayItems, isWorkday, mondayOf, pipelineSettings, type Da
 import { ticketSource, type NTicket } from "./ticketSource.ts";
 import { isAlert, lookup } from "../routes/tickets.ts";
 import { addDay, gaugeQueues } from "./meetingsData.ts";
+/** the projects still under way (not delivered, done or cancelled) */
+const OPEN_PROJECT = ["planning", "active", "waiting_customer", "waiting_vendor"] as const;
 
 /**
  * The week ahead, for the Monday meeting: a short list of what the week will look like and what management could
@@ -63,12 +65,14 @@ export async function gatherFacts(from: string): Promise<Facts> {
       .leftJoin(schema.users, eq(schema.users.id, schema.meetingEvents.userId))
       .where(and(gte(schema.meetingEvents.date, from), lte(schema.meetingEvents.date, to)))
       .orderBy(asc(schema.meetingEvents.date), asc(schema.meetingEvents.startTime)),
+    // the projects of the Projects module that are still under way
     d
-      .select({ title: schema.meetingProjects.title, client: schema.meetingProjects.client, due: schema.meetingProjects.dueDate })
-      .from(schema.meetingProjects)
-      .where(and(isNull(schema.meetingProjects.doneAt), gte(schema.meetingProjects.dueDate, from), lte(schema.meetingProjects.dueDate, to)))
-      .orderBy(asc(schema.meetingProjects.dueDate)),
-    d.select({ id: schema.meetingProjects.id }).from(schema.meetingProjects).where(and(isNull(schema.meetingProjects.doneAt), lte(schema.meetingProjects.dueDate, addDay(from, -1)))),
+      .select({ title: schema.projProjects.name, number: schema.projProjects.number, client: schema.clients.name, due: schema.projProjects.dueDate })
+      .from(schema.projProjects)
+      .leftJoin(schema.clients, eq(schema.clients.id, schema.projProjects.clientId))
+      .where(and(inArray(schema.projProjects.status, OPEN_PROJECT), gte(schema.projProjects.dueDate, from), lte(schema.projProjects.dueDate, to)))
+      .orderBy(asc(schema.projProjects.dueDate)),
+    d.select({ id: schema.projProjects.id }).from(schema.projProjects).where(and(inArray(schema.projProjects.status, OPEN_PROJECT), lte(schema.projProjects.dueDate, addDay(from, -1)))),
     d.select({ assigneeId: schema.pipelineTasks.assigneeId, due: schema.pipelineTasks.dueDate }).from(schema.pipelineTasks).where(and(eq(schema.pipelineTasks.visibility, "team"), isNull(schema.pipelineTasks.completedAt))),
     pipelineSettings(),
   ]);
@@ -145,7 +149,7 @@ export async function gatherFacts(from: string): Promise<Facts> {
     holidays: [...holidayMap].map(([date, key]) => ({ date, key })),
     absences: absRows.map((a) => ({ name: a.name, from: a.from < from ? from : a.from, to: a.to > friday ? friday : a.to, kind: a.kind })),
     events: evRows.map((e) => ({ date: e.date, time: e.time, title: e.title, who: e.who })),
-    projects: projRows.filter((p): p is typeof p & { due: string } => p.due !== null),
+    projects: projRows.filter((p): p is typeof p & { due: string } => p.due !== null).map((p) => ({ ...p, title: `${p.number} ${p.title}` })),
     projectsLate: projLate.length,
     tickets,
     people,

@@ -535,10 +535,10 @@ export const MODULES = [
       },
       {
         key: "meetings.manage",
-        label: { fr: "Gérer les projets en cours", en: "Manage projects in progress" },
+        label: { fr: "Gérer la rencontre hebdomadaire", en: "Manage the weekly meeting" },
         description: {
-          fr: "Ajouter, modifier et terminer des projets, et y prendre des notes",
-          en: "Add, edit and complete projects, and take notes on them",
+          fr: "Points à discuter, événements et absences de la semaine, files comptées par les jauges, résumé de la semaine. Les projets en cours viennent du module Projets et se changent là.",
+          en: "Points to discuss, the week's events and absences, the queues the gauges count, the week's summary. The projects in progress come from the Projects module and are changed there.",
         },
       },
     ],

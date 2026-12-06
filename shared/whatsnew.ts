@@ -12,6 +12,22 @@ export const WHATS_NEW: WhatsNewEntry[] = [
     date: "2026-12-05",
     sections: [
       {
+        fr: "Rencontre hebdomadaire",
+        en: "Weekly meeting",
+        items: [
+          {
+            fr: "« Projets en cours » montre maintenant les vrais projets du module Projets (numéro, client, responsable, échéance, tâches faites, heures, dernières notes), en lecture seule : on les change dans le projet. Le droit « Gérer les projets en cours » n'existe plus ; « Gérer la rencontre hebdomadaire » couvre les points, événements, absences et files des jauges. La semaine et le résumé de la semaine lisent aussi ces projets.",
+            en: "\"Projects in progress\" now shows the real projects of the Projects module (number, client, lead, due date, tasks done, hours, latest notes), read only: they are changed in the project. The \"Manage projects in progress\" right is gone; \"Manage the weekly meeting\" covers points, events, absences and the gauges' queues. The week view and the week's summary read these projects too.",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-05.4",
+    date: "2026-12-05",
+    sections: [
+      {
         fr: "IA",
         en: "AI",
         items: [

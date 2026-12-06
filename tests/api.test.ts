@@ -395,14 +395,18 @@ describe("permissions", () => {
     const admin = await signIn("admin@akab.local");
     const team = (await admin.get("/api/meetings/team")).json;
     const ab = await admin.post("/api/meetings/absences", { userId: team[0].id, startDate: "2026-11-09", endDate: "2026-11-10", kind: "training" });
-    const pr = await admin.post("/api/meetings/projects", { title: "Livraison serveur", dueDate: "2026-11-12" });
-    const late = await admin.post("/api/meetings/projects", { title: "Plus tard", dueDate: "2026-11-30" });
+    // the projects in the week are the ones of the Projects module (still under way)
+    const mkp = async (number: string, name: string, dueDate: string | null, status: string) => (await db().insert(schema.projProjects).values({ number, name, dueDate, status } as any).returning())[0]!;
+    const pr = await mkp("P-1501", "Livraison serveur", "2026-11-12", "active");
+    const late = await mkp("P-1502", "Plus tard", "2026-11-30", "active");
+    const finished = await mkp("P-1503", "Déjà fini", "2026-11-12", "done");
     const week = await admin.get("/api/meetings/week?from=2026-11-09");
     expect(week.status).toBe(200);
     expect(week.json).toMatchObject({ from: "2026-11-09", to: "2026-11-15", ticketsError: false });
     expect(week.json.absences.map((x: any) => x.id)).toContain(ab.json.id);
-    expect(week.json.projects.map((x: any) => x.title)).toContain("Livraison serveur");
-    expect(week.json.projects.map((x: any) => x.title)).not.toContain("Plus tard");
+    expect(week.json.projects.map((x: any) => x.title)).toContain("P-1501 Livraison serveur");
+    expect(week.json.projects.map((x: any) => x.title)).not.toContain("P-1502 Plus tard");
+    expect(week.json.projects.map((x: any) => x.title)).not.toContain("P-1503 Déjà fini");
     expect(Array.isArray(week.json.blocks) && Array.isArray(week.json.tickets)).toBe(true);
     expect((await admin.get("/api/meetings/week?from=2026-13-01")).status).toBe(400);
     expect((await (await signIn("tech@akab.local")).get("/api/meetings/week?from=2026-11-09")).status).toBe(403);
@@ -438,65 +442,64 @@ describe("permissions", () => {
     expect((await admin.del(`/api/meetings/events/${ev.json.id}`)).status).toBe(404);
     await admin.del(`/api/meetings/events/${ev2.json.id}`);
     await admin.del(`/api/meetings/absences/${ab.json.id}`);
-    await admin.del(`/api/meetings/projects/${pr.json.id}`);
-    await admin.del(`/api/meetings/projects/${late.json.id}`);
+    for (const x of [pr, late, finished]) await db().delete(schema.projProjects).where(eq(schema.projProjects.id, x.id));
   });
 
-  it("weekly meeting: projects in progress with due dates and notes", async () => {
+  it("weekly meeting: the projects in progress are the projects of the Projects module (read only, by its right)", async () => {
     const admin = await signIn("admin@akab.local");
-    const created = await admin.post("/api/meetings/projects", { title: "Installation de caméras", client: "AKAB Informatique", dueDate: "2026-11-15" });
-    expect(created.status).toBe(201);
-    const id = created.json.id;
-    expect((await admin.post("/api/meetings/projects", { title: "Sans date", client: "", dueDate: "" })).status).toBe(201);
-    expect((await admin.post("/api/meetings/projects", { title: "x", dueDate: "15/11/2026" })).status).toBe(400);
-    expect((await admin.post("/api/meetings/projects", { title: "  " })).status).toBe(400);
-
-    expect((await admin.post(`/api/meetings/projects/${id}/notes`, { text: "Caméras commandées" })).status).toBe(201);
-    let list = (await admin.get("/api/meetings/projects")).json;
-    const p = list.items.find((x: any) => x.id === id);
-    expect(p).toMatchObject({ title: "Installation de caméras", client: "AKAB Informatique", dueDate: "2026-11-15" });
-    expect(p.notes.map((n: any) => [n.text, n.authorName])).toEqual([["Caméras commandées", "Administrateur AKAB"]]);
-    // a dated project comes before one without a date
-    expect(list.items.findIndex((x: any) => x.id === id)).toBeLessThan(list.items.findIndex((x: any) => x.title === "Sans date"));
-
-    expect((await admin.patch(`/api/meetings/projects/${id}`, { dueDate: "2026-11-20", done: true })).status).toBe(200);
-    list = (await admin.get("/api/meetings/projects")).json;
-    expect(list.items.some((x: any) => x.id === id)).toBe(false);
-    expect(list.doneCount).toBe(1);
-    const done = (await admin.get("/api/meetings/projects?done=1")).json.items;
-    expect(done.find((x: any) => x.id === id).dueDate).toBe("2026-11-20");
-
-    // technicians: no access by default; viewing alone cannot change anything
-    const tech = await signIn("tech@akab.local");
-    expect((await tech.get("/api/meetings/projects")).status).toBe(403);
     const staff = (await admin.get("/api/admin/staff")).json;
     const techUser = staff.find((u: any) => u.email === "tech@akab.local");
-    await admin.put(`/api/admin/users/${techUser.id}/permissions`, { overrides: [{ key: "meetings.view", effect: "allow" }] });
-    const viewer = await signIn("tech@akab.local");
-    expect((await viewer.get("/api/meetings/projects")).status).toBe(200);
-    expect((await viewer.post("/api/meetings/projects", { title: "x" })).status).toBe(403);
-    expect((await viewer.post(`/api/meetings/projects/${id}/notes`, { text: "x" })).status).toBe(403);
-    expect((await viewer.del(`/api/meetings/projects/${id}`)).status).toBe(403);
-    await admin.put(`/api/admin/users/${techUser.id}/permissions`, { overrides: [] });
-
-    // team members: active staff only
-    const team = (await admin.get("/api/meetings/team")).json;
-    expect(team.map((u: any) => u.name)).toEqual(expect.arrayContaining(["Administrateur AKAB", "Alex Tremblay"]));
-    const withTeam = await admin.post("/api/meetings/projects", { title: "Migration", memberIds: [techUser.id] });
-    expect(withTeam.status).toBe(201);
-    const members = () => admin.get("/api/meetings/projects").then((r) => r.json.items.find((x: any) => x.id === withTeam.json.id).members.map((m: any) => m.name));
-    expect(await members()).toEqual(["Alex Tremblay"]);
     const adminUser = staff.find((u: any) => u.email === "admin@akab.local");
-    expect((await admin.patch(`/api/meetings/projects/${withTeam.json.id}`, { memberIds: [techUser.id, adminUser.id] })).status).toBe(200);
-    expect(await members()).toEqual(["Administrateur AKAB", "Alex Tremblay"]);
-    const clientUser = (await signIn("responsable1@client.example").then((c) => c.get("/api/me"))).json;
-    expect((await admin.patch(`/api/meetings/projects/${withTeam.json.id}`, { memberIds: [clientUser.id] })).status).toBe(400);
-    expect((await admin.patch(`/api/meetings/projects/${withTeam.json.id}`, { memberIds: [] })).status).toBe(200);
-    expect(await members()).toEqual([]);
+    const [cl] = await db().select().from(schema.clients).limit(1);
+    const mk = async (number: string, name: string, dueDate: string | null, status: string, extra: Record<string, unknown> = {}) => (await db().insert(schema.projProjects).values({ number, name, dueDate, status, ...extra } as any).returning())[0]!;
+    const a = await mk("P-1511", "Installation de caméras", "2026-11-15", "active", { clientId: cl!.id, leadId: adminUser.id });
+    const noDate = await mk("P-1512", "Sans date", null, "planning");
+    const doneP = await mk("P-1513", "Terminé", "2026-10-01", "done");
+    const deliveredP = await mk("P-1514", "Livré", "2026-10-02", "delivered");
+    const cancelled = await mk("P-1515", "Annulé", "2026-10-03", "cancelled");
+    await db().insert(schema.projMembers).values({ projectId: a.id, userId: techUser.id });
+    await db().insert(schema.projTasks).values([
+      { projectId: a.id, title: "Commander", status: "done" },
+      { projectId: a.id, title: "Installer", status: "todo" },
+    ] as any);
+    await db().insert(schema.projNotes).values({ projectId: a.id, authorId: adminUser.id, text: "Caméras commandées", internal: true });
+    try {
+      let list = (await admin.get("/api/meetings/projects")).json;
+      expect(list.restricted).toBe(false);
+      const p = list.items.find((x: any) => x.id === a.id);
+      expect(p).toMatchObject({ number: "P-1511", name: "Installation de caméras", client: cl!.name, dueDate: "2026-11-15", status: "active", lead: "Administrateur AKAB", taskTotal: 2, taskDone: 1 });
+      expect(p.members.map((m: any) => m.name)).toContain("Alex Tremblay");
+      expect(p.notes.map((n: any) => [n.text, n.authorName])).toEqual([["Caméras commandées", "Administrateur AKAB"]]);
+      // a dated project comes before one without a date; done, delivered and cancelled ones are not "in progress"
+      expect(list.items.findIndex((x: any) => x.id === a.id)).toBeLessThan(list.items.findIndex((x: any) => x.id === noDate.id));
+      for (const x of [doneP, deliveredP, cancelled]) expect(list.items.some((i: any) => i.id === x.id)).toBe(false);
+      expect(list.doneCount).toBeGreaterThanOrEqual(2);
+      const done = (await admin.get("/api/meetings/projects?done=1")).json.items.map((x: any) => x.id);
+      expect(done).toEqual(expect.arrayContaining([doneP.id, deliveredP.id]));
+      expect(done).not.toContain(cancelled.id);
 
-    expect((await admin.del(`/api/meetings/projects/${id}`)).status).toBe(200);
-    expect((await admin.del(`/api/meetings/projects/${id}`)).status).toBe(404);
-    expect((await admin.patch("/api/meetings/projects/not-a-uuid", { title: "x" })).status).toBe(404);
+      // the meeting no longer changes projects: they are changed in the project itself
+      expect((await admin.post("/api/meetings/projects", { title: "x" })).status).toBe(404);
+      expect((await admin.patch(`/api/meetings/projects/${a.id}`, { done: true })).status).toBe(404);
+
+      // technicians: no meeting by default; viewing it shows the projects they may see
+      const tech = await signIn("tech@akab.local");
+      expect((await tech.get("/api/meetings/projects")).status).toBe(403);
+      await admin.put(`/api/admin/users/${techUser.id}/permissions`, { overrides: [{ key: "meetings.view", effect: "allow" }] });
+      const viewer = await signIn("tech@akab.local");
+      expect((await viewer.get("/api/meetings/projects")).json.items.some((x: any) => x.id === a.id)).toBe(true);
+      // without the right to see projects the section is empty and says why
+      await admin.put(`/api/admin/users/${techUser.id}/permissions`, { overrides: [{ key: "meetings.view", effect: "allow" }, { key: "proj.view", effect: "deny" }] });
+      const blind = await signIn("tech@akab.local");
+      expect((await blind.get("/api/meetings/projects")).json).toEqual({ doneCount: 0, restricted: true, items: [] });
+      await admin.put(`/api/admin/users/${techUser.id}/permissions`, { overrides: [] });
+
+      // team members for the meeting's other forms: active staff only
+      const team = (await admin.get("/api/meetings/team")).json;
+      expect(team.map((u: any) => u.name)).toEqual(expect.arrayContaining(["Administrateur AKAB", "Alex Tremblay"]));
+    } finally {
+      for (const x of [a, noDate, doneP, deliveredP, cancelled]) await db().delete(schema.projProjects).where(eq(schema.projProjects.id, x.id));
+    }
   });
 
   it("client users cannot reach staff APIs", async () => {
@@ -8235,7 +8238,7 @@ describe("weekly meeting: the week ahead summary", () => {
     const from = "2026-03-02"; // a Monday
     await admin.post("/api/meetings/absences", { userId: alex.id, startDate: "2026-03-03", endDate: "2026-03-04", kind: "vacation", note: "" });
     await admin.post("/api/meetings/events", { date: "2026-03-05", title: "Formation Microsoft", startTime: "09:00", endTime: "12:00", userId: null });
-    await admin.post("/api/meetings/projects", { title: "Livraison réseau", dueDate: "2026-03-06" });
+    await db().insert(schema.projProjects).values({ number: "P-1521", name: "Livraison réseau", dueDate: "2026-03-06", status: "active" } as any);
     // technicians do not see the meeting page by default
     expect((await tech.get(`/api/meetings/brief?from=${from}`)).status).toBe(403);
     const brief = (await admin.get(`/api/meetings/brief?from=${from}`)).json;
