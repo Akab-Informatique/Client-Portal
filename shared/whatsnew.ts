@@ -8,6 +8,19 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-05.7",
+    date: "2026-12-05",
+    sections: [
+      {
+        fr: "Navigation",
+        en: "Navigation",
+        items: [
+          { fr: "Aperçu d'un nouveau look : le bouton « Look classique / Nouveau look » en haut remplace la barre latérale par un lanceur d'applications (bouton carré, recherche, applications épinglées avec l'étoile, les plus utilisées, Alt + Espace). Le look classique reste là, à un clic.", en: "Preview of a new look: the \"Classic look / New look\" button at the top swaps the sidebar for an app launcher (square button, search, apps pinned with the star, most used, Alt + Space). The classic look is still there, one click away." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-05.6",
     date: "2026-12-05",
     sections: [
@@ -39,7 +52,7 @@ export const WHATS_NEW: WhatsNewEntry[] = [
     ],
   },
   {
-    id: "2026-12-05.5",
+    id: "2026-12-05.5s",
     date: "2026-12-05",
     sections: [
       {

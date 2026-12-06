@@ -24,6 +24,7 @@ import { LanguageToggle } from "@/components/LanguageToggle";
 import { CommandPalette } from "@/components/CommandPalette";
 import { AssistantButton } from "@/components/assistant/AssistantButton";
 import { WhatsNewButton } from "@/components/WhatsNew";
+import { AppLauncher, CurrentApp, LauncherButton, LookToggle, useNewLook, useUsageTracker } from "@/components/AppLauncher";
 import { TodoBar } from "@/pages/pipeline/TodoBar";
 import { PhoneProvider } from "@/lib/phone/context";
 import { CallCard } from "@/pages/phone/CallCard";
@@ -97,6 +98,10 @@ export function StaffLayout() {
   });
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  // the new look (preview): an app launcher instead of the sidebar
+  const [newLook, setNewLook] = useNewLook();
+  const [launcherOpen, setLauncherOpen] = useState(false);
+  useUsageTracker();
   const location = useLocation();
   const [params] = useSearchParams();
   const me = useMe();
@@ -109,6 +114,18 @@ export function StaffLayout() {
     }
   }, [collapsed]);
   useEffect(() => setMobileOpen(false), [location.pathname]);
+  useEffect(() => setLauncherOpen(false), [location.pathname]);
+  useEffect(() => {
+    if (!newLook) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.altKey && e.code === "Space") {
+        e.preventDefault();
+        setLauncherOpen((o) => !o);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [newLook]);
   useEffect(() => preloadPagesWhenIdle(), []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -136,7 +153,7 @@ export function StaffLayout() {
       <motion.aside
         animate={{ width: collapsed ? 76 : 256 }}
         transition={{ type: "spring", bounce: 0, duration: 0.35 }}
-        className="sticky top-0 hidden h-dvh shrink-0 border-r bg-sidebar lg:block"
+        className={cn("sticky top-0 hidden h-dvh shrink-0 border-r bg-sidebar", !newLook && "lg:block")}
       >
         <SidebarContent collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
       </motion.aside>
@@ -149,7 +166,7 @@ export function StaffLayout() {
       </Sheet>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar onMenu={() => setMobileOpen(true)} />
+        <TopBar onMenu={() => (newLook ? setLauncherOpen(true) : setMobileOpen(true))} newLook={newLook} onLook={setNewLook} onLauncher={() => setLauncherOpen(true)} />
         <TodoBar />
         <main className="relative flex-1 max-sm:overflow-x-clip">
           <div className="pointer-events-none absolute inset-x-0 top-0 h-64 bg-grid opacity-60 [mask-image:linear-gradient(to_bottom,black,transparent)]" />
@@ -168,6 +185,7 @@ export function StaffLayout() {
         </main>
       </div>
 
+      {newLook && <AppLauncher open={launcherOpen} onClose={() => setLauncherOpen(false)} />}
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
       {me.isAdmin && adminSection !== null && (
         <Suspense fallback={null}>
@@ -440,14 +458,22 @@ function SidebarContent({ collapsed, onToggle }: { collapsed: boolean; onToggle?
   );
 }
 
-function TopBar({ onMenu }: { onMenu: () => void }) {
+function TopBar({ onMenu, newLook, onLook, onLauncher }: { onMenu: () => void; newLook: boolean; onLook: (v: boolean) => void; onLauncher: () => void }) {
   return (
     <header className="sticky top-0 z-30 flex h-16 items-center gap-3 border-b bg-background/75 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
-      <Button variant="ghost" size="icon" className="lg:hidden" onClick={onMenu} aria-label="Menu">
-        <Menu className="size-5" />
-      </Button>
+      {newLook ? (
+        <>
+          <LauncherButton onClick={onLauncher} />
+          <CurrentApp />
+        </>
+      ) : (
+        <Button variant="ghost" size="icon" className="lg:hidden" onClick={onMenu} aria-label="Menu">
+          <Menu className="size-5" />
+        </Button>
+      )}
       <AssistantButton />
       <div className="ml-auto flex items-center gap-3">
+        <LookToggle on={newLook} onChange={onLook} />
         <WhatsNewButton />
         <QuickAdd />
         <NotificationBell />
