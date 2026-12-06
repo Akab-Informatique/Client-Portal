@@ -115,7 +115,7 @@ export type BillableExport = { items: Billable[]; errors: Partial<Record<Billabl
 export type CompanyPatch = Partial<{ name: string; phone: string | null; address: string | null; city: string | null; province: string | null; postalCode: string | null; website: string | null; parentId: number | null }>;
 export type ContactPatch = Partial<{ firstName: string; lastName: string; email: string | null; phone: string | null; mobile: string | null; title: string | null; active: boolean }>;
 /** A file attached to a ticket (base64 data) */
-export type NewAttachment = { name: string; contentType: string; data: string; /** upload | email_out (default: from who adds it) */ source?: string };
+export type NewAttachment = { name: string; contentType: string; data: string; /** upload | email_out (default: from who adds it) */ source?: string; /** staff only: not shown to the client or its delegated technician (default: a staff upload is internal) */ internal?: boolean };
 /** The portal stops attachments at 5 MB a file. */
 export const MAX_TICKET_ATTACHMENT_BYTES = 5 * 1024 * 1024;
 export type NTicket = {

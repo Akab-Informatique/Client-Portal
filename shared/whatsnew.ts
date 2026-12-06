@@ -28,6 +28,21 @@ export const WHATS_NEW: WhatsNewEntry[] = [
     date: "2026-12-05",
     sections: [
       {
+        fr: "Sécurité",
+        en: "Security",
+        items: [
+          { fr: "Les fichiers ajoutés à un billet par l'équipe sont internes par défaut ; un interrupteur permet de les partager avec le client (et un bouton par fichier pour changer d'avis).", en: "Files added to a ticket by the team are internal by default; a switch shares them with the client (and a button on each file changes it later)." },
+          { fr: "Gérer les techniciens, gérer les clients et voir comme un client sont réservés aux administrateurs principaux.", en: "Managing technicians, managing clients and viewing as a client are for the master administrators only." },
+          { fr: "Une réponse par courriel n'est ajoutée à un billet que si l'expéditeur est un contact de cette entreprise.", en: "An email reply is added to a ticket only when the sender is a contact of that company." },
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-05.5",
+    date: "2026-12-05",
+    sections: [
+      {
         fr: "IA",
         en: "AI",
         items: [

@@ -4981,6 +4981,12 @@ const en: Dict = {
       pickContact: "Now pick the contact.",
     },
     files: {
+      internalOnly: "Internal only",
+      shared: "Shared with the client",
+      newFilesInternal: "New files: internal (team only)",
+      newFilesShared: "New files: shared with the client",
+      makeShared: "Share with the client",
+      makeInternal: "Keep internal",
       tab: "Attachments",
       add: "Add a file",
       attach: "Attach",

@@ -874,7 +874,7 @@ export const MASTER_ROLE = "administrator";
  * the portal (roles and rights, secrets of the integrations and mail server,
  * anyone's mailbox or calendar).
  */
-export const MASTER_ONLY: readonly PermissionKey[] = ["admin.roles", "admin.integrations", "admin.email", "admin.o365", "outlook.anyMailbox"];
+export const MASTER_ONLY: readonly PermissionKey[] = ["admin.roles", "admin.integrations", "admin.email", "admin.o365", "outlook.anyMailbox", "admin.staff", "admin.clients", "clientview.use"];
 
 /** Predefined roles, created on first start. System roles cannot be deleted. */
 export const SYSTEM_ROLES: Array<{

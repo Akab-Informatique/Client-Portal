@@ -4979,6 +4979,12 @@ const fr = {
       pickContact: "Choisissez maintenant le contact.",
     },
     files: {
+      internalOnly: "Interne seulement",
+      shared: "Partagé avec le client",
+      newFilesInternal: "Nouveaux fichiers : internes (équipe seulement)",
+      newFilesShared: "Nouveaux fichiers : partagés avec le client",
+      makeShared: "Partager avec le client",
+      makeInternal: "Garder interne",
       tab: "Pièces jointes",
       add: "Ajouter un fichier",
       attach: "Joindre",

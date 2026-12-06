@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Download, File as FileIcon, FileText, Image as ImageIcon, Loader2, Mail, MailCheck, Paperclip, Plus, UserRound } from "lucide-react";
+import { Download, Eye, EyeOff, File as FileIcon, FileText, Image as ImageIcon, Loader2, Lock, Mail, MailCheck, Paperclip, Plus, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { api } from "@/lib/api";
@@ -29,6 +29,13 @@ export function TicketFiles({ tk, editable }: { tk: TicketDetail; editable: bool
   const [filter, setFilter] = useState<Filter>("all");
   const [big, setBig] = useState<TicketFile | null>(null);
   const [over, setOver] = useState(false);
+  // new files are for our team only unless this is switched on
+  const [shareNew, setShareNew] = useState(false);
+  const flip = useMutation({
+    mutationFn: (x: { id: string; internal: boolean }) => api.put(`/tickets/${tk.id}/files/${x.id}/internal`, { internal: x.internal }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["tickets", "detail", tk.id] }),
+    onError: () => toast.error(t("common.error")),
+  });
   const files = [...(tk.attachments ?? [])].sort((a, b) => b.at.localeCompare(a.at));
   const group = (f: TicketFile): Filter => (f.source === "email_in" ? "email_in" : f.source === "email_out" ? "email_out" : "other");
   const shown = filter === "all" ? files : files.filter((f) => group(f) === filter);
@@ -43,7 +50,7 @@ export function TicketFiles({ tk, editable }: { tk: TicketDetail; editable: bool
           toast.error(t("tickets.files.tooBig", { name: f.name }));
           continue;
         }
-        await api.post(`/tickets/${tk.id}/attachments`, { name: f.name, contentType: f.type || "application/octet-stream", data: await fileToBase64(f) });
+        await api.post(`/tickets/${tk.id}/attachments`, { name: f.name, contentType: f.type || "application/octet-stream", data: await fileToBase64(f), internal: !shareNew });
         n++;
       }
       return n;
@@ -99,7 +106,10 @@ export function TicketFiles({ tk, editable }: { tk: TicketDetail; editable: bool
         {editable && (
           <>
             <input ref={input} type="file" multiple hidden onChange={(e) => (add(e.target.files), (e.target.value = ""))} />
-            <Button type="button" size="sm" variant="outline" className="ml-auto h-8 gap-1.5 text-xs" disabled={upload.isPending} onClick={() => input.current?.click()}>
+            <button type="button" aria-pressed={shareNew} onClick={() => setShareNew((v) => !v)} className={cn("ml-auto inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium", shareNew ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-300" : "border-violet-500/40 bg-violet-500/10 text-violet-300")}>
+              {shareNew ? <Eye className="size-3.5" /> : <Lock className="size-3.5" />} {t(shareNew ? "tickets.files.newFilesShared" : "tickets.files.newFilesInternal")}
+            </button>
+            <Button type="button" size="sm" variant="outline" className="h-8 gap-1.5 text-xs" disabled={upload.isPending} onClick={() => input.current?.click()}>
               {upload.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />} {t("tickets.files.add")}
             </Button>
           </>
@@ -134,6 +144,11 @@ export function TicketFiles({ tk, editable }: { tk: TicketDetail; editable: bool
                     {size(f.size)} · {longDateTime(f.at)}
                   </p>
                   {f.author && <p className="truncate text-[11px] text-muted-foreground">{f.author}</p>}
+                  {f.source !== "email_in" && f.source !== "portal" && (
+                    <button type="button" disabled={!editable || flip.isPending} onClick={() => flip.mutate({ id: f.id, internal: !f.internal })} title={t(f.internal ? "tickets.files.makeShared" : "tickets.files.makeInternal")} className={cn("inline-flex items-center gap-1 rounded-full border px-1.5 py-px text-[10px] font-medium", f.internal ? "border-violet-500/40 bg-violet-500/10 text-violet-300" : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300")}>
+                      {f.internal ? <EyeOff className="size-3" /> : <Eye className="size-3" />} {t(f.internal ? "tickets.files.internalOnly" : "tickets.files.shared")}
+                    </button>
+                  )}
                   <div className="flex items-center justify-between gap-2 pt-0.5">
                     <span className={cn("inline-flex items-center gap-1 rounded-full border px-1.5 py-px text-[10px] font-medium", b.cls)}>
                       <b.icon className="size-3" /> {b.text}

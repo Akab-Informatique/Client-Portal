@@ -2196,6 +2196,23 @@ export const ticketRoutes = new Hono<AppEnv>()
   })
 
   /** A file attached to a ticket of the portal (always a download, never shown in the page) */
+  /** Share a file with the client (and its delegated technician) or keep it for our team only. */
+  .put("/:id/files/:fileId/internal", requirePermission("tickets.edit"), async (c) => {
+    const a = auth(c);
+    const id = Number(c.req.param("id"));
+    if (!Number.isInteger(id) || id <= 0) throw new HTTPException(400, { message: "invalid_id" });
+    const fid = zUuid.parse(c.req.param("fileId"));
+    const { internal } = await body(c, z.object({ internal: z.boolean() }));
+    // the ticket must be one this person may see (hidden self-managed tickets answer 404)
+    const src = await ticketSource(ticketScopeOf(c));
+    if (!(await src.get(id).catch(() => null))) throw new HTTPException(404, { message: "not_found" });
+    const f = schema.ticketAttachments;
+    const [row] = await db().update(f).set({ internal }).where(and(eq(f.id, fid), eq(f.ticketId, id))).returning({ id: f.id });
+    if (!row) throw new HTTPException(404, { message: "not_found" });
+    await audit(a.user.id, "ticket.attachment_visibility", String(id), { file: fid, internal });
+    return c.json({ ok: true, internal });
+  })
+
   .get("/:id/files/:fileId", async (c) => {
     const id = Number(c.req.param("id"));
     if (!Number.isInteger(id) || id <= 0) throw new HTTPException(400, { message: "invalid_id" });
@@ -2228,6 +2245,8 @@ export const ticketRoutes = new Hono<AppEnv>()
         data: z.string().regex(/^[A-Za-z0-9+/]*={0,2}$/).max(Math.ceil(MAX_TICKET_ATTACHMENT_BYTES / 3) * 4),
         // email_out: a file that goes with our reply by email
         source: z.enum(["upload", "email_out"]).default("upload"),
+        // a staff upload is internal (never shown to the client) unless told it is shared
+        internal: z.boolean().default(true),
       }),
     );
     if (!p.data) throw new HTTPException(400, { message: "Validation failed" });

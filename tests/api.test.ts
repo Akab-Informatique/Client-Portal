@@ -2751,8 +2751,8 @@ describe("built-in roles", () => {
     expect(by("global-admin")).toMatchObject({ name: "Administrateur global", locked: false });
     expect(by("technician")).toMatchObject({ name: "Technicien" });
     // the global admin manages people and work, not the keys of the portal
-    expect(by("global-admin").permissions).toEqual(expect.arrayContaining(["admin.staff", "admin.clients", "tickets.plan", "meetings.manage"]));
-    for (const p of ["admin.roles", "admin.integrations", "admin.email", "admin.o365", "outlook.anyMailbox"]) expect(by("global-admin").permissions).not.toContain(p);
+    expect(by("global-admin").permissions).toEqual(expect.arrayContaining(["tickets.plan", "meetings.manage"]));
+    for (const p of ["admin.staff", "admin.clients", "clientview.use", "admin.roles", "admin.integrations", "admin.email", "admin.o365", "outlook.anyMailbox"]) expect(by("global-admin").permissions).not.toContain(p);
     expect(by("administrator").permissions).toEqual(expect.arrayContaining(["admin.roles", "admin.o365"]));
 
     const [techRow] = await db().select().from(schema.users).where(eq(schema.users.email, "tech@akab.local"));
@@ -2760,14 +2760,9 @@ describe("built-in roles", () => {
     await db().update(schema.users).set({ roleId: by("global-admin").id }).where(eq(schema.users.id, techRow.id));
     resetRateLimit("login:ip:unknown");
     const global = await signIn("tech@akab.local");
-    // manages technicians…
-    expect((await global.get("/api/admin/staff")).status).toBe(200);
-    // …but not master administrators, nor becomes one
-    expect((await global.patch(`/api/admin/users/${adminRow.id}`, { title: "x" })).json.error).toBe("master_only");
-    expect((await global.post(`/api/admin/users/${adminRow.id}/reset-password`)).json.error).toBe("master_only");
-    expect((await global.post(`/api/admin/users/${adminRow.id}/reset-mfa`)).json.error).toBe("master_only");
-    expect((await global.patch(`/api/admin/users/${techRow.id}`, { roleId: by("administrator").id })).json.error).toBe("master_only");
-    expect((await global.post("/api/admin/staff", { email: "nouveau@akab.local", name: "Nouveau", roleId: by("administrator").id })).json.error).toBe("master_only");
+    // a global admin no longer manages technicians or clients: those rights stay with the master administrators
+    expect((await global.get("/api/admin/staff")).status).toBe(403);
+    expect((await global.patch(`/api/admin/users/${adminRow.id}`, { title: "x" })).status).toBe(403);
     expect((await global.put(`/api/admin/users/${techRow.id}/permissions`, { overrides: [{ key: "admin.roles", effect: "allow" }] })).status).toBe(403);
     expect((await global.get("/api/admin/integrations/o365")).status).toBe(403);
     // a master admin can
@@ -5107,16 +5102,16 @@ describe("security review fixes", () => {
     await db().update(schema.users).set({ roleId: by("global-admin").id }).where(eq(schema.users.id, techRow.id));
     resetRateLimit("login:ip:unknown");
     const global = await signIn("tech@akab.local");
-    // a role carrying a master-only right: not given by a global admin (not even to themselves)
-    expect((await global.patch(`/api/admin/users/${techRow.id}`, { roleId: lead.id })).json.error).toBe("master_only");
-    expect((await global.patch(`/api/admin/users/${tech2Row.id}`, { roleId: lead.id })).json.error).toBe("master_only");
-    // someone holding one (here through their own rights) is not reset nor changed by a global admin
-    await admin.put(`/api/admin/users/${tech2Row.id}/permissions`, { overrides: [{ key: "outlook.anyMailbox", effect: "allow" }] });
-    expect((await global.post(`/api/admin/users/${tech2Row.id}/reset-password`)).json.error).toBe("master_only");
-    expect((await global.post(`/api/admin/users/${tech2Row.id}/reset-mfa`)).json.error).toBe("master_only");
-    expect((await global.patch(`/api/admin/users/${tech2Row.id}`, { active: false })).json.error).toBe("master_only");
-    await admin.put(`/api/admin/users/${tech2Row.id}/permissions`, { overrides: [] });
-    expect((await global.patch(`/api/admin/users/${tech2Row.id}`, { title: "Technicien" })).status).toBe(200);
+    // a global admin has no user administration at all
+    expect((await global.patch(`/api/admin/users/${techRow.id}`, { roleId: lead.id })).status).toBe(403);
+    expect((await global.patch(`/api/admin/users/${tech2Row.id}`, { roleId: lead.id })).status).toBe(403);
+    expect((await global.post(`/api/admin/users/${tech2Row.id}/reset-password`)).status).toBe(403);
+    expect((await global.post(`/api/admin/users/${tech2Row.id}/reset-mfa`)).status).toBe(403);
+    // master-only rights are taken off every other role at start
+    const { lockMasterRights } = await import("../server/db/seed.ts");
+    await db().update(schema.roles).set({ permissions: ["tickets.view", "admin.staff"] }).where(eq(schema.roles.id, lead.id));
+    await lockMasterRights();
+    expect((await db().select().from(schema.roles).where(eq(schema.roles.id, lead.id)))[0]!.permissions).toEqual(["tickets.view"]);
     await db().update(schema.users).set({ roleId: by("technician").id }).where(eq(schema.users.id, techRow.id));
     await db().delete(schema.roles).where(eq(schema.roles.id, lead.id));
   });
@@ -10421,6 +10416,14 @@ describe("ticket files: what comes with the client's emails, what goes with ours
     const up = await tech.post(`/api/tickets/${id}/attachments`, { name: "solution.pdf", contentType: "application/pdf", data: pdf.data, source: "email_out" });
     expect(up.status).toBe(201);
     expect(up.json.id).toEqual(expect.any(String));
+    // a staff upload is internal unless shared; a file sent with an email is shared; the visibility can be flipped
+    const upInt = await tech.post(`/api/tickets/${id}/attachments`, { name: "notes.pdf", contentType: "application/pdf", data: pdf.data });
+    const upPub = await tech.post(`/api/tickets/${id}/attachments`, { name: "public.pdf", contentType: "application/pdf", data: pdf.data, internal: false });
+    const vis = async () => Object.fromEntries((await tech.get(`/api/tickets/${id}`)).json.attachments.map((f: any) => [f.name, !!f.internal]));
+    expect(await vis()).toMatchObject({ "notes.pdf": true, "public.pdf": false, "solution.pdf": false, "devis.pdf": false });
+    expect((await tech.put(`/api/tickets/${id}/files/${upInt.json.id}/internal`, { internal: false })).status).toBe(200);
+    expect((await tech.put(`/api/tickets/${id}/files/${upPub.json.id}/internal`, { internal: true })).status).toBe(200);
+    expect(await vis()).toMatchObject({ "notes.pdf": false, "public.pdf": true });
     expect((await tech.post(`/api/tickets/${id}/attachments`, { name: "x.pdf", contentType: "application/pdf", data: pdf.data, source: "bogus" })).status).toBe(400);
     devOutbox.length = 0;
     expect((await tech.post(`/api/tickets/${id}/notes`, { text: "Voici la solution.", internal: false, email: false, others: ["patron@client.example"], attachmentIds: [up.json.id, pic.id] })).status).toBe(201);
@@ -10544,9 +10547,10 @@ describe("admin: client users and their rights", () => {
     await db().update(schema.users).set({ passwordHash: ref.passwordHash, mustChangePassword: false }).where(eq(schema.users.email, "gadmin@akab.local"));
     const gadmin = await signIn("gadmin@akab.local");
     const target = closed.json.user.id;
-    // role and granular rights of a client user
-    expect((await gadmin.patch(`/api/admin/users/${target}`, { roleId: ticketsAdmin.id })).status).toBe(200);
-    expect((await gadmin.put(`/api/admin/users/${target}/permissions`, { overrides: [{ key: "clientInvoices.view", effect: "allow" }, { key: "board.ticket", effect: "deny" }] })).status).toBe(200);
+    // a global admin no longer manages client users (admin.clients is for the master administrators); the master admin does
+    expect((await gadmin.patch(`/api/admin/users/${target}`, { roleId: ticketsAdmin.id })).status).toBe(403);
+    expect((await admin.patch(`/api/admin/users/${target}`, { roleId: ticketsAdmin.id })).status).toBe(200);
+    expect((await admin.put(`/api/admin/users/${target}/permissions`, { overrides: [{ key: "clientInvoices.view", effect: "allow" }, { key: "board.ticket", effect: "deny" }] })).status).toBe(200);
     const after = (await admin.get(`/api/admin/clients/${client.id}/users`)).json[0];
     expect(after.roleId).toBe(ticketsAdmin.id);
     expect(after.overrides.map((o: any) => `${o.permission}:${o.effect}`).sort()).toEqual(["board.ticket:deny", "clientInvoices.view:allow"]);

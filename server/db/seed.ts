@@ -5,7 +5,7 @@ import { db, schema } from "./index.ts";
 import { config } from "../config.ts";
 import { hashPassword, temporaryPassword, passwordProblem } from "../lib/crypto.ts";
 import { TECH_TIME_SKU } from "../../shared/quotes.ts";
-import { MASTER_ROLE, SYSTEM_ROLES, permissionsFor } from "../../shared/permissions.ts";
+import { MASTER_ONLY, MASTER_ROLE, SYSTEM_ROLES, permissionsFor } from "../../shared/permissions.ts";
 
 /**
  * Idempotent startup tasks:
@@ -71,6 +71,7 @@ export async function seed(): Promise<void> {
 
   // Projects are archived for now: only administrators keep any project right, clients none
   await lockProjectsToAdmins();
+  await lockMasterRights();
 
   // Built-in dashboards: empty, administrators only until an admin shares them
   for (const b of BUILTIN_DASHBOARDS) {
@@ -148,6 +149,30 @@ export async function lockProjectsToAdmins(): Promise<void> {
   }
 }
 
+
+/** Rights that can take the portal over stay with the master administrators only: no other role and no personal grant keeps them. */
+export async function lockMasterRights(): Promise<void> {
+  const d = db();
+  const masterIds = new Set<string>();
+  for (const r of await d.select({ id: schema.roles.id, slug: schema.roles.slug, clientId: schema.roles.clientId, permissions: schema.roles.permissions }).from(schema.roles)) {
+    if (!r.clientId && r.slug === MASTER_ROLE) {
+      masterIds.add(r.id);
+      continue;
+    }
+    if (r.permissions.some((p) => MASTER_ONLY.includes(p as never))) {
+      await d.update(schema.roles).set({ permissions: r.permissions.filter((p) => !MASTER_ONLY.includes(p as never)), updatedAt: new Date() }).where(eq(schema.roles.id, r.id));
+    }
+  }
+  const grants = await d
+    .select({ userId: schema.userPermissions.userId, permission: schema.userPermissions.permission, roleId: schema.users.roleId })
+    .from(schema.userPermissions)
+    .innerJoin(schema.users, eq(schema.users.id, schema.userPermissions.userId));
+  for (const g of grants) {
+    if (MASTER_ONLY.includes(g.permission as never) && !(g.roleId && masterIds.has(g.roleId))) {
+      await d.delete(schema.userPermissions).where(and(eq(schema.userPermissions.userId, g.userId), eq(schema.userPermissions.permission, g.permission)));
+    }
+  }
+}
 async function roleBySlug(slug: string): Promise<string> {
   const [r] = await db().select({ id: schema.roles.id }).from(schema.roles).where(and(eq(schema.roles.slug, slug), isNull(schema.roles.clientId)));
   if (!r) throw new Error(`role ${slug} missing`);

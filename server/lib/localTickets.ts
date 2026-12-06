@@ -276,7 +276,7 @@ export function localTicketSource(base: TicketSource): TicketSource {
       const source = p.source === "email_out" ? "email_out" : a.user.kind === "client" ? "portal" : "upload";
       const [row] = await db()
         .insert(schema.ticketAttachments)
-        .values({ ticketId, name: p.name.slice(0, 255), contentType: p.contentType || "application/octet-stream", size, data: p.data, author: a.realUser.name, source })
+        .values({ ticketId, name: p.name.slice(0, 255), contentType: p.contentType || "application/octet-stream", size, data: p.data, author: a.realUser.name, source, internal: a.user.kind === "client" ? false : source === "email_out" ? false : p.internal ?? true })
         .returning({ id: schema.ticketAttachments.id });
       await touch(ticketId);
       return { id: row!.id };
