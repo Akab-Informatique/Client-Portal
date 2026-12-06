@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 
 /**
  * The "new look" preview: instead of the sidebar, a button opens a launcher — a drawer of apps (every page of the
- * portal is an app) with a search bar, the pinned apps (the same stars as the sidebar's favourites) and the apps
+ * portal is an app) with a search bar, the pinned apps (Mes apps) and the apps
  * the person opens most. Kept per computer; the classic layout is untouched and one click away.
  */
 
@@ -27,11 +27,14 @@ const LOOK_EVENT = "akab-look";
 
 /** Is the new look on (this computer)? */
 export function useNewLook() {
+  const me = useMe();
+  const accountDefault = me.preferences.look === "launcher";
   const read = () => {
     try {
-      return localStorage.getItem(LOOK_KEY) === "1";
+      const v = localStorage.getItem(LOOK_KEY);
+      return v === null ? accountDefault : v === "1";
     } catch {
-      return false;
+      return accountDefault;
     }
   };
   const [on, setOn] = useState(read);
@@ -39,11 +42,12 @@ export function useNewLook() {
     const sync = () => setOn(read());
     window.addEventListener(LOOK_EVENT, sync);
     window.addEventListener("storage", sync);
+    sync();
     return () => {
       window.removeEventListener(LOOK_EVENT, sync);
       window.removeEventListener("storage", sync);
     };
-  }, []);
+  }, [accountDefault]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = useCallback((v: boolean) => {
     try {
       localStorage.setItem(LOOK_KEY, v ? "1" : "0");
@@ -90,19 +94,19 @@ export function useUsageTracker() {
 
 const fold = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-/** The pinned apps are the sidebar's favourites (kept on the account). */
+/** "Mes apps": the launcher's own pinned apps (kept on the account, apart from the sidebar favourites). */
 function usePins() {
   const me = useMe();
   const qc = useQueryClient();
   const { t } = useTranslation();
-  const [keys, setKeys] = useState<string[]>(me.preferences.navFavorites ?? []);
-  useEffect(() => setKeys(me.preferences.navFavorites ?? []), [me.preferences.navFavorites]);
+  const [keys, setKeys] = useState<string[]>(me.preferences.launcherPins ?? []);
+  useEffect(() => setKeys(me.preferences.launcherPins ?? []), [me.preferences.launcherPins]);
   const toggle = (key: string) => {
     const before = keys;
     const next = before.includes(key) ? before.filter((k) => k !== key) : [...before, key];
     setKeys(next);
     api
-      .put("/me/preferences", { navFavorites: next })
+      .put("/me/preferences", { launcherPins: next })
       .then(() => qc.invalidateQueries({ queryKey: ["auth"] }))
       .catch(() => {
         setKeys(before);
@@ -178,6 +182,19 @@ export function AppLauncher({ open, onClose }: { open: boolean; onClose: () => v
   const input = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const [usage, setUsage] = useState<Record<string, number>>({});
+  // the new look as the default of this account (a computer's own choice still wins on that computer)
+  const [isDefault, setIsDefault] = useState(me.preferences.look === "launcher");
+  useEffect(() => setIsDefault(me.preferences.look === "launcher"), [me.preferences.look]);
+  const makeDefault = (v: boolean) => {
+    setIsDefault(v);
+    api
+      .put("/me/preferences", { look: v ? "launcher" : "classic" })
+      .then(() => qc.invalidateQueries({ queryKey: ["auth"] }))
+      .catch(() => {
+        setIsDefault(!v);
+        toast.error(t("common.error"));
+      });
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -312,15 +329,15 @@ export function AppLauncher({ open, onClose }: { open: boolean; onClose: () => v
   return createPortal(
     <AnimatePresence>
       {open && (
-        <div className="fixed inset-0 z-[80]" onKeyDown={onKey} role="dialog" aria-modal="true" aria-label={t("launcher.open")}>
+        <div className="fixed inset-0 z-[80] grid place-items-center" onKeyDown={onKey} role="dialog" aria-modal="true" aria-label={t("launcher.open")}>
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }} className="absolute inset-0 bg-black/55 backdrop-blur-sm" onClick={onClose} />
           <motion.div
             ref={panel}
-            initial={{ x: -48, opacity: 0 }}
-            animate={{ x: 0, opacity: 1 }}
-            exit={{ x: -48, opacity: 0 }}
-            transition={{ type: "spring", bounce: 0, duration: 0.32 }}
-            className="relative flex h-full w-[min(1100px,100vw)] flex-col border-r border-[color:var(--gold)]/20 bg-background/92 shadow-[0_0_80px_-20px_var(--gold)] backdrop-blur-2xl"
+            initial={{ y: 18, scale: 0.96, opacity: 0 }}
+            animate={{ y: 0, scale: 1, opacity: 1 }}
+            exit={{ y: 12, scale: 0.97, opacity: 0 }}
+            transition={{ type: "spring", bounce: 0.1, duration: 0.3 }}
+            className="relative flex h-[min(760px,90dvh)] w-[min(1040px,96vw)] flex-col overflow-hidden rounded-3xl border border-[color:var(--gold)]/25 bg-background/95 shadow-[0_30px_120px_-30px_var(--gold),0_0_0_1px_rgba(255,255,255,0.04)] backdrop-blur-2xl"
           >
             <div className="pointer-events-none absolute inset-x-0 top-0 h-56 bg-grid opacity-50 [mask-image:linear-gradient(to_bottom,black,transparent)]" />
             <div className="relative flex items-center gap-3 border-b px-5 py-4 sm:px-8">
@@ -399,7 +416,13 @@ export function AppLauncher({ open, onClose }: { open: boolean; onClose: () => v
                 </div>
               )}
             </div>
-            <div className="relative hidden border-t px-8 py-2.5 text-[11px] text-muted-foreground sm:block">{t("launcher.hintKeys")}</div>
+            <div className="relative flex items-center justify-between gap-4 border-t px-5 py-2.5 text-[11px] text-muted-foreground sm:px-8">
+              <span className="hidden sm:block">{t("launcher.hintKeys")}</span>
+              <label className="ml-auto flex cursor-pointer items-center gap-2 hover:text-foreground">
+                <input type="checkbox" checked={isDefault} onChange={(e) => makeDefault(e.target.checked)} className="size-3.5 accent-[color:var(--gold)]" />
+                {t("launcher.makeDefault")}
+              </label>
+            </div>
           </motion.div>
         </div>
       )}

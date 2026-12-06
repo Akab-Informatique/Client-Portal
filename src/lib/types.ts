@@ -30,7 +30,7 @@ export type Me = {
   activeClientId?: string | null;
   /** A client user's companies (home first), when they may enter more than one */
   clientCompanies?: { id: string; name: string; parentName: string | null; home: boolean; roleName: string }[] | null;
-  preferences: { sortDefaults: Record<string, string>; dashboard: DashboardWidget[] | null; theme: "dark" | "light" | "system"; outlook: boolean; bankHours: boolean; ticketLayout: "standard" | "kanban" | "compact" | null; notify: { email: boolean; sms: boolean; teams: boolean }; pushDetails: boolean; navFavorites: string[] };
+  preferences: { sortDefaults: Record<string, string>; dashboard: DashboardWidget[] | null; theme: "dark" | "light" | "system"; outlook: boolean; bankHours: boolean; ticketLayout: "standard" | "kanban" | "compact" | null; notify: { email: boolean; sms: boolean; teams: boolean }; pushDetails: boolean; navFavorites: string[]; launcherPins: string[]; look: "classic" | "launcher" | null };
 };
 
 export type AuthState = { stage: Stage; /** Phones that can approve this sign-in (while the second step is asked) */ push?: number; me?: Me | { name: string; email: string; locale: "fr" | "en" } };

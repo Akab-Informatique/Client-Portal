@@ -52,7 +52,7 @@ export async function loadMe(a: AuthContext) {
     activeClientId: u.clientId ?? null,
     /** The companies a client user may enter (home first), only when there are more than one */
     clientCompanies: await clientCompaniesOf(a),
-    preferences: { sortDefaults: prefs?.sortDefaults ?? {}, dashboard: prefs?.dashboard ?? null, theme: prefs?.theme ?? "dark", outlook: prefs?.outlook ?? false, bankHours: prefs?.bankHoursDefault ?? false, ticketLayout: prefs?.ticketLayout ?? null, notify: prefs?.notifyDefaults ?? { email: true, sms: false, teams: false }, pushDetails: prefs?.pushDetails ?? false, navFavorites: prefs?.navFavorites ?? [] },
+    preferences: { sortDefaults: prefs?.sortDefaults ?? {}, dashboard: prefs?.dashboard ?? null, theme: prefs?.theme ?? "dark", outlook: prefs?.outlook ?? false, bankHours: prefs?.bankHoursDefault ?? false, ticketLayout: prefs?.ticketLayout ?? null, notify: prefs?.notifyDefaults ?? { email: true, sms: false, teams: false }, pushDetails: prefs?.pushDetails ?? false, navFavorites: prefs?.navFavorites ?? [], launcherPins: prefs?.launcherPins ?? [], look: prefs?.look ?? null },
   };
 }
 
@@ -122,6 +122,10 @@ export const meRoutes = new Hono<AppEnv>()
         ticketLayout: z.enum(["standard", "kanban", "compact"]).optional(),
         /** Sidebar favourites: module keys, in order (unknown keys are only hidden by the sidebar) */
         navFavorites: z.array(z.string().regex(/^[a-z][a-zA-Z0-9-]{0,39}$/)).max(30).optional(),
+        /** The launcher's own pinned apps (Mes apps) */
+        launcherPins: z.array(z.string().regex(/^[a-z][a-zA-Z0-9-]{0,39}$/)).max(60).optional(),
+        /** The look opened by default on this account */
+        look: z.enum(["classic", "launcher"]).optional(),
         /** The sort a list opens on, by view (a null value goes back to the default, the checkpoint) */
         sortDefaults: z.record(z.string().regex(/^[a-z][a-zA-Z0-9.:_-]{0,59}$/), z.string().max(40).nullable()).optional(),
       }),
@@ -137,7 +141,7 @@ export const meRoutes = new Hono<AppEnv>()
     }
     await db()
       .insert(schema.userPreferences)
-      .values({ userId: a.user.id, dashboard: p.dashboard ?? null, theme: p.theme ?? null, outlook: p.outlook ?? false, bankHoursDefault: p.bankHours ?? false, ...(p.notify ? { notifyDefaults: p.notify } : {}), ...(p.pushDetails !== undefined ? { pushDetails: p.pushDetails } : {}), ...(p.ticketLayout !== undefined ? { ticketLayout: p.ticketLayout } : {}), ...(p.navFavorites ? { navFavorites: [...new Set(p.navFavorites)] } : {}), ...(sortDefaults ? { sortDefaults } : {}) })
+      .values({ userId: a.user.id, dashboard: p.dashboard ?? null, theme: p.theme ?? null, outlook: p.outlook ?? false, bankHoursDefault: p.bankHours ?? false, ...(p.notify ? { notifyDefaults: p.notify } : {}), ...(p.pushDetails !== undefined ? { pushDetails: p.pushDetails } : {}), ...(p.ticketLayout !== undefined ? { ticketLayout: p.ticketLayout } : {}), ...(p.navFavorites ? { navFavorites: [...new Set(p.navFavorites)] } : {}), ...(p.launcherPins ? { launcherPins: [...new Set(p.launcherPins)] } : {}), ...(p.look ? { look: p.look } : {}), ...(sortDefaults ? { sortDefaults } : {}) })
       .onConflictDoUpdate({
         target: schema.userPreferences.userId,
         set: {
@@ -149,6 +153,8 @@ export const meRoutes = new Hono<AppEnv>()
           ...(p.pushDetails !== undefined ? { pushDetails: p.pushDetails } : {}),
           ...(p.ticketLayout !== undefined ? { ticketLayout: p.ticketLayout } : {}),
           ...(p.navFavorites !== undefined ? { navFavorites: [...new Set(p.navFavorites)] } : {}),
+          ...(p.launcherPins !== undefined ? { launcherPins: [...new Set(p.launcherPins)] } : {}),
+          ...(p.look !== undefined ? { look: p.look } : {}),
           ...(sortDefaults ? { sortDefaults } : {}),
           updatedAt: new Date(),
         },

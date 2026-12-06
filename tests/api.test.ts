@@ -10848,6 +10848,11 @@ describe("tickets: tags, notes that notify colleagues, texts kept in their ticke
     expect((await tech2.get("/api/me")).json.preferences.navFavorites).toEqual([]);
     expect((await tech2.put("/api/me/preferences", { navFavorites: ["tickets", "crm", "tickets"] })).status).toBe(200);
     expect((await tech2.get("/api/me")).json.preferences.navFavorites).toEqual(["tickets", "crm"]);
+    // the launcher: its own pins (apart from the favourites) and the look opened by default
+    expect((await tech2.get("/api/me")).json.preferences).toMatchObject({ launcherPins: [], look: null });
+    expect((await tech2.put("/api/me/preferences", { launcherPins: ["crm", "tickets", "crm"], look: "launcher" })).status).toBe(200);
+    expect((await tech2.get("/api/me")).json.preferences).toMatchObject({ launcherPins: ["crm", "tickets"], look: "launcher", navFavorites: ["tickets", "crm"] });
+    expect((await tech2.put("/api/me/preferences", { look: "bogus" })).status).toBe(400);
     expect((await tech2.put("/api/me/preferences", { theme: "light" })).status).toBe(200);
     expect((await tech2.get("/api/me")).json.preferences.navFavorites).toEqual(["tickets", "crm"]);
     expect((await tech.get("/api/me")).json.preferences.navFavorites).toEqual([]);

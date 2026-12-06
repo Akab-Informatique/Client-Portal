@@ -668,6 +668,10 @@ export const userPreferences = pgTable("user_preferences", {
   /** The newest "What's new" revision the person has read (shared/whatsnew.ts); it opens by itself at sign-in until they have */
   whatsNewSeen: text("whats_new_seen"),
   navFavorites: jsonb("nav_favorites").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  /** "Mes apps" of the new look's launcher: module keys, in order (apart from the sidebar favourites) */
+  launcherPins: jsonb("launcher_pins").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  /** The look opened by default on this account (a computer's own choice wins): null = classic */
+  look: text("look", { enum: ["classic", "launcher"] }),
   notifyDefaults: jsonb("notify_defaults").$type<{ email: boolean; sms: boolean; teams: boolean }>().notNull().default({ email: true, sms: false, teams: false }),
   updatedAt: updated(),
 });

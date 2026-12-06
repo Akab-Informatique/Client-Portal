@@ -8,6 +8,19 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-05.9",
+    date: "2026-12-05",
+    sections: [
+      {
+        fr: "Navigation",
+        en: "Navigation",
+        items: [
+          { fr: "Le lanceur d'applications s'ouvre maintenant au centre de l'écran, avec sa liste « Mes apps » à vous (séparée des favoris de la barre latérale) et une case pour ouvrir le nouveau look par défaut sur votre compte.", en: "The app launcher now opens in the middle of the screen, with your own \"My apps\" list (apart from the sidebar favourites) and a box to open the new look by default on your account." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-05.8",
     date: "2026-12-05",
     sections: [
