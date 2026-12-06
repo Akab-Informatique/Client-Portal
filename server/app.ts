@@ -63,6 +63,7 @@ import { vendorInvoiceRoutes } from "./routes/vendorInvoices.ts";
 import { graphifyRoutes } from "./routes/graphify.ts";
 import { inkyAdminRoutes, inkyRoutes } from "./routes/inky.ts";
 import { inkyQuarantineAdminRoutes, inkyQuarantineRoutes } from "./routes/inkyQuarantine.ts";
+import { obsidianAdminRoutes } from "./routes/obsidian.ts";
 import { univiewAdminRoutes, univiewRoutes } from "./routes/uniview.ts";
 import { phoneAdminRoutes, phoneRoutes } from "./routes/phone.ts";
 import { phoneCspOrigin } from "./lib/phone.ts";
@@ -187,6 +188,7 @@ export function createApp() {
   api.route("/inky", inkyRoutes);
   api.route("/graphify", graphifyRoutes);
   api.route("/admin/uniview", univiewAdminRoutes);
+  api.route("/admin/obsidian", obsidianAdminRoutes);
   api.route("/uniview", univiewRoutes);
   api.route("/admin/phone", phoneAdminRoutes);
   api.route("/phone", phoneRoutes);

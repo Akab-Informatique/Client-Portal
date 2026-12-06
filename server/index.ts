@@ -10,6 +10,7 @@ import { smtpSettings } from "./lib/mail.ts";
 import { CRM_SYNC_EVERY, syncCrm } from "./lib/crm.ts";
 import { quickbooksTick } from "./lib/quickbooks.ts";
 import { itcloudTick } from "./lib/itcloud.ts";
+import { obsidianTick } from "./lib/obsidianVault.ts";
 import { univiewTick } from "./lib/univiewAuto.ts";
 import { dattoTick } from "./lib/dattoRmm.ts";
 import { godaddyTick } from "./lib/godaddy.ts";
@@ -49,6 +50,8 @@ setInterval(() => void syncAll(), CRM_SYNC_EVERY).unref();
 // QuickBooks: payments made there brought onto the portal's invoices
 setInterval(() => void quickbooksTick(), 15 * 60_000).unref();
 // ITCloud: the services of the matched customers kept on their contracts
+// HexaLink: the graph rebuilt from the Obsidian vault (LiveSync CouchDB)
+setInterval(() => void obsidianTick().catch((e) => console.warn("[obsidian] tick:", e instanceof Error ? e.message : e)), 5 * 60_000).unref();
 setInterval(() => void univiewTick().catch((e) => console.warn("[uniview] tick:", e instanceof Error ? e.message : e)), 30 * 60_000).unref();
 setInterval(() => void itcloudTick().catch((e) => console.warn("[itcloud] tick:", e instanceof Error ? e.message : e)), 15 * 60_000).unref();
 // Datto RMM: the devices of the matched sites, read only

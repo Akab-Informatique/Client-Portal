@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BrainCircuit, Crosshair, FileText, Loader2, Search, Trash2, Upload, X } from "lucide-react";
+import { BrainCircuit, Crosshair, FileText, Loader2, RefreshCw, Search, Trash2, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -13,7 +13,7 @@ import { useCan } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { colorOf, GraphCanvas, type GLink, type GNode } from "./GraphCanvas";
 
-type GraphData = { graph: { nodes: GNode[]; links: GLink[]; hyperedges: unknown[] } | null; hasReport?: boolean; meta?: { nodes: number; edges: number; communities: number; version: string | null; uploadedAt: string; uploadedBy: string | null } };
+type GraphData = { graph: { nodes: GNode[]; links: GLink[]; hyperedges: unknown[] } | null; hasReport?: boolean; vault?: { enabled: boolean; configured: boolean; lastBuild: { at: string; ok: boolean; error?: string } | null; running: boolean }; meta?: { source?: string; nodes: number; edges: number; communities: number; version: string | null; uploadedAt: string; uploadedBy: string | null } };
 
 const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
@@ -36,9 +36,10 @@ export function GraphifyPage() {
             <p className="text-sm text-muted-foreground">{t("graphify.subtitle")}</p>
             {data?.meta && (
               <p className="mt-1 text-xs text-muted-foreground">
-                {t("graphify.counts", { nodes: data.meta.nodes, edges: data.meta.edges, communities: data.meta.communities })} · {t("graphify.uploaded", { when: dateTime(data.meta.uploadedAt), who: data.meta.uploadedBy ?? "—" })}
+                {t("graphify.counts", { nodes: data.meta.nodes, edges: data.meta.edges, communities: data.meta.communities })} · {data.meta.source === "livesync" ? `${t("graphify.rebuild.source")} · ${dateTime(data.meta.uploadedAt)}` : t("graphify.uploaded", { when: dateTime(data.meta.uploadedAt), who: data.meta.uploadedBy ?? "—" })}
               </p>
             )}
+            {data?.vault?.lastBuild && !data.vault.lastBuild.ok && <p className="mt-1 text-xs text-red-400">{t("graphify.rebuild.lastError", { code: t(`obsidian.errors.${data.vault.lastBuild.error}`, { defaultValue: data.vault.lastBuild.error ?? "" }) })}</p>}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {data?.graph && (
@@ -50,7 +51,7 @@ export function GraphifyPage() {
                 ))}
               </div>
             )}
-            {manage && <ManageButtons hasGraph={Boolean(data?.graph)} />}
+            {manage && <ManageButtons hasGraph={Boolean(data?.graph)} vaultOn={Boolean(data?.vault?.enabled)} />}
           </div>
         </header>
         {isLoading ? (
@@ -63,7 +64,7 @@ export function GraphifyPage() {
           <div className="mx-auto max-w-xl rounded-2xl border bg-card/60 p-8 text-center">
             <BrainCircuit className="mx-auto mb-3 size-10 text-primary/70" />
             <h2 className="text-lg font-semibold">{t("graphify.empty.title")}</h2>
-            <p className="mt-2 text-sm text-muted-foreground">{t("graphify.empty.text")}</p>
+            <p className="mt-2 text-sm text-muted-foreground">{data?.vault?.enabled ? t("graphify.rebuild.building") : t("graphify.empty.text")}</p>
           </div>
         ) : tab === "graph" ? (
           <GraphView nodes={data.graph.nodes} links={data.graph.links} />
@@ -249,7 +250,7 @@ function Report() {
   return <pre className="max-h-[calc(100vh-14rem)] overflow-auto whitespace-pre-wrap rounded-2xl border bg-card/60 p-5 font-mono text-xs leading-relaxed">{data.report}</pre>;
 }
 
-function ManageButtons({ hasGraph }: { hasGraph: boolean }) {
+function ManageButtons({ hasGraph, vaultOn }: { hasGraph: boolean; vaultOn: boolean }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [importing, setImporting] = useState(false);
@@ -279,6 +280,18 @@ function ManageButtons({ hasGraph }: { hasGraph: boolean }) {
       toast.error(code === "graph_too_big" ? t("graphify.import.tooBig") : code === "invalid" ? t("graphify.import.invalid") : t("graphify.import.failed", { code }));
     },
   });
+  const rebuild = useMutation({
+    mutationFn: () => api.post<{ notes: number; links: number }>("/graphify/rebuild"),
+    onSuccess: (r) => {
+      toast.success(t("graphify.rebuild.done", { notes: r.notes, links: r.links }));
+      qc.invalidateQueries({ queryKey: ["graphify"] });
+    },
+    onError: (e) => {
+      const code = e instanceof ApiError ? e.code : "error";
+      toast.error(t("graphify.rebuild.failed", { code: t(`obsidian.errors.${code}`, { defaultValue: code }) }));
+      qc.invalidateQueries({ queryKey: ["graphify"] });
+    },
+  });
   const del = useMutation({
     mutationFn: () => api.del("/graphify"),
     onSuccess: () => {
@@ -289,7 +302,12 @@ function ManageButtons({ hasGraph }: { hasGraph: boolean }) {
   });
   return (
     <>
-      <Button onClick={() => setImporting(true)}>
+      {vaultOn && (
+        <Button disabled={rebuild.isPending} onClick={() => rebuild.mutate()}>
+          {rebuild.isPending ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" />} {rebuild.isPending ? t("graphify.rebuild.running") : t("graphify.rebuild.button")}
+        </Button>
+      )}
+      <Button variant={vaultOn ? "outline" : "default"} onClick={() => setImporting(true)}>
         <Upload className="size-4" /> {t("graphify.import.button")}
       </Button>
       {hasGraph && (

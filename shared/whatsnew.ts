@@ -8,6 +8,22 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-05.5",
+    date: "2026-12-05",
+    sections: [
+      {
+        fr: "IA",
+        en: "AI",
+        items: [
+          {
+            fr: "HexaLink AI se construit maintenant tout seul : le portail lit le coffre Obsidian synchronisé par LiveSync, le déchiffre avec la phrase secrète et rebâtit le graphe chaque heure (bouton « Reconstruire depuis le coffre »). Plus rien à lancer sur l'ordinateur. À régler dans Admin › Intégrations › Obsidian (LiveSync).",
+            en: "HexaLink AI now builds itself: the portal reads the Obsidian vault synced by LiveSync, decrypts it with the passphrase and rebuilds the graph every hour (\"Rebuild from the vault\" button). Nothing to run on the computer any more. Set up in Admin › Integrations › Obsidian (LiveSync).",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-05.4",
     date: "2026-12-05",
     sections: [

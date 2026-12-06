@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Globe, DatabaseBackup, MailWarning, Phone, PhoneCall, Users, Cloud, ArrowLeft, CalendarDays, CheckCircle2, ChevronRight, CreditCard, KeyRound, Loader2, MonitorPlay, Network, RefreshCw, Sparkles, XCircle, type LucideIcon, MessageSquareText } from "lucide-react";
+import { Globe, DatabaseBackup, MailWarning, Phone, PhoneCall, Users, Cloud, ArrowLeft, CalendarDays, CheckCircle2, ChevronRight, CreditCard, KeyRound, Loader2, MonitorPlay, Network, NotebookText, RefreshCw, Sparkles, XCircle, type LucideIcon, MessageSquareText } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,6 +24,7 @@ import { ITCloudPage, ITCloudStatus, useITCloudState } from "./ITCloudIntegratio
 import { DattoPanel } from "./DattoRmm";
 import { UnifiPage, UnifiStatus, useUnifiState } from "./UnifiIntegration";
 import { InkyPage, InkyStatus, useInkyState } from "./InkyIntegration";
+import { ObsidianAdminPage, ObsidianStatus, useObsidianState } from "./ObsidianIntegration";
 import { UniviewAdminPage, UniviewStatus, useUniviewState } from "./UniviewIntegration";
 import { VoipmsVoicePage, VoipmsVoiceStatus, useVoipmsVoiceState } from "./VoipmsVoiceIntegration";
 import { PhonePage as FreePbxPage, PhoneStatus, usePhoneState } from "./PhoneIntegration";
@@ -54,6 +55,7 @@ const INTEGRATIONS: Integration[] = [
   { key: "unifi", useState: useUnifiState, name: "UniFi (Ubiquiti)", icon: Network, Status: UnifiStatus, Page: UnifiPage },
   { key: "inky", useState: useInkyState, name: "INKY (sécurité courriel)", icon: MailWarning, Status: InkyStatus, Page: InkyPage },
   { key: "uniview", useState: useUniviewState, name: "Uniview (Datto)", icon: DatabaseBackup, Status: UniviewStatus, Page: UniviewAdminPage },
+  { key: "obsidian", useState: useObsidianState, name: "Obsidian (LiveSync)", icon: NotebookText, Status: ObsidianStatus, Page: ObsidianAdminPage },
   { key: "rmm", useState: useRmmState, name: "RMM", icon: MonitorPlay, Status: RmmStatus, Page: RmmPage },
   { key: "cloudflare", useState: () => useOwnState("cloudflare"), name: "Cloudflare", icon: Cloud, Status: () => <OwnStatus type="cloudflare" />, Page: () => <OwnPage type="cloudflare" /> },
   { key: "godaddy", useState: () => useOwnState("godaddy"), name: "GoDaddy", icon: Globe, Status: () => <OwnStatus type="godaddy" />, Page: () => <OwnPage type="godaddy" /> },

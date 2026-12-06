@@ -8,6 +8,7 @@ import { audit } from "../lib/audit.ts";
 import { body } from "../lib/validate.ts";
 import { rateLimit } from "../lib/http.ts";
 import { cleanGraph, cleanReport, GraphTooBig } from "../lib/graphify.ts";
+import { obsidianReady, obsidianSettings, rebuildFromVault, rebuildRunning } from "../lib/obsidianVault.ts";
 
 /**
  * Graphify AI: the knowledge graph of the internal Obsidian vault, made by graphify on the owner's PC and uploaded here
@@ -19,12 +20,16 @@ export const graphifyRoutes = new Hono<AppEnv>()
   .use("*", requireStaff)
   .get("/", requirePermission("graphify.view"), async (c) => {
     const r = await latest();
-    if (!r) return c.json({ graph: null });
+    const o = await obsidianSettings();
+    const vault = { enabled: obsidianReady(o), configured: Boolean(o.username && o.password && o.passphrase), lastBuild: o.lastBuild ?? null, running: rebuildRunning() };
+    if (!r) return c.json({ graph: null, vault });
     const [u] = r.uploadedBy ? await db().select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, r.uploadedBy)) : [];
     return c.json({
       graph: r.graph,
       hasReport: Boolean(r.report),
-      meta: { nodes: r.nodeCount, edges: r.edgeCount, communities: r.communityCount, version: r.graphifyVersion, uploadedAt: r.uploadedAt, uploadedBy: u?.name ?? null },
+      vault,
+      meta: {
+        source: r.graphifyVersion === "livesync" ? "livesync" : "upload", nodes: r.nodeCount, edges: r.edgeCount, communities: r.communityCount, version: r.graphifyVersion, uploadedAt: r.uploadedAt, uploadedBy: u?.name ?? null },
     });
   })
   .get("/report", requirePermission("graphify.view"), async (c) => {
@@ -60,6 +65,18 @@ export const graphifyRoutes = new Hono<AppEnv>()
     });
     await audit(a.user.id, "graphify.uploaded", null, { nodes: row.nodeCount, edges: row.edgeCount, communities, droppedNodes: p.graph.nodes.length - g.nodes.length });
     return c.json({ ok: true, nodes: row.nodeCount, edges: row.edgeCount, communities });
+  })
+  .post("/rebuild", requirePermission("graphify.manage"), async (c) => {
+    const a = auth(c);
+    if (!rateLimit(`graphify-rebuild:${a.user.id}`, 6, 60 * 60_000).ok) throw new HTTPException(429, { message: "rate_limited" });
+    const o = await obsidianSettings();
+    if (!obsidianReady(o)) throw new HTTPException(409, { message: "obsidian_not_configured" });
+    const r = await rebuildFromVault(a.user.id);
+    if (!r.ok) {
+      const status = r.error === "obsidian_unauthorized" ? 401 : r.error === "obsidian_bad_passphrase" ? 400 : r.error === "obsidian_busy" || r.error === "obsidian_empty" || r.error === "obsidian_not_configured" ? 409 : 502;
+      throw new HTTPException(status, { message: r.error });
+    }
+    return c.json(r);
   })
   .delete("/", requirePermission("graphify.manage"), async (c) => {
     await db().delete(schema.graphifyGraphs);

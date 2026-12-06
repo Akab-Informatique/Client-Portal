@@ -1,8 +1,13 @@
 /** Texts of the HexaLink AI page (src/pages/graphify/GraphifyPage.tsx): keys under `graphify`. */
 export const fr = {
+  integrations: { obsidian: { description: "Obsidian (LiveSync) : le coffre lu depuis son CouchDB, déchiffré par le portail, pour construire le graphe HexaLink AI." } },
+  obsidian: {
+    admin: { title: "Obsidian (LiveSync)", subtitle: "Coffre synchronisé par Self-hosted LiveSync, lu en lecture seule pour bâtir le graphe", url: "Adresse du CouchDB (https)", database: "Base de données", username: "Utilisateur", password: "Mot de passe du CouchDB", passphrase: "Phrase secrète de chiffrement (E2EE)", interval: "Reconstruire toutes les (minutes)", saved: "Enregistré (non affiché)", help: "Les deux secrets sont gardés chiffrés et jamais renvoyés. La phrase secrète est celle du plugin LiveSync (chiffrement de bout en bout).", save: "Enregistrer", test: "Tester", testOk: "Connexion réussie : {{count}} note(s) lue(s).", lastBuild: "Dernier graphe reconstruit {{when}} ({{notes}} notes)." },
+    errors: { generic: "Erreur du coffre.", obsidian_not_configured: "Le coffre n'est pas configuré.", obsidian_incomplete: "Entrez l'utilisateur, le mot de passe et la phrase secrète.", obsidian_unauthorized: "Le CouchDB refuse l'utilisateur ou le mot de passe.", obsidian_bad_passphrase: "La phrase secrète ne déchiffre pas le coffre.", obsidian_unreachable: "Le CouchDB est injoignable.", obsidian_unknown_format: "Format de chiffrement du coffre non reconnu.", obsidian_bad_url: "L'adresse doit être en https, sans identifiants.", obsidian_bad_database: "Nom de base de données invalide.", obsidian_busy: "Une reconstruction est déjà en cours.", obsidian_empty: "Aucune note lisible dans le coffre.", obsidian_failed: "La reconstruction a échoué.", graph_too_big: "Le graphe est trop gros." },
+  },
   graphify: {
     title: "HexaLink AI",
-    subtitle: "Le graphe de connaissances du coffre Obsidian d'AKAB, produit par graphify",
+    subtitle: "Le graphe de connaissances du coffre Obsidian d'AKAB",
     tabs: { graph: "Graphe", report: "Rapport" },
     uploaded: "Importé le {{when}} par {{who}}",
     counts: "{{nodes}} nœuds · {{edges}} liens · {{communities}} communautés",
@@ -17,14 +22,20 @@ export const fr = {
     report: { none: "Aucun rapport importé.", loading: "Chargement…" },
     import: { button: "Importer un graphe", title: "Importer un graphe", graphFile: "graph.json (obligatoire)", reportFile: "GRAPH_REPORT.md (facultatif)", submit: "Importer", done: "Graphe importé : {{nodes}} nœuds, {{edges}} liens.", failed: "Importation refusée ({{code}}).", tooBig: "Le graphe est trop gros.", invalid: "Ce fichier n'est pas un graph.json valide." },
     delete: { button: "Supprimer", title: "Supprimer le graphe ?", text: "Le graphe et son rapport seront retirés du portail. Le coffre Obsidian n'est pas touché.", confirm: "Supprimer", done: "Graphe supprimé." },
-    empty: { title: "Aucun graphe importé", text: "Lance graphify sur le coffre Obsidian, puis importe le fichier graphify-out/graph.json ici, ou exécute « npm run graphify:push » depuis le dépôt du portail (avec PORTAL_URL et PORTAL_API_KEY)." },
+    empty: { title: "Aucun graphe importé", text: "Le graphe se construit à partir du coffre Obsidian une fois l'intégration Obsidian (LiveSync) en marche. Sinon, un administrateur la règle dans Admin › Intégrations › Obsidian (LiveSync). En secours, importe un graph.json avec le bouton ou « npm run graphify:push »." },
     loadFailed: "Impossible de charger le graphe.",
+    rebuild: { button: "Reconstruire depuis le coffre", running: "Reconstruction…", done: "Graphe reconstruit : {{notes}} notes, {{links}} liens.", failed: "Reconstruction refusée ({{code}}).", source: "Reconstruit depuis le coffre (LiveSync)", lastError: "Dernière reconstruction échouée : {{code}}", building: "Le graphe se construira tout seul au prochain passage (toutes les heures environ) ou avec le bouton." },
   },
 };
 export const en = {
+  integrations: { obsidian: { description: "Obsidian (LiveSync): the vault read from its CouchDB and decrypted by the portal, to build the HexaLink AI graph." } },
+  obsidian: {
+    admin: { title: "Obsidian (LiveSync)", subtitle: "Vault synced by Self-hosted LiveSync, read only, to build the graph", url: "CouchDB address (https)", database: "Database", username: "User", password: "CouchDB password", passphrase: "End-to-end encryption passphrase (E2EE)", interval: "Rebuild every (minutes)", saved: "Saved (not shown)", help: "Both secrets are kept encrypted and never sent back. The passphrase is the one of the LiveSync plugin (end-to-end encryption).", save: "Save", test: "Test", testOk: "Connected: {{count}} note(s) read.", lastBuild: "Graph last rebuilt {{when}} ({{notes}} notes)." },
+    errors: { generic: "Vault error.", obsidian_not_configured: "The vault is not configured.", obsidian_incomplete: "Enter the user, the password and the passphrase.", obsidian_unauthorized: "CouchDB refuses the user or the password.", obsidian_bad_passphrase: "The passphrase does not decrypt the vault.", obsidian_unreachable: "CouchDB is unreachable.", obsidian_unknown_format: "Unknown vault encryption format.", obsidian_bad_url: "The address must be https, with no credentials.", obsidian_bad_database: "Invalid database name.", obsidian_busy: "A rebuild is already running.", obsidian_empty: "No readable note in the vault.", obsidian_failed: "The rebuild failed.", graph_too_big: "The graph is too big." },
+  },
   graphify: {
     title: "HexaLink AI",
-    subtitle: "The knowledge graph of AKAB's Obsidian vault, produced by graphify",
+    subtitle: "The knowledge graph of AKAB's Obsidian vault",
     tabs: { graph: "Graph", report: "Report" },
     uploaded: "Uploaded {{when}} by {{who}}",
     counts: "{{nodes}} nodes · {{edges}} links · {{communities}} communities",
@@ -39,7 +50,8 @@ export const en = {
     report: { none: "No report uploaded.", loading: "Loading…" },
     import: { button: "Upload a graph", title: "Upload a graph", graphFile: "graph.json (required)", reportFile: "GRAPH_REPORT.md (optional)", submit: "Upload", done: "Graph uploaded: {{nodes}} nodes, {{edges}} links.", failed: "Upload refused ({{code}}).", tooBig: "The graph is too big.", invalid: "This file is not a valid graph.json." },
     delete: { button: "Delete", title: "Delete the graph?", text: "The graph and its report will be removed from the portal. The Obsidian vault is not touched.", confirm: "Delete", done: "Graph deleted." },
-    empty: { title: "No graph uploaded", text: "Run graphify on the Obsidian vault, then upload graphify-out/graph.json here, or run \"npm run graphify:push\" from the portal repo (with PORTAL_URL and PORTAL_API_KEY)." },
+    empty: { title: "No graph uploaded", text: "The graph builds itself from the Obsidian vault once the Obsidian (LiveSync) integration is on. Otherwise an administrator sets it up in Admin › Integrations › Obsidian (LiveSync). As a fallback, upload a graph.json with the button or run \"npm run graphify:push\"." },
     loadFailed: "The graph could not be loaded.",
+    rebuild: { button: "Rebuild from the vault", running: "Rebuilding…", done: "Graph rebuilt: {{notes}} notes, {{links}} links.", failed: "Rebuild refused ({{code}}).", source: "Rebuilt from the vault (LiveSync)", lastError: "Last rebuild failed: {{code}}", building: "The graph will build itself on the next pass (about hourly) or with the button." },
   },
 };
