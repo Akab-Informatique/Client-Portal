@@ -23,6 +23,8 @@ const OPS: Array<[string, "get" | "post" | "patch" | "put" | "delete", Op]> = [
   ["/api/pipeline/tasks", "post", { summary: "Create a to-do task", right: "pipeline.edit", write: true, body: { title: "string", notes: "string?", dueDate: "YYYY-MM-DD?", priority: "string?" } }],
   ["/api/quotes", "get", { summary: "List quotes", right: "quotes.view" }],
   ["/api/crm/invoices", "get", { summary: "List invoices (status, clientId, from, to, q)", right: "accounting.view", params: [["status", "query", "open | due | overdue | partial | paid | voided"], ["clientId", "query", "Client id"], ["q", "query", "Search text"]] }],
+  ["/api/graphify", "get", { summary: "The latest Graphify knowledge graph of the Obsidian vault (nodes, links, communities) and who uploaded it", right: "graphify.view" }],
+  ["/api/graphify", "put", { summary: "Upload (replace) the Graphify graph: the graph.json object and optionally GRAPH_REPORT.md as text. Cleaned on arrival (secrets dropped); 8 MB at most", right: "graphify.manage", write: true, body: { graph: "object (graph.json)", report: "string?" } }],
   ["/api/newsletter/subscribers", "get", { summary: "Newsletter list: every client contact with an email who has not unsubscribed, each with an unsubscribeUrl to put at the bottom of that person's newsletter", right: "newsletter.view" }],
   ["/api/newsletter/links", "get", { summary: "The general unsubscribe link (same for everyone: the person types their email on that page). Use it when a per-person link is not possible", right: "newsletter.view" }],
   ["/api/newsletter/optouts", "post", { summary: "Unsubscribe (unsubscribed:true) or resubscribe (false) an address by hand", right: "newsletter.manage", write: true, body: { email: "string", unsubscribed: "boolean" } }],

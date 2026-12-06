@@ -1520,6 +1520,13 @@
       "when": 1796420724079,
       "tag": "0216_goofy_carmella_unuscione",
       "breakpoints": true
+    },
+    {
+      "idx": 217,
+      "version": "7",
+      "when": 1796525017837,
+      "tag": "0217_chunky_stature",
+      "breakpoints": true
     }
   ]
 }

@@ -217,6 +217,15 @@ export const MODULES = [
     ],
   },
   {
+    key: "graphify",
+    audience: "staff",
+    label: { fr: "Graphify AI", en: "Graphify AI" },
+    permissions: [
+      { key: "graphify.view", label: { fr: "Voir le graphe de connaissances", en: "See the knowledge graph" }, description: { fr: "Explorer le graphe du coffre Obsidian interne (nœuds, communautés, liens, rapport)", en: "Explore the internal Obsidian vault's graph (nodes, communities, links, report)" } },
+      { key: "graphify.manage", label: { fr: "Importer le graphe de connaissances", en: "Upload the knowledge graph" }, description: { fr: "Importer, remplacer ou supprimer le graphe produit par graphify", en: "Upload, replace or delete the graph produced by graphify" } },
+    ],
+  },
+  {
     key: "inky",
     audience: "staff",
     label: { fr: "INKY (sécurité courriel)", en: "INKY (email security)" },
@@ -828,6 +837,7 @@ export const ACCESS_LAYOUT: { key: string; audience: Audience; label: Localized;
   { key: "team", audience: "staff", label: { fr: "Équipe", en: "Team" }, modules: ["dashboard", "meetings", "breakroom", "tv"] },
   { key: "tools", audience: "staff", label: { fr: "Utilitaires", en: "Utilities" }, modules: ["outlook", "timesheets", "chat", "sops", "kb", "assistant"] },
   { key: "ittools", audience: "staff", label: { fr: "Consoles TI", en: "IT consoles" }, modules: ["unifi", "uniview", "inky", "vault"] },
+  { key: "ai", audience: "staff", label: { fr: "IA", en: "AI" }, modules: ["graphify"] },
   { key: "command", audience: "staff", label: { fr: "Centre de commande", en: "Command center" }, modules: ["messages", "tickets", "pipeline", "projects", "proj", "sms", "phone"] },
   { key: "management", audience: "staff", label: { fr: "Gestion", en: "Management" }, modules: ["crm", "clientview", "store", "services", "reports", "hr"] },
   { key: "sales", audience: "staff", label: { fr: "Vente", en: "Sales" }, modules: ["opps", "opportunities", "quotes"] },
@@ -906,6 +916,7 @@ export const SYSTEM_ROLES: Array<{
       "uniview.view",
       "inky.view",
       "inky.release",
+      "graphify.view",
       "phone.use",
       "vault.use",
       "tickets.view",

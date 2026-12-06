@@ -1,4 +1,4 @@
-import { Cloud, DatabaseBackup, MailWarning, ShieldAlert, Globe, Phone, Flag, Tv, FilePlus2, FileText, Kanban, HeartHandshake, MessagesSquare, History, Workflow, Coffee, BarChart3, BookOpen, Archive, ClipboardCheck, Building2, CalendarCheck, Clock, FileSignature, LayoutDashboard, Mail, Megaphone, MonitorSmartphone, Network, Newspaper, CalendarClock, Receipt, Store, Ticket, Wallet, TrendingUp, Wrench, Vault, type LucideIcon } from "lucide-react";
+import { BrainCircuit, Cloud, DatabaseBackup, MailWarning, ShieldAlert, Globe, Phone, Flag, Tv, FilePlus2, FileText, Kanban, HeartHandshake, MessagesSquare, History, Workflow, Coffee, BarChart3, BookOpen, Archive, ClipboardCheck, Building2, CalendarCheck, Clock, FileSignature, LayoutDashboard, Mail, Megaphone, MonitorSmartphone, Network, Newspaper, CalendarClock, Receipt, Store, Ticket, Wallet, TrendingUp, Wrench, Vault, type LucideIcon } from "lucide-react";
 import type { PermissionKey } from "@shared/permissions";
 
 /**
@@ -11,6 +11,7 @@ export const NAV_SECTIONS = [
   { key: "team", labelKey: "nav.team" },
   { key: "tools", labelKey: "nav.myTools" },
   { key: "ittools", labelKey: "nav.myItTools" },
+  { key: "ai", labelKey: "nav.ai" },
   { key: "command", labelKey: "nav.commandCenter" },
   { key: "management", labelKey: "nav.management" },
   { key: "sales", labelKey: "nav.sales" },
@@ -76,6 +77,7 @@ export const STAFF_MODULES: NavModule[] = [
   { key: "unifi", path: "/it/unifi", labelKey: "nav.unifi", icon: Network, section: "ittools", permission: "unifi.view" },
   { key: "uniview", path: "/it/uniview", labelKey: "nav.uniview", icon: DatabaseBackup, section: "ittools", permission: "uniview.view" },
   { key: "inky", path: "/it/inky", labelKey: "nav.inky", icon: MailWarning, section: "ittools", permission: "inky.view" },
+  { key: "graphify", path: "/ai/graphify", labelKey: "nav.graphify", icon: BrainCircuit, section: "ai", permission: "graphify.view" },
   { key: "vault", path: "/it/vault", labelKey: "nav.vault", icon: Vault, section: "ittools", permission: "vault.use" },
   { key: "tv", path: "/tv", labelKey: "nav.tv", icon: Tv, section: "team", permission: "tv.view" },
   { key: "devices", path: "/devices", labelKey: "nav.devices", icon: MonitorSmartphone, section: "ittools", permission: "crm.view" },

@@ -8,6 +8,22 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-05.4",
+    date: "2026-12-05",
+    sections: [
+      {
+        fr: "IA",
+        en: "AI",
+        items: [
+          {
+            fr: "Nouvelle section « IA » avec HexaLink AI : le graphe de connaissances du coffre Obsidian d'AKAB. Cherche un sujet, filtre par communauté, clique un nœud pour voir ses liens et son fichier du coffre. Un administrateur importe le graphe (bouton ou « npm run graphify:push »).",
+            en: "New \"AI\" section with HexaLink AI: the knowledge graph of AKAB's Obsidian vault. Search a topic, filter by community, click a node to see its links and its vault file. An administrator uploads the graph (button or \"npm run graphify:push\").",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-05.3",
     date: "2026-12-05",
     sections: [

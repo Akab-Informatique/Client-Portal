@@ -60,6 +60,7 @@ import { searchRoutes } from "./routes/search.ts";
 import { dattoAdminRoutes, rmmDeviceRoutes } from "./routes/rmmDatto.ts";
 import { unifiAdminRoutes, unifiRoutes } from "./routes/unifi.ts";
 import { vendorInvoiceRoutes } from "./routes/vendorInvoices.ts";
+import { graphifyRoutes } from "./routes/graphify.ts";
 import { inkyAdminRoutes, inkyRoutes } from "./routes/inky.ts";
 import { inkyQuarantineAdminRoutes, inkyQuarantineRoutes } from "./routes/inkyQuarantine.ts";
 import { univiewAdminRoutes, univiewRoutes } from "./routes/uniview.ts";
@@ -137,7 +138,8 @@ export function createApp() {
   const smallBody = bodyLimit({ maxSize: 256 * 1024 });
   const mailBody = bodyLimit({ maxSize: 7 * 1024 * 1024 });
   const invoiceBody = bodyLimit({ maxSize: 15 * 1024 * 1024 });
-  api.use("*", (c, next) => (/^\/api\/vendor-invoices\/(read|confirm)$/.test(c.req.path) ? invoiceBody(c, next) : c.req.path.startsWith("/api/outlook/") || c.req.path.startsWith("/api/time/expenses") || /^\/api\/(tickets|portal\/tickets|portal\/delegate\/tickets)\/\d+\/attachments$/.test(c.req.path) || /^\/api\/pipeline\/tasks\/[0-9a-f-]{36}\/files$/.test(c.req.path) || /^\/api\/projects\/[0-9a-f-]{36}\/files$/.test(c.req.path) || /^\/api\/sops\/[0-9a-f-]{36}\/steps/.test(c.req.path) ? mailBody(c, next) : smallBody(c, next)));
+  const graphBody = bodyLimit({ maxSize: 8 * 1024 * 1024 });
+  api.use("*", (c, next) => (c.req.path === "/api/graphify" && c.req.method === "PUT" ? graphBody(c, next) : /^\/api\/vendor-invoices\/(read|confirm)$/.test(c.req.path) ? invoiceBody(c, next) : c.req.path.startsWith("/api/outlook/") || c.req.path.startsWith("/api/time/expenses") || /^\/api\/(tickets|portal\/tickets|portal\/delegate\/tickets)\/\d+\/attachments$/.test(c.req.path) || /^\/api\/pipeline\/tasks\/[0-9a-f-]{36}\/files$/.test(c.req.path) || /^\/api\/projects\/[0-9a-f-]{36}\/files$/.test(c.req.path) || /^\/api\/sops\/[0-9a-f-]{36}\/steps/.test(c.req.path) ? mailBody(c, next) : smallBody(c, next)));
   api.use("*", sameOriginJson);
   api.use("*", loadAuth);
   api.use("*", readOnlyViewAs);
@@ -183,6 +185,7 @@ export function createApp() {
   api.route("/admin/inky-ms", inkyQuarantineAdminRoutes);
   api.route("/inky/ms", inkyQuarantineRoutes);
   api.route("/inky", inkyRoutes);
+  api.route("/graphify", graphifyRoutes);
   api.route("/admin/uniview", univiewAdminRoutes);
   api.route("/uniview", univiewRoutes);
   api.route("/admin/phone", phoneAdminRoutes);

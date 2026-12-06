@@ -41,6 +41,11 @@ export function ApiKeysSection() {
       setPicked(new Set());
       setWrite(false);
       refresh();
+      // the key is shown once, at the top of the page: bring it into view
+      toast.success(t("apiKeys.freshTitle", { name: r.name }));
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      document.querySelector("[data-fresh-key]")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      requestAnimationFrame(() => document.querySelector("[data-fresh-key]")?.scrollIntoView({ behavior: "smooth", block: "center" }));
     },
     onError: () => toast.error(t("common.error")),
   });
@@ -82,7 +87,7 @@ export function ApiKeysSection() {
     <div>
       <SectionHeader title={t("apiKeys.title")} subtitle={t("apiKeys.subtitle")} />
       {fresh && (
-        <section className="mb-6 space-y-2 rounded-2xl border border-[color:var(--gold)]/50 bg-[color:var(--gold)]/10 p-4">
+        <section data-fresh-key className="mb-6 space-y-2 rounded-2xl border border-[color:var(--gold)]/50 bg-[color:var(--gold)]/10 p-4">
           <p className="text-sm font-medium">{t("apiKeys.freshTitle", { name: fresh.name })}</p>
           <p className="text-xs text-muted-foreground">{t("apiKeys.freshText")}</p>
           <div className="flex gap-2">

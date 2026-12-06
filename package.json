@@ -16,6 +16,7 @@
     "typecheck": "tsc -p tsconfig.json --pretty false && tsc -p tsconfig.server.json --pretty false",
     "test": "vitest run",
     "db:generate": "drizzle-kit generate",
+    "graphify:push": "node --import tsx scripts/push-graphify.ts",
     "knowledge": "node --import tsx scripts/build-knowledge.mjs"
   },
   "dependencies": {

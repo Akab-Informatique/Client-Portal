@@ -24,6 +24,7 @@ export const pageLoaders = {
   outlook: () => import("@/pages/outlook/OutlookPage"),
   vault: () => import("@/pages/vault/VaultPage"),
   unifi: () => import("@/pages/unifi/UnifiPage"),
+  graphify: () => import("@/pages/graphify/GraphifyPage"),
   inky: () => import("@/pages/inky/InkyPage"),
   uniview: () => import("@/pages/uniview/UniviewPage"),
   voip: () => import("@/pages/phone/PhonePage"),

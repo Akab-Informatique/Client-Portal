@@ -4347,3 +4347,16 @@ export const univiewAcks = pgTable(
   },
   (t) => [primaryKey({ columns: [t.alertId, t.userId] })],
 );
+
+/** The latest knowledge graph of the Obsidian vault, produced by graphify and uploaded (see server/routes/graphify.ts). One row is kept. */
+export const graphifyGraphs = pgTable("graphify_graphs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  graph: jsonb("graph").$type<Record<string, unknown>>().notNull(),
+  report: text("report"),
+  nodeCount: integer("node_count").notNull().default(0),
+  edgeCount: integer("edge_count").notNull().default(0),
+  communityCount: integer("community_count").notNull().default(0),
+  graphifyVersion: text("graphify_version"),
+  uploadedBy: uuid("uploaded_by").references(() => users.id, { onDelete: "set null" }),
+  uploadedAt: timestamp("uploaded_at", { withTimezone: true }).notNull().defaultNow(),
+});

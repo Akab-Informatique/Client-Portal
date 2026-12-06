@@ -434,6 +434,8 @@ const en: Dict = {
     salesDashboard: "Sales",
     marketing: "Marketing",
     myItTools: "IT consoles",
+    ai: "AI",
+    graphify: "Graphify AI",
     unifi: "UniFi console",
     uniview: "Uniview",
     inky: "INKY",

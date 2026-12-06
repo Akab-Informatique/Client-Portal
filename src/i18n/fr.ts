@@ -432,6 +432,8 @@ const fr = {
     salesDashboard: "Ventes",
     marketing: "Marketing",
     myItTools: "Consoles TI",
+    ai: "IA",
+    graphify: "Graphify AI",
     unifi: "Console UniFi",
     uniview: "Uniview",
     inky: "INKY",
