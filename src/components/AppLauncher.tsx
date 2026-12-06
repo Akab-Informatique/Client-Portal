@@ -24,6 +24,15 @@ import { cn } from "@/lib/utils";
 const LOOK_KEY = "akab.look.launcher";
 const USAGE_KEY = "akab.launcher.usage";
 const VIEW_KEY = "akab.launcher.view";
+const RECENT_KEY = "akab.launcher.recent";
+const readRecent = (): string[] => {
+  try {
+    const r = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
+    return Array.isArray(r) ? r.filter((x) => typeof x === "string").slice(0, 8) : [];
+  } catch {
+    return [];
+  }
+};
 const LOOK_EVENT = "akab-look";
 
 /** Is the new look on (this computer)? */
@@ -183,6 +192,7 @@ export function AppLauncher({ open, onClose }: { open: boolean; onClose: () => v
   const input = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const [usage, setUsage] = useState<Record<string, number>>({});
+  const [recent, setRecent] = useState<string[]>(readRecent);
   // how the apps are laid out (per computer): compact cards, icons only, or a list
   const [view, setViewState] = useState<"icons" | "list">(() => {
     const v = (() => {
@@ -239,14 +249,36 @@ export function AppLauncher({ open, onClose }: { open: boolean; onClose: () => v
     .slice(0, 8);
   const sections = NAV_SECTIONS.map((s) => ({ ...s, items: apps.filter((m) => m.section === s.key) })).filter((s) => s.items.length);
   const query = fold(q.trim());
-  const found = query
-    ? apps.filter((m) => {
-        const sec = NAV_SECTIONS.find((s) => s.key === m.section);
-        return fold(`${t(m.labelKey)} ${sec ? t(sec.labelKey) : ""}`).includes(query);
-      })
+  // every word typed must be found (name or section); names that start with it, then most used, come first
+  const words = query.split(/s+/).filter(Boolean);
+  const found = words.length
+    ? apps
+        .map((m) => {
+          const sec = NAV_SECTIONS.find((s) => s.key === m.section);
+          const name = fold(t(m.labelKey));
+          const hay = `${name} ${sec ? fold(t(sec.labelKey)) : ""}`;
+          return { m, ok: words.every((w) => hay.includes(w)), start: name.startsWith(query) || name.split(/s+/).some((w) => w.startsWith(words[0]!)) };
+        })
+        .filter((x) => x.ok)
+        .sort((a, b) => Number(b.start) - Number(a.start) || (usage[b.m.key] ?? 0) - (usage[a.m.key] ?? 0))
+        .map((x) => x.m)
     : [];
+  // earlier searches that continue what is being typed (or all of them when the box is empty)
+  const suggestions = recent.filter((r) => (query ? fold(r).startsWith(query) && fold(r) !== query : true)).slice(0, 5);
 
+  const remember = (text: string) => {
+    const v = text.trim();
+    if (v.length < 2) return;
+    const next = [v, ...readRecent().filter((x) => fold(x) !== fold(v))].slice(0, 8);
+    setRecent(next);
+    try {
+      localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+    } catch {
+      /* ignore */
+    }
+  };
   const launch = (m: NavModule) => {
+    remember(q);
     navigate(m.path);
     onClose();
   };
@@ -263,7 +295,8 @@ export function AppLauncher({ open, onClose }: { open: boolean; onClose: () => v
     const at = tiles.indexOf(document.activeElement as HTMLElement);
     if (e.key === "Enter" && at < 0 && query) {
       e.preventDefault();
-      tiles[0]!.click();
+      if (tiles[0]) tiles[0].click();
+      else remember(q);
       return;
     }
     const go = (i: number) => {
@@ -389,6 +422,16 @@ export function AppLauncher({ open, onClose }: { open: boolean; onClose: () => v
             </div>
 
             <div className="relative flex-1 overflow-y-auto px-5 py-6 scrollbar-thin sm:px-8">
+              {suggestions.length > 0 && (
+                <div className="mb-5 flex flex-wrap items-center gap-1.5">
+                  <span className="mr-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">{t("launcher.recent")}</span>
+                  {suggestions.map((r) => (
+                    <button key={r} type="button" onClick={() => (setQ(r), input.current?.focus())} className="inline-flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-xs text-muted-foreground transition hover:border-[color:var(--gold)]/50 hover:text-foreground">
+                      <Search className="size-3" /> {r}
+                    </button>
+                  ))}
+                </div>
+              )}
               {query ? (
                 found.length ? (
                   <section>
@@ -466,8 +509,10 @@ export function AppLauncher({ open, onClose }: { open: boolean; onClose: () => v
  * each with a number; press 1–9 while holding to jump there; letting go hides it. A quick tap opens the full launcher
  * (search) instead. Returns what the layout needs: the overlay's state and the launcher toggle.
  */
-export function useQuickKeys(enabled: boolean, toggleLauncher: () => void) {
+export function useQuickKeys(enabled: boolean, toggleLauncher: () => void, open = false) {
   const [peek, setPeek] = useState(false);
+  const isOpen = useRef(open);
+  isOpen.current = open;
   const state = useRef({ down: 0, used: false, held: false });
   useEffect(() => {
     if (!enabled) {
@@ -486,10 +531,17 @@ export function useQuickKeys(enabled: boolean, toggleLauncher: () => void) {
       setPeek(false);
       if (quick) toggleLauncher();
     };
+    // Alt + Space belongs to the operating system's window menu on Windows, so Ctrl + Space and the key left of 1 (` ou §) work too
+    const editable = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+    const trigger = (e: KeyboardEvent) => ((e.altKey || e.ctrlKey) && !e.shiftKey && !e.metaKey && e.code === "Space") || (e.code === "Backquote" && !e.altKey && !e.ctrlKey && !e.metaKey && !editable(e.target));
     const down = (e: KeyboardEvent) => {
-      if (e.altKey && e.code === "Space") {
+      if (trigger(e)) {
         e.preventDefault();
         if (e.repeat || s.held) return;
+        if (isOpen.current) {
+          toggleLauncher();
+          return;
+        }
         s.held = true;
         s.used = false;
         s.down = Date.now();
@@ -500,7 +552,7 @@ export function useQuickKeys(enabled: boolean, toggleLauncher: () => void) {
       }
     };
     const up = (e: KeyboardEvent) => {
-      if (e.code === "Space" || e.key === "Alt") end();
+      if (e.code === "Space" || e.code === "Backquote" || e.key === "Alt" || e.key === "Control") end();
     };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);

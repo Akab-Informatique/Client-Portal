@@ -8,6 +8,20 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-05.13",
+    date: "2026-12-05",
+    sections: [
+      {
+        fr: "Navigation",
+        en: "Navigation",
+        items: [
+          { fr: "Les touches rapides du nouveau look : Alt + Espace est pris par Windows, donc maintenez Ctrl + Espace (ou la touche à gauche du 1) pour l'aperçu des apps, un chiffre pour ouvrir, un tap rapide pour la recherche.", en: "New look quick keys: Alt + Space is taken by Windows, so hold Ctrl + Space (or the key left of 1) for the apps overview, a digit to open, a quick tap for the search." },
+          { fr: "La recherche du lanceur retient vos dernières recherches et les propose pendant que vous tapez.", en: "The launcher search remembers your latest searches and suggests them as you type." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-05.12",
     date: "2026-12-05",
     sections: [

@@ -116,7 +116,7 @@ export function StaffLayout() {
   useEffect(() => setMobileOpen(false), [location.pathname]);
   useEffect(() => setLauncherOpen(false), [location.pathname]);
   const toggleLauncher = useCallback(() => setLauncherOpen((o) => !o), []);
-  const { peek, hidePeek } = useQuickKeys(newLook && !launcherOpen, toggleLauncher);
+  const { peek, hidePeek } = useQuickKeys(newLook, toggleLauncher, launcherOpen);
   useEffect(() => preloadPagesWhenIdle(), []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
