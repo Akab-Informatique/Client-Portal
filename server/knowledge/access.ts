@@ -95,7 +95,7 @@ export const SECTION_ACCESS: Record<string, string[]> = {
   "API keys for outside tools (Grok…) (latest)": ["admin.integrations"],
   "Mes outils TI › Console UniFi (latest)": ["unifi.view", "admin.integrations"],
   "Uniview — Datto Backup portal (Mes outils TI › Uniview) (latest)": ["uniview.view", "admin.integrations"],
-  "Graphify AI (latest)": ["graphify.view"],
+  "HexaLink AI (latest)": ["graphify.view"],
   "Mes outils TI › INKY (email security) (latest)": ["inky.view", "admin.integrations"],
   "Newsletter (Gestion › Infolettre) (latest)": ["newsletter.view"],
   "Technical TV dashboard (latest)": ["tv.view", "tv.manage"],

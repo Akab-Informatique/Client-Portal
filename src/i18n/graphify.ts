@@ -1,7 +1,7 @@
-/** Texts of the Graphify AI page (src/pages/graphify/GraphifyPage.tsx): keys under `graphify`. */
+/** Texts of the HexaLink AI page (src/pages/graphify/GraphifyPage.tsx): keys under `graphify`. */
 export const fr = {
   graphify: {
-    title: "Graphify AI",
+    title: "HexaLink AI",
     subtitle: "Le graphe de connaissances du coffre Obsidian d'AKAB, produit par graphify",
     tabs: { graph: "Graphe", report: "Rapport" },
     uploaded: "Importé le {{when}} par {{who}}",
@@ -23,7 +23,7 @@ export const fr = {
 };
 export const en = {
   graphify: {
-    title: "Graphify AI",
+    title: "HexaLink AI",
     subtitle: "The knowledge graph of AKAB's Obsidian vault, produced by graphify",
     tabs: { graph: "Graph", report: "Report" },
     uploaded: "Uploaded {{when}} by {{who}}",

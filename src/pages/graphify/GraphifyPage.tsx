@@ -17,7 +17,7 @@ type GraphData = { graph: { nodes: GNode[]; links: GLink[]; hyperedges: unknown[
 
 const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
-/** Graphify AI: the knowledge graph of the internal Obsidian vault, uploaded from the owner's PC. */
+/** HexaLink AI: the knowledge graph of the internal Obsidian vault, uploaded from the owner's PC. */
 export function GraphifyPage() {
   const { t } = useTranslation();
   const can = useCan();

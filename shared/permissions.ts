@@ -219,7 +219,7 @@ export const MODULES = [
   {
     key: "graphify",
     audience: "staff",
-    label: { fr: "Graphify AI", en: "Graphify AI" },
+    label: { fr: "HexaLink AI", en: "HexaLink AI" },
     permissions: [
       { key: "graphify.view", label: { fr: "Voir le graphe de connaissances", en: "See the knowledge graph" }, description: { fr: "Explorer le graphe du coffre Obsidian interne (nœuds, communautés, liens, rapport)", en: "Explore the internal Obsidian vault's graph (nodes, communities, links, report)" } },
       { key: "graphify.manage", label: { fr: "Importer le graphe de connaissances", en: "Upload the knowledge graph" }, description: { fr: "Importer, remplacer ou supprimer le graphe produit par graphify", en: "Upload, replace or delete the graph produced by graphify" } },

@@ -433,7 +433,7 @@ const fr = {
     marketing: "Marketing",
     myItTools: "Consoles TI",
     ai: "IA",
-    graphify: "Graphify AI",
+    graphify: "HexaLink AI",
     unifi: "Console UniFi",
     uniview: "Uniview",
     inky: "INKY",
