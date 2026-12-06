@@ -680,6 +680,93 @@ export const TOOLS: Tool[] = [
       return { status: q.status, number: q.number, banksMade: q.banksMade ?? 0 };
     },
   },
+  {
+    name: "cash_flow_forecast",
+    title: "Cash flow forecast (12 months)",
+    description: PRE + "The portal's cash flow forecast: cash now, twelve months of money in and out (cents), what it takes to pay, the lowest balance and the first shortfall. Optionally one month day by day.",
+    right: "accounting.view",
+    write: false,
+    schema: z.object({ month: z.string().regex(/^\d{4}-\d{2}$/).optional() }),
+    async run(a, call) {
+      const r: any = await call("GET", "/api/cash-flow", { query: { month: a.month } });
+      return pick(r, ["today", "horizon", "cashNow", "months", "needs", "inCents", "outCents", "endCents", "lowest", "shortfall", "payroll", "leftOut", "month", "days"]);
+    },
+  },
+  {
+    name: "cash_accounts",
+    title: "Bank, card and credit-line accounts",
+    description: PRE + "The accounts whose real transactions are imported (label, kind bank | card | credit_line, last 4 digits).",
+    right: "accounting.view",
+    write: false,
+    schema: z.object({}),
+    async run(_a, call) {
+      return call("GET", "/api/cash-flow/accounts");
+    },
+  },
+  {
+    name: "create_cash_account",
+    title: "Create an account for real transactions",
+    description: PRE + "Creates a bank, card or credit-line account (the same label is the same account and is returned as is). Never give more than the last 4 digits.",
+    right: "accounting.manage",
+    write: true,
+    schema: z.object({ label: z.string().min(1).max(120), kind: z.enum(["bank", "card", "credit_line"]), last4: z.string().regex(/^\d{1,4}$/).optional() }),
+    async run(a, call) {
+      return call("POST", "/api/cash-flow/accounts", { body: a });
+    },
+  },
+  {
+    name: "import_cash_lines",
+    title: "Import real transactions from a statement",
+    description:
+      PRE +
+      "Imports transactions parsed from a bank / card / credit-line statement into an account (up to 2000 per call). amount is in DOLLARS, negative = money out, positive = money in. Importing the same statement again adds nothing; if two identical lines (same day, amount and description) exist in one statement, give them occurrence 0, 1, 2... Transfers between our own accounts and card payments are flagged automatically (category/flag can be given to override).",
+    right: "accounting.manage",
+    write: true,
+    schema: z.object({
+      accountId: uuid,
+      lines: z
+        .array(
+          z.object({
+            date: day,
+            description: z.string().min(1).max(300),
+            amount: z.number().min(-100_000_000).max(100_000_000),
+            category: z.enum(["income", "payroll", "payroll_candidate", "taxes", "loan", "insurance", "software", "vendors", "telecom", "meals", "bank_fees", "other"]).optional(),
+            flag: z.enum(["transfer", "card_payment"]).nullable().optional(),
+            personal: z.boolean().optional(),
+            counterparty: z.string().max(120).optional(),
+            occurrence: z.number().int().min(0).optional(),
+          }),
+        )
+        .min(1)
+        .max(2000),
+    }),
+    async run(a, call) {
+      return call("POST", "/api/cash-flow/lines/import", { body: { accountId: a.accountId, lines: a.lines.map(({ amount, ...l }: any) => ({ ...l, amountCents: Math.round(amount * 100) })) } });
+    },
+  },
+  {
+    name: "cash_actuals",
+    title: "What really went out (real spending)",
+    description: PRE + "Imported real transactions by month: money in, money out, real out (transfers and card payments excluded), real out by category, personal total, per account, top counterparties, the average real spending vs the forecast's average monthly out. Amounts in cents. from / to = YYYY-MM.",
+    right: "accounting.view",
+    write: false,
+    schema: z.object({ from: z.string().regex(/^\d{4}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}$/).optional(), accountId: uuid.optional() }),
+    async run(a, call) {
+      return call("GET", "/api/cash-flow/actuals", { query: a });
+    },
+  },
+  {
+    name: "update_cash_line",
+    title: "Change a real transaction's category / flag / personal",
+    description: PRE + "Changes one imported transaction (id from the lines list): its category, the exclusion flag (transfer | card_payment | null) or whether it is possibly personal.",
+    right: "accounting.manage",
+    write: true,
+    schema: z.object({ id: uuid, category: z.enum(["income", "payroll", "payroll_candidate", "taxes", "loan", "insurance", "software", "vendors", "telecom", "meals", "bank_fees", "other"]).optional(), flag: z.enum(["transfer", "card_payment"]).nullable().optional(), personal: z.boolean().optional() }),
+    async run(a, call) {
+      const { id, ...rest } = a;
+      return call("PATCH", `/api/cash-flow/lines/${encodeURIComponent(id)}`, { body: rest });
+    },
+  },
 ];
 
 /** JSON schema of a tool's input, for tools/list */

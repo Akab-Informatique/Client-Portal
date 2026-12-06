@@ -10,6 +10,8 @@ import { errText, QuickBooksError } from "../lib/quickbooks.ts";
 import { cashFlow, horizonMonths } from "../lib/cashFlow.ts";
 import { cashNow, resetCashNowCache } from "../lib/cashNow.ts";
 import { forecastSettings, saveForecastSettings } from "../lib/cashForecast.ts";
+import { actuals, importLines, listLines } from "../lib/cashActuals.ts";
+import { CASH_CATEGORIES, CASH_KINDS } from "../../shared/cashCategories.ts";
 import { asRecurring, listDetections, refreshDetections, refreshDetectionsIfStale } from "../lib/cashflowDetect.ts";
 
 /**
@@ -76,6 +78,91 @@ export const cashFlowRoutes = new Hono<AppEnv>()
     resetCashNowCache();
     await audit(a.user.id, "cash_flow.settings", null, { balanceSource: n.balanceSource, accounts: n.bankAccountIds.length, payDelayDays: n.payDelayDays, lateDelayDays: n.lateDelayDays });
     return c.json({ ok: true });
+  })
+
+  // ── real transactions imported from statements (bank, card, credit line) ──
+  .get("/accounts", async (c) => {
+    const rows = await db().select().from(schema.cashAccounts).orderBy(schema.cashAccounts.label);
+    return c.json({ accounts: rows.map((a) => ({ id: a.id, label: a.label, kind: a.kind, last4: a.last4, active: a.active })) });
+  })
+
+  /** The same label is the same account */
+  .post("/accounts", requirePermission("accounting.manage"), async (c) => {
+    const p = await body(c, z.object({ label: z.string().trim().min(1).max(120), kind: z.enum(CASH_KINDS), last4: z.string().trim().regex(/^\d{1,4}$/).optional() }));
+    const [have] = await db().select().from(schema.cashAccounts).where(eq(schema.cashAccounts.label, p.label));
+    if (have) return c.json({ id: have.id, label: have.label, kind: have.kind, last4: have.last4, created: false });
+    const [row] = await db().insert(schema.cashAccounts).values({ label: p.label, kind: p.kind, last4: p.last4 ?? null }).returning();
+    await audit(auth(c).user.id, "cash_flow.account_created", row.id, { kind: row.kind });
+    return c.json({ id: row.id, label: row.label, kind: row.kind, last4: row.last4, created: true });
+  })
+
+  .delete("/accounts/:id", requirePermission("accounting.manage"), async (c) => {
+    const id = zUuid.parse(c.req.param("id"));
+    const lines = await db().select({ id: schema.cashLines.id }).from(schema.cashLines).where(eq(schema.cashLines.accountId, id));
+    const [row] = await db().delete(schema.cashAccounts).where(eq(schema.cashAccounts.id, id)).returning({ id: schema.cashAccounts.id });
+    if (!row) throw new HTTPException(404, { message: "not_found" });
+    await audit(auth(c).user.id, "cash_flow.account_deleted", id, { lines: lines.length });
+    return c.json({ ok: true, deletedLines: lines.length });
+  })
+
+  .post("/lines/import", requirePermission("accounting.manage"), async (c) => {
+    const p = await body(
+      c,
+      z.object({
+        accountId: zUuid,
+        lines: z
+          .array(
+            z.object({
+              date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+              description: z.string().trim().min(1).max(300),
+              amountCents: z.number().int().min(-10_000_000_000).max(10_000_000_000),
+              category: z.enum(CASH_CATEGORIES).optional(),
+              flag: z.enum(["transfer", "card_payment"]).nullable().optional(),
+              personal: z.boolean().optional(),
+              counterparty: z.string().trim().max(120).nullable().optional(),
+              occurrence: z.number().int().min(0).max(10_000).optional(),
+            }),
+          )
+          .min(1)
+          .max(2000),
+      }),
+    );
+    const [acc] = await db().select({ id: schema.cashAccounts.id }).from(schema.cashAccounts).where(eq(schema.cashAccounts.id, p.accountId));
+    if (!acc) throw new HTTPException(404, { message: "account_not_found" });
+    const a = auth(c);
+    const r = await importLines(p.accountId, p.lines, { userId: a.user.id, via: a.apiKey?.name ?? null });
+    await audit(a.user.id, "cash_flow.lines_imported", p.accountId, { received: p.lines.length, inserted: r.inserted, skipped: r.skipped, via: a.apiKey?.name ?? null });
+    return c.json(r);
+  })
+
+  .patch("/lines/:id", requirePermission("accounting.manage"), async (c) => {
+    const id = zUuid.parse(c.req.param("id"));
+    const p = await body(c, z.object({ category: z.enum(CASH_CATEGORIES).optional(), flag: z.enum(["transfer", "card_payment"]).nullable().optional(), personal: z.boolean().optional() }));
+    const set = { ...(p.category !== undefined ? { category: p.category } : {}), ...(p.flag !== undefined ? { flag: p.flag } : {}), ...(p.personal !== undefined ? { personal: p.personal } : {}) };
+    if (!Object.keys(set).length) throw new HTTPException(400, { message: "nothing_to_change" });
+    const [row] = await db().update(schema.cashLines).set(set).where(eq(schema.cashLines.id, id)).returning({ id: schema.cashLines.id });
+    if (!row) throw new HTTPException(404, { message: "not_found" });
+    await audit(auth(c).user.id, "cash_flow.line_changed", id, set);
+    return c.json({ ok: true });
+  })
+
+  .get("/lines", async (c) => {
+    const q = c.req.query();
+    const flagOf = (v?: string) => (v === "1" || v === "true" ? true : v === "0" || v === "false" ? false : undefined);
+    const mo = q.month && /^\d{4}-\d{2}$/.test(q.month) ? q.month : undefined;
+    const acc = q.accountId && zUuid.safeParse(q.accountId).success ? q.accountId : undefined;
+    return c.json(await listLines({ month: mo, accountId: acc, category: q.category && (CASH_CATEGORIES as readonly string[]).includes(q.category) ? q.category : undefined, excluded: flagOf(q.excluded), personal: flagOf(q.personal), limit: Math.min(200, Math.max(1, Number(q.limit) || 100)), offset: Math.max(0, Number(q.offset) || 0) }));
+  })
+
+  .get("/actuals", async (c) => {
+    const q = c.req.query();
+    const ym = (v?: string) => {
+      if (v === undefined) return undefined;
+      if (!/^\d{4}-\d{2}$/.test(v)) throw new HTTPException(400, { message: "bad_month" });
+      return v;
+    };
+    const acc = q.accountId ? zUuid.parse(q.accountId) : undefined;
+    return c.json(await actuals({ from: ym(q.from), to: ym(q.to), accountId: acc }));
   })
 
   // ── recurring spending found in QuickBooks' history ──

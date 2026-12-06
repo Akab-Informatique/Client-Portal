@@ -4224,6 +4224,45 @@ export const vendorDroppedInvoices = pgTable(
   (t) => [index("vendor_dropped_due_idx").on(t.dueOn), index("vendor_dropped_status_idx").on(t.status)],
 );
 
+/** Bank, card and credit-line accounts whose real transactions are imported (never a full account number) */
+export const cashAccounts = pgTable(
+  "cash_accounts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    label: text("label").notNull(),
+    /** bank | card | credit_line */
+    kind: text("kind").notNull().default("bank"),
+    last4: text("last4"),
+    active: boolean("active").notNull().default(true),
+    createdAt: created(),
+  },
+  (t) => [uniqueIndex("cash_accounts_label_idx").on(t.label)],
+);
+
+/** Real transactions (signed cents: negative = money out). `source_hash` makes an import idempotent. */
+export const cashLines = pgTable(
+  "cash_lines",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    accountId: uuid("account_id")
+      .notNull()
+      .references(() => cashAccounts.id, { onDelete: "cascade" }),
+    date: text("date").notNull(),
+    description: text("description").notNull(),
+    amountCents: bigint("amount_cents", { mode: "number" }).notNull(),
+    category: text("category").notNull().default("other"),
+    /** transfer | card_payment | null: left out of the real spending */
+    flag: text("flag"),
+    personal: boolean("personal").notNull().default(false),
+    counterparty: text("counterparty"),
+    sourceHash: text("source_hash").notNull(),
+    importedAt: timestamp("imported_at", { withTimezone: true }).notNull().defaultNow(),
+    importedBy: uuid("imported_by").references(() => users.id, { onDelete: "set null" }),
+    importedVia: text("imported_via"),
+  },
+  (t) => [uniqueIndex("cash_lines_hash_idx").on(t.sourceHash), index("cash_lines_date_idx").on(t.date), index("cash_lines_account_idx").on(t.accountId)],
+);
+
 /** Emails of the invoices mailbox already handled (claimed before acting) */
 export const vendorInvoiceIntake = pgTable(
   "vendor_invoice_intake",

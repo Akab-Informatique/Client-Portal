@@ -15690,3 +15690,65 @@ describe("access groups add up", () => {
     expect((await admin.put(`/api/admin/users/${uid}/groups`, { roleIds: [] })).json.groupIds).toEqual([]);
   });
 });
+
+describe("cash actuals: real transactions imported from statements", () => {
+  it("imports idempotently, excludes transfers and card payments, checks rights, sums by month", async () => {
+    const admin = await signIn("admin@akab.local");
+    const tech = await signIn("tech@akab.local");
+    expect((await tech.get("/api/cash-flow/accounts")).status).toBe(403);
+    expect((await tech.get("/api/cash-flow/actuals")).status).toBe(403);
+
+    const acc = await admin.post("/api/cash-flow/accounts", { label: "Desjardins — test actuals", kind: "bank", last4: "1234" });
+    expect(acc.status).toBe(200);
+    expect(acc.json.created).toBe(true);
+    const again = await admin.post("/api/cash-flow/accounts", { label: "Desjardins — test actuals", kind: "bank" });
+    expect(again.json.id).toBe(acc.json.id);
+    expect((await admin.post("/api/cash-flow/accounts", { label: "Mauvais", kind: "bank", last4: "12345678" })).status).toBe(400);
+
+    const lines = [
+      { date: "2026-03-05", description: "Paiement internet à / Marie", amountCents: -150000 },
+      { date: "2026-03-06", description: "Paiement Visa Desjardins", amountCents: -80000 },
+      { date: "2026-03-07", description: "Virement entre comptes AKAB", amountCents: -20000 },
+      { date: "2026-03-08", description: "Remise gouvernementale DAS", amountCents: -30000 },
+      { date: "2026-03-09", description: "Dépôt client Interac", amountCents: 500000 },
+      { date: "2026-04-02", description: "Intuit QuickBooks", amountCents: -7000 },
+      { date: "2026-04-02", description: "Intuit QuickBooks", amountCents: -7000, occurrence: 1 },
+    ];
+    const first = await admin.post("/api/cash-flow/lines/import", { accountId: acc.json.id, lines });
+    expect(first.status).toBe(200);
+    expect(first.json).toEqual({ inserted: 7, skipped: 0 });
+    const second = await admin.post("/api/cash-flow/lines/import", { accountId: acc.json.id, lines });
+    expect(second.json).toEqual({ inserted: 0, skipped: 7 });
+
+    const r = (await admin.get(`/api/cash-flow/actuals?from=2026-03&to=2026-04&accountId=${acc.json.id}`)).json;
+    const mar = r.months.find((m: any) => m.month === "2026-03");
+    expect(mar.inCents).toBe(500000);
+    expect(mar.outCents).toBe(280000);
+    expect(mar.realOutCents).toBe(180000);
+    expect(mar.byCategory.payroll_candidate).toBe(150000);
+    expect(mar.byCategory.taxes).toBe(30000);
+    expect(r.months.find((m: any) => m.month === "2026-04").realOutCents).toBe(14000);
+    expect(r.accounts[0].lineCount).toBe(7);
+
+    const list = (await admin.get(`/api/cash-flow/lines?accountId=${acc.json.id}&excluded=1`)).json;
+    expect(list.total).toBe(2);
+    expect(list.lines.map((l: any) => l.flag).sort()).toEqual(["card_payment", "transfer"]);
+    const personal = list.lines[0];
+    expect((await admin.patch(`/api/cash-flow/lines/${personal.id}`, { flag: null, personal: true })).status).toBe(200);
+    const after = (await admin.get(`/api/cash-flow/actuals?from=2026-03&to=2026-03&accountId=${acc.json.id}`)).json;
+    expect(after.months[0].personalCents).toBeGreaterThan(0);
+
+    // rights: a key that only views cannot import; a read-only key neither
+    const mk = async (name: string, permissions: string[], write: boolean) => (await admin.post("/api/admin/api-keys", { name, permissions, write })).json.key as string;
+    const viewKey = await mk("Vue seule", ["accounting.view"], true);
+    const roKey = await mk("Lecture", ["accounting.view", "accounting.manage"], false);
+    const withKey = (key: string, method: string, path: string, body?: unknown) =>
+      app.request(path, { method, headers: { host: "localhost", authorization: `Bearer ${key}`, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    expect((await withKey(viewKey, "POST", "/api/cash-flow/lines/import", { accountId: acc.json.id, lines })).status).toBe(403);
+    expect((await withKey(roKey, "POST", "/api/cash-flow/lines/import", { accountId: acc.json.id, lines })).status).toBe(403);
+    expect((await withKey(viewKey, "GET", "/api/cash-flow/actuals")).status).toBe(200);
+
+    const del = await admin.del(`/api/cash-flow/accounts/${acc.json.id}`);
+    expect(del.json.deletedLines).toBe(7);
+  });
+});

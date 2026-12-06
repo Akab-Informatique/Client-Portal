@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { api } from "@/lib/api";
 import { useCan } from "@/lib/session";
 import { cn } from "@/lib/utils";
+import { CashActuals } from "./CashActuals";
 import { CashCosts } from "./CashCosts";
 import { CashDetected, DETECTIONS_KEY, type Detection } from "./CashDetected";
 import { CashOverview, CASH_KEY, type CashFlowData } from "./CashOverview";
@@ -13,14 +14,14 @@ import { PayrollPlan } from "./PayrollPlan";
 import { RecurringPayments } from "./RecurringPayments";
 import { VendorBills } from "./VendorBills";
 
-type Tab = "overview" | "recurring" | "detected" | "costs" | "payroll" | "bills" | "drop" | "settings";
+type Tab = "overview" | "actuals" | "recurring" | "detected" | "costs" | "payroll" | "bills" | "drop" | "settings";
 
 /** Comptabilité › Suivi du cash flow: cash now, twelve months ahead, recurring and detected spending, payroll, vendor bills. */
 export function CashFlowPage() {
   const { t } = useTranslation();
   const can = useCan();
   const [params, setParams] = useSearchParams();
-  const tabs: Tab[] = ["overview", "recurring", "detected", "costs", ...(can("hr.manage") ? (["payroll"] as const) : []), "bills", "drop", "settings"];
+  const tabs: Tab[] = ["overview", "actuals", "recurring", "detected", "costs", ...(can("hr.manage") ? (["payroll"] as const) : []), "bills", "drop", "settings"];
   const asked = params.get("tab") as Tab | null;
   const tab: Tab = asked && tabs.includes(asked) ? asked : "overview";
 
@@ -65,6 +66,7 @@ export function CashFlowPage() {
       </nav>
 
       {tab === "overview" && <CashOverview />}
+      {tab === "actuals" && <CashActuals />}
       {tab === "recurring" && <RecurringPayments />}
       {tab === "detected" && <CashDetected connected={overview.data?.cashNow.connected ?? true} />}
       {tab === "costs" && <CashCosts />}

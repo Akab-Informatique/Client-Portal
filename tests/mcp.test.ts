@@ -253,3 +253,36 @@ describe("Claude through MCP: vendor costs", () => {
     expect(JSON.parse(toolText(d)).invoices).toBeInstanceOf(Array);
   });
 });
+
+describe("Claude through MCP: cash actuals", () => {
+  it("lists the cash tools by right, imports statement lines in dollars and reads the actuals", async () => {
+    const admin = await signIn("admin@akab.local");
+    const rw = (await admin.post("/api/admin/api-keys", { name: "Claude cash", permissions: ["accounting.view", "accounting.manage"], write: true })).json.key as string;
+    const ro = (await admin.post("/api/admin/api-keys", { name: "Claude cash lecture", permissions: ["accounting.view"], write: false })).json.key as string;
+    const names = async (k: string) => ((await rpc(k, { jsonrpc: "2.0", id: 1, method: "tools/list" })).json.result.tools as any[]).map((t) => t.name);
+    const roNames = await names(ro);
+    for (const n of ["cash_accounts", "cash_actuals", "cash_flow_forecast"]) expect(roNames).toContain(n);
+    for (const n of ["create_cash_account", "import_cash_lines", "update_cash_line"]) expect(roNames).not.toContain(n);
+    const rwNames = await names(rw);
+    for (const n of ["create_cash_account", "import_cash_lines", "update_cash_line"]) expect(rwNames).toContain(n);
+
+    const acc = JSON.parse(toolText(await call(rw, "create_cash_account", { label: "Visa 1003 (MCP)", kind: "card", last4: "1003" })));
+    expect(acc.created).toBe(true);
+    const imp = await call(rw, "import_cash_lines", {
+      accountId: acc.id,
+      lines: [
+        { date: "2026-05-03", description: "Restaurant Chez Paul", amount: -45.5 },
+        { date: "2026-05-04", description: "Paiement Visa", amount: -100 },
+      ],
+    });
+    expect(imp.json.result.isError).toBe(false);
+    expect(JSON.parse(toolText(imp))).toEqual({ inserted: 2, skipped: 0 });
+    expect(JSON.parse(toolText(await call(rw, "import_cash_lines", { accountId: acc.id, lines: [{ date: "2026-05-03", description: "Restaurant Chez Paul", amount: -45.5 }] })))).toEqual({ inserted: 0, skipped: 1 });
+    const a = JSON.parse(toolText(await call(ro, "cash_actuals", { from: "2026-05", to: "2026-05", accountId: acc.id })));
+    expect(a.months[0].outCents).toBe(14550);
+    expect(a.months[0].realOutCents).toBe(4550);
+    expect(a.months[0].byCategory.meals).toBe(4550);
+    expect((await call(ro, "import_cash_lines", { accountId: acc.id, lines: [{ date: "2026-05-03", description: "x", amount: -1 }] })).json.result?.isError ?? true).toBe(true);
+    expect(JSON.parse(toolText(await call(ro, "cash_flow_forecast", {}))).months).toHaveLength(12);
+  });
+});

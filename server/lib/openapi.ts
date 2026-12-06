@@ -37,6 +37,12 @@ const OPS: Array<[string, "get" | "post" | "patch" | "put" | "delete", Op]> = [
   ["/api/newsletter/issues", "post", { summary: "Record a newsletter that was just sent, so the team can answer clients' questions: subject, body (as sent), sentAt (ISO, optional), recipients (list of emails, optional), recipientCount (optional)", right: "newsletter.log", write: true, body: { subject: "string", body: "string (HTML or text, as sent)", sentAt: "ISO date?", recipients: "string[]?", recipientCount: "number?" } }],
   ["/api/newsletter/issues", "get", { summary: "The newsletters already sent (optional email filter: only those sent to that address)", right: "newsletter.view", params: [["email", "query", "Only the issues sent to this address"]] }],
   ["/api/meetings/overdue", "get", { summary: "Overdue and due-this-week ticket gauges", right: "meetings.view" }],
+  ["/api/cash-flow", "get", { summary: "Cash flow forecast: cash now and twelve months in / out (month=YYYY-MM for one month by day)", right: "accounting.view", params: [["month","query","YYYY-MM"]] }],
+  ["/api/cash-flow/accounts", "get", { summary: "Bank / card / credit-line accounts of the real transactions", right: "accounting.view" }],
+  ["/api/cash-flow/accounts", "post", { summary: "Create an account for real transactions (same label = same account)", right: "accounting.manage", write: true, body: { label: "Account label", kind: "bank | card | credit_line", last4: "Last 4 digits only" } }],
+  ["/api/cash-flow/lines/import", "post", { summary: "Import up to 2000 real transactions (amountCents signed, negative = out); the same line twice is skipped", right: "accounting.manage", write: true, body: { accountId: "Account id", lines: "Array of { date, description, amountCents, category?, flag?, personal?, counterparty?, occurrence? }" } }],
+  ["/api/cash-flow/lines/{id}", "patch", { summary: "Change a real transaction (category, flag, personal)", right: "accounting.manage", write: true, params: [["id","path","Line id (uuid)"]], body: { category: "Category key", flag: "transfer | card_payment | null", personal: "true | false" } }],
+  ["/api/cash-flow/actuals", "get", { summary: "Real spending by month, category, account and counterparty, vs the forecast", right: "accounting.view", params: [["from","query","YYYY-MM"],["to","query","YYYY-MM"],["accountId","query","Account id"]] }],
 ];
 
 export function openApiSpec(serverUrl: string) {

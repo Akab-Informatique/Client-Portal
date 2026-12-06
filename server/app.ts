@@ -140,7 +140,8 @@ export function createApp() {
   const mailBody = bodyLimit({ maxSize: 7 * 1024 * 1024 });
   const invoiceBody = bodyLimit({ maxSize: 15 * 1024 * 1024 });
   const graphBody = bodyLimit({ maxSize: 8 * 1024 * 1024 });
-  api.use("*", (c, next) => (c.req.path === "/api/graphify" && c.req.method === "PUT" ? graphBody(c, next) : /^\/api\/vendor-invoices\/(read|confirm)$/.test(c.req.path) ? invoiceBody(c, next) : c.req.path.startsWith("/api/outlook/") || c.req.path.startsWith("/api/time/expenses") || /^\/api\/(tickets|portal\/tickets|portal\/delegate\/tickets)\/\d+\/attachments$/.test(c.req.path) || /^\/api\/pipeline\/tasks\/[0-9a-f-]{36}\/files$/.test(c.req.path) || /^\/api\/projects\/[0-9a-f-]{36}\/files$/.test(c.req.path) || /^\/api\/sops\/[0-9a-f-]{36}\/steps/.test(c.req.path) ? mailBody(c, next) : smallBody(c, next)));
+  const linesBody = bodyLimit({ maxSize: 2 * 1024 * 1024 });
+  api.use("*", (c, next) => (c.req.path === "/api/cash-flow/lines/import" ? linesBody(c, next) : c.req.path === "/api/graphify" && c.req.method === "PUT" ? graphBody(c, next) : /^\/api\/vendor-invoices\/(read|confirm)$/.test(c.req.path) ? invoiceBody(c, next) : c.req.path.startsWith("/api/outlook/") || c.req.path.startsWith("/api/time/expenses") || /^\/api\/(tickets|portal\/tickets|portal\/delegate\/tickets)\/\d+\/attachments$/.test(c.req.path) || /^\/api\/pipeline\/tasks\/[0-9a-f-]{36}\/files$/.test(c.req.path) || /^\/api\/projects\/[0-9a-f-]{36}\/files$/.test(c.req.path) || /^\/api\/sops\/[0-9a-f-]{36}\/steps/.test(c.req.path) ? mailBody(c, next) : smallBody(c, next)));
   api.use("*", sameOriginJson);
   api.use("*", loadAuth);
   api.use("*", readOnlyViewAs);
