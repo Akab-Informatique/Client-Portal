@@ -2940,12 +2940,13 @@ describe("text messages (VoIP.ms)", () => {
     expect(linked.conversations[0].unread).toBe(1);
     expect((await tech.post(`/api/sms/ticket/${open.id}/read`)).status).toBe(200);
     expect((await tech.get(`/api/sms/ticket/${open.id}`)).json.conversations[0].unread).toBe(0);
-    // a resolved ticket stays resolved
+    // a resolved ticket is reopened by a reply
     const done = (await tech.get("/api/tickets?view=all&statusKind=complete")).json.items[0];
     if (done) {
       await tech.post(`/api/sms/ticket/${done.id}`, { phone: "514 555 6601", body: "Terminé ?" });
       await hook({ token, from: "5145556601", message: "Oui merci", id: "att2" });
-      expect((await tech.get(`/api/tickets/${done.id}`)).json.statusKind).toBe("complete");
+      // a client's text reopens a resolved ticket, whatever the channel
+      expect((await tech.get(`/api/tickets/${done.id}`)).json.statusKind).toBe("needsAttention");
     }
 
     // a group text: the same text to several people, each in their own conversation, one group key
@@ -3515,7 +3516,9 @@ describe("crm: the portal's own copy of the clients", () => {
     expect((await tech.get(`/api/crm/clients/${late.id}/invoices`)).status).toBe(403);
     const r = (await admin.get(`/api/crm/clients/${late.id}/invoices`)).json;
     // only the invoices from September 2026 on, numbered 10000 and up (Admin › Facturation)
-    expect(r.items.length).toBe(2);
+    // the sample invoices are made month by month up to today, so the count grows with the calendar
+    const count = r.items.length;
+    expect(count).toBeGreaterThanOrEqual(2);
     expect(r.items.every((v: any) => v.issuedOn >= "2026-09-01" && Number(v.number) >= 10000)).toBe(true);
     const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
     for (const v of r.items) {
@@ -3528,9 +3531,9 @@ describe("crm: the portal's own copy of the clients", () => {
     // newest first; a second sync adds nothing
     expect(r.items[0].issuedOn >= r.items[1].issuedOn).toBe(true);
     await admin.post("/api/crm/sync");
-    expect((await admin.get(`/api/crm/clients/${late.id}/invoices`)).json.items.length).toBe(2);
+    expect((await admin.get(`/api/crm/clients/${late.id}/invoices`)).json.items.length).toBe(count);
     // a parent company can include its subsidiaries (302 was made a subsidiary of 301 above)
-    expect((await admin.get(`/api/crm/clients/${late.id}/invoices?children=1`)).json.items.length).toBe(4);
+    expect((await admin.get(`/api/crm/clients/${late.id}/invoices?children=1`)).json.items.length).toBe(count * 2);
   });
 });
 
@@ -4657,17 +4660,17 @@ describe("submitting: timesheets (when required) and expenses", () => {
     expect((await tech.get(`/api/projects/${id}`)).json.milestones.map((m: any) => m.name)).toEqual(["Déploiement", "Analyse"]);
 
     // time: an entry of the person's own timesheet, tied to the project and a milestone
-    expect((await tech.post(`/api/projects/${id}/time`, { date: "2026-12-01", hours: 3, milestoneId: analyse.id, note: "Relevé" })).status).toBe(201);
+    expect((await tech.post(`/api/projects/${id}/time`, { date: "2026-08-18", hours: 3, milestoneId: analyse.id, note: "Relevé" })).status).toBe(201);
     detail = (await tech.get(`/api/projects/${id}`)).json;
     expect(detail.hours).toBe(3);
     expect(detail.attention).toContain("over_budget");
     expect(detail.time.byPerson).toEqual([{ userId: t1.id, name: t1.name, hours: 3 }]);
     expect(detail.milestones.find((m: any) => m.id === analyse.id).hours).toBe(3);
-    const week = (await tech.get("/api/time/week?start=2026-12-01")).json;
+    const week = (await tech.get("/api/time/week?start=2026-08-18")).json;
     expect(week.entries.some((e: any) => e.ticketNumber === made.json.number && e.hours === 3)).toBe(true);
-    expect((await tech.post(`/api/projects/${id}/time`, { date: "2026-12-01", hours: 1, milestoneId: other.milestones?.[0]?.id ?? "00000000-0000-4000-8000-000000000000" })).status).toBe(404);
+    expect((await tech.post(`/api/projects/${id}/time`, { date: "2026-08-18", hours: 1, milestoneId: other.milestones?.[0]?.id ?? "00000000-0000-4000-8000-000000000000" })).status).toBe(404);
     // this week's panel
-    expect((await tech.get("/api/projects/week?from=2026-12-01")).json.days).toHaveLength(7);
+    expect((await tech.get("/api/projects/week?from=2026-08-18")).json.days).toHaveLength(7);
 
     // notes: written by anyone who edits, removed by their author or a manager
     const note = (await tech.post(`/api/projects/${id}/notes`, { text: "Client prévenu" })).json;
@@ -4694,13 +4697,13 @@ describe("submitting: timesheets (when required) and expenses", () => {
     expect((await tech.patch(`/api/projects/${id}`, { status: "done" })).json.status).toBe("done");
     expect(await ids(tech, "?view=all")).not.toContain(id);
     expect(await ids(tech, "?view=all&status=done")).toContain(id);
-    expect((await tech.post(`/api/projects/${id}/time`, { date: "2026-12-01", hours: 1 })).json.error).toBe("project_closed");
+    expect((await tech.post(`/api/projects/${id}/time`, { date: "2026-08-18", hours: 1 })).json.error).toBe("project_closed");
 
     // deleting is for managers; the hours stay on the timesheet
     expect((await tech.del(`/api/projects/${id}`)).status).toBe(403);
     expect((await admin.del(`/api/projects/${id}`)).status).toBe(200);
     expect((await tech.get(`/api/projects/${id}`)).status).toBe(404);
-    expect((await tech.get("/api/time/week?start=2026-12-01")).json.entries.some((e: any) => e.hours === 3)).toBe(true);
+    expect((await tech.get("/api/time/week?start=2026-08-18")).json.entries.some((e: any) => e.hours === 3)).toBe(true);
     // a client account sees nothing
     expect((await new Agent().get("/api/projects")).status).toBe(401);
   });
@@ -5226,7 +5229,7 @@ describe("client portal: sections, default roles and per-user rights", () => {
     const roles = (await admin.get(`/api/admin/clients/${firstClient.id}/roles`)).json;
     expect(roles.every((r: any) => r.audience === "client" && r.clientId === firstClient.id)).toBe(true);
     const bySlug = Object.fromEntries(roles.map((r: any) => [r.slug, r.permissions.slice().sort()]));
-    expect(bySlug["client-admin"]).toEqual(["board.ticket", "board.view", "clientAdmin.company", "clientAdmin.manageUsers", "clientAdmin.users", "clientContracts.autopay", "clientContracts.view", "clientDevices.view", "clientDocs.view", "clientGoogle.drive", "clientGoogle.licenses", "clientGoogle.manageGroups", "clientGoogle.manageUsers", "clientGoogle.view", "clientIntegrations.manage", "clientIntegrations.view", "clientInvoices.view", "clientO365.licenses", "clientO365.manageLicenses", "clientO365.manageUsers", "clientO365.view", "clientQuotes.view", "clientTickets.all", "clientTickets.attach", "clientTickets.comment", "clientTickets.escalate", "clientTickets.view", "clientVault.use"]);
+    expect(bySlug["client-admin"]).toEqual(["board.ticket", "board.view", "clientAdmin.company", "clientAdmin.manageUsers", "clientAdmin.users", "clientContracts.autopay", "clientContracts.view", "clientDevices.view", "clientDocs.view", "clientGoogle.drive", "clientGoogle.licenses", "clientGoogle.manageDrives", "clientGoogle.manageGroups", "clientGoogle.manageUsers", "clientGoogle.view", "clientIntegrations.cloudflare", "clientIntegrations.godaddy", "clientIntegrations.google", "clientIntegrations.manage", "clientIntegrations.microsoft365", "clientIntegrations.monday", "clientIntegrations.namecheap", "clientIntegrations.view", "clientInvoices.view", "clientO365.deleteUsers", "clientO365.licenses", "clientO365.manageLicenses", "clientO365.manageUsers", "clientO365.view", "clientQuarantine.all", "clientQuarantine.release", "clientQuarantine.view", "clientQuotes.view", "clientTickets.all", "clientTickets.attach", "clientTickets.comment", "clientTickets.escalate", "clientTickets.view", "clientVault.use"]);
     expect(bySlug["client-accounting"]).toEqual(["board.ticket", "board.view", "clientContracts.autopay", "clientContracts.view", "clientInvoices.view", "clientQuotes.view", "clientTickets.all", "clientTickets.attach", "clientTickets.comment", "clientTickets.escalate", "clientTickets.view", "clientVault.use"]);
     expect(bySlug["client-tech"]).toEqual(["board.ticket", "board.view", "clientDevices.view", "clientDocs.view", "clientTickets.all", "clientTickets.attach", "clientTickets.comment", "clientTickets.escalate", "clientTickets.view", "clientVault.use"]);
     expect(bySlug["client-user"]).toEqual(["board.ticket", "board.view", "clientTickets.attach", "clientTickets.comment", "clientTickets.escalate", "clientTickets.view", "clientVault.use"]);
@@ -5904,7 +5907,8 @@ describe("contracts: default support contract, billing modes and rates", () => {
     expect(after.find((k: any) => k.id === second.id).hourlyRateCents).toBe(13500);
 
     // a ticket of the client: its contract is the default one, changeable; an unknown one is refused
-    const t = (await tech.get("/api/tickets?view=all")).json.items.find((x: any) => x.company.id === 300);
+    // (a ticket keeps the contract it was opened with, so open a new one now that the default changed)
+    const t = (await tech.post("/api/tickets", { title: "Contrat par défaut", companyId: 300, priority: "medium", queue: "support", assigneeId: null, dueDate: "2026-12-31" })).json;
     let d = (await tech.get(`/api/tickets/${t.id}`)).json;
     expect(d.contract.id).toBe(second.id);
     expect(d.contract.rateCents).toBe(13500);
@@ -5936,9 +5940,9 @@ describe("ticket sources, statuses and the manual sync (Admin › Billets)", () 
     const tech = await signIn("tech@akab.local");
     expect((await tech.get("/api/admin/ticket-setup/sources")).status).toBe(403);
     const list = (await admin.get("/api/admin/ticket-setup/sources")).json;
-    expect(list.map((s: any) => s.key)).toEqual(["phone", "sms", "email", "in-person"]);
+    expect(list.map((s: any) => s.key)).toEqual(["phone", "sms", "email", "in-person", "monday", "monitoring"]);
     // what the tickets pages offer
-    expect((await tech.get("/api/tickets")).json.facets.sources.map((s: any) => s.value)).toEqual(["phone", "sms", "email", "in-person"]);
+    expect((await tech.get("/api/tickets")).json.facets.sources.map((s: any) => s.value)).toEqual(["phone", "sms", "email", "in-person", "monday", "monitoring"]);
 
     const make = (source?: string) => tech.post("/api/tickets", { title: `Source ${source ?? "défaut"}`, companyId: 300, priority: "medium", queue: "support", assigneeId: null, dueDate: "2026-12-01", ...(source ? { source } : {}) });
     const byHand = await make();
