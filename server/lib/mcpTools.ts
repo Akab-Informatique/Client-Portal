@@ -152,6 +152,9 @@ const lineOut = (l: any) => ({
   sku: l.sku,
 });
 
+/** An RMM device without its IP, links or ids */
+const deviceOut = (d: any) => pick(d, ["hostname", "description", "siteName", "os", "lastUser", "category", "kind", "online", "rebootRequired", "lastSeen", "lastReboot", "patchStatus", "patchesPending", "antivirus", "antivirusStatus", "warrantyDate"]);
+
 export const TOOLS: Tool[] = [
   {
     name: "search_clients",
@@ -678,6 +681,228 @@ export const TOOLS: Tool[] = [
     async run(a, call) {
       const q: any = await call("POST", `/api/quotes/${encodeURIComponent(a.id)}/status`, { body: { status: a.status } });
       return { status: q.status, number: q.number, banksMade: q.banksMade ?? 0 };
+    },
+  },
+  // ── Read-only tools to document clients and the company (devices, network, backups, contracts, knowledge…)
+  {
+    name: "list_client_devices",
+    title: "A client's RMM devices",
+    description: PRE + "Datto RMM devices of one client (read only): name, kind, OS, last user, online, last seen, patch status, antivirus, warranty. `clientId` comes from search_clients. Empty when the client has no matched RMM site.",
+    right: "crm.view",
+    write: false,
+    schema: z.object({ clientId: uuid }),
+    async run({ clientId }, call) {
+      const r: any = await call("GET", `/api/rmm/clients/${encodeURIComponent(clientId)}/devices`);
+      const devices: any[] = r.devices ?? [];
+      return { connected: r.connected, sites: r.sites, syncedAt: r.syncedAt, total: devices.length, devices: devices.slice(0, 200).map(deviceOut) };
+    },
+  },
+  {
+    name: "list_devices",
+    title: "RMM devices of every client",
+    description: PRE + "The whole Datto RMM fleet (Appareils page), optionally filtered by words (host, client, OS, last user) and by online state. Up to 150 devices.",
+    right: "crm.view",
+    write: false,
+    schema: z.object({ q: z.string().max(100).optional(), online: z.boolean().optional(), clientId: uuid.optional() }),
+    async run(a, call) {
+      const r: any = await call("GET", "/api/rmm/devices");
+      const words = fold(a.q ?? "").split(/\s+/).filter(Boolean);
+      const hits = ((r.devices ?? []) as any[]).filter(
+        (d) => (a.online === undefined || d.online === a.online) && (!a.clientId || d.clientId === a.clientId) && words.every((w) => fold(`${d.hostname} ${d.clientName} ${d.siteName} ${d.os} ${d.lastUser} ${d.description}`).includes(w)),
+      );
+      return { connected: r.connected, syncedAt: r.syncedAt, total: hits.length, devices: hits.slice(0, 150).map((d) => ({ ...deviceOut(d), clientId: d.clientId, client: d.clientName })) };
+    },
+  },
+  {
+    name: "unifi_overview",
+    title: "UniFi consoles, sites and devices",
+    description: PRE + "Read-only UniFi (Ubiquiti) summary: consoles, sites with device counts, and devices (name, model, kind, firmware, update available, online). No MAC address.",
+    right: "unifi.view",
+    write: false,
+    schema: z.object({}),
+    async run(_a, call) {
+      const r: any = await call("GET", "/api/unifi/overview");
+      return {
+        fetchedAt: r.fetchedAt,
+        consoles: (r.hosts ?? []).map((h: any) => pick(h, ["id", "name", "model", "type", "firmware", "ip", "online"])),
+        sites: (r.sites ?? []).map((x: any) => pick(x, ["id", "hostId", "name", "devices", "offline", "pendingUpdates", "clients"])),
+        total: (r.devices ?? []).length,
+        devices: (r.devices ?? []).slice(0, 300).map((d: any) => pick(d, ["name", "model", "kind", "hostName", "siteId", "ip", "firmware", "updateAvailable", "online", "status", "isConsole"])),
+      };
+    },
+  },
+  {
+    name: "backups_overview",
+    title: "Backup health (Uniview / Datto Backup)",
+    description: PRE + "Read-only backup health per customer / appliance: kind, client, online, free space %, health (ok / warning / critical / paused) with reasons, active alerts and each protected system's last backup and status.",
+    right: "uniview.view",
+    write: false,
+    schema: z.object({ q: z.string().max(100).optional(), problemsOnly: z.boolean().optional().describe("Only warning / critical") }),
+    async run(a, call) {
+      const r: any = await call("GET", "/api/uniview/overview");
+      const words = fold(a.q ?? "").split(/\s+/).filter(Boolean);
+      const hits = ((r.devices ?? []) as any[]).filter((d) => (!a.problemsOnly || d.health === "warning" || d.health === "critical") && words.every((w) => fold(`${d.name} ${d.client}`).includes(w)));
+      return {
+        fetchedAt: r.fetchedAt,
+        total: hits.length,
+        devices: hits.slice(0, 80).map((d) => ({
+          ...pick(d, ["kind", "name", "client", "online", "freePct", "version", "health", "reasons"]),
+          alerts: (d.alerts ?? []).slice(0, 10).map((x: any) => pick(x, ["severity", "type", "message", "at"])),
+          assets: (d.assets ?? []).slice(0, 30).map((x: any) => pick(x, ["name", "kind", "lastBackup", "status", "replication", "health", "reasons"])),
+        })),
+      };
+    },
+  },
+  {
+    name: "inky_usage",
+    title: "INKY teams and mailboxes",
+    description: PRE + "INKY (email security) client teams with their billable mailbox counts, plus the team ids used by inky_team_overview.",
+    right: "inky.view",
+    write: false,
+    schema: z.object({}),
+    async run(_a, call) {
+      const [teams, usage]: any[] = await Promise.all([call("GET", "/api/inky/teams"), call("GET", "/api/inky/usage")]);
+      return { ownTeamId: teams.own, totalMailboxes: usage.total, trial: usage.trial, teams: (usage.teams ?? []).slice(0, 200).map((t: any) => pick(t, ["id", "name", "mailboxes", "skus"])) };
+    },
+  },
+  {
+    name: "inky_team_overview",
+    title: "INKY email statistics of a team",
+    description: PRE + "Emails received and their verdicts (neutral / caution / danger), categories, open reported mail and mailboxes for one INKY team over the last 7 to 90 days. `team` comes from inky_usage.",
+    right: "inky.view",
+    write: false,
+    schema: z.object({ team: z.string().min(1).max(100), days: z.number().int().min(7).max(90).optional() }),
+    async run(a, call) {
+      return call("GET", `/api/inky/teams/${encodeURIComponent(a.team)}/overview`, { query: { days: a.days } });
+    },
+  },
+  {
+    name: "list_contracts",
+    title: "List contracts",
+    description: PRE + "Every client contract (optionally one client, or only active ones): type, term, billing mode, services count, bank of hours and what it charges (summary). Amounts in cents where named Cents.",
+    right: "accounting.view",
+    write: false,
+    schema: z.object({ clientId: uuid.optional(), activeOnly: z.boolean().default(true), q: z.string().max(100).optional() }),
+    async run(a, call) {
+      const rows: any[] = await call("GET", "/api/crm/contracts");
+      const words = fold(a.q ?? "").split(/\s+/).filter(Boolean);
+      const hits = rows.filter((k) => (!a.clientId || k.clientId === a.clientId) && (!a.activeOnly || k.active) && words.every((w) => fold(`${k.name} ${k.clientName} ${k.type}`).includes(w)));
+      return { total: hits.length, contracts: hits.slice(0, 80).map((k) => ({ ...pick(k, ["id", "clientId", "clientName", "name", "type", "active", "startDate", "endDate", "endedOn", "billingMode", "billingPeriod", "serviceCount", "autopay"]), bank: k.bank ?? undefined, summary: k.summary })) };
+    },
+  },
+  {
+    name: "list_services",
+    title: "Services catalogue",
+    description: PRE + "Inventory > Services: what AKAB sells besides products (name, SKU, monthly / yearly / one-time, price and cost in cents, taxable, vendor, active).",
+    right: "services.view",
+    write: false,
+    schema: z.object({ q: z.string().max(100).optional(), activeOnly: z.boolean().default(true) }),
+    async run(a, call) {
+      const rows: any[] = await call("GET", "/api/services");
+      const words = fold(a.q ?? "").split(/\s+/).filter(Boolean);
+      const hits = rows.filter((s) => (!a.activeOnly || s.active !== false) && words.every((w) => fold(`${s.name} ${s.sku} ${s.description} ${s.vendorName}`).includes(w)));
+      return { total: hits.length, services: hits.slice(0, 150).map((s) => pick(s, ["id", "name", "sku", "description", "kind", "priceCents", "costCents", "taxable", "active", "vendorName", "variableAmount"])) };
+    },
+  },
+  {
+    name: "list_vendors",
+    title: "Vendors",
+    description: PRE + "The active vendors (suppliers) of the company: id and name.",
+    right: "services.view",
+    write: false,
+    schema: z.object({}),
+    async run(_a, call) {
+      const rows: any[] = await call("GET", "/api/services/vendors");
+      return { total: rows.length, vendors: rows.map((v) => ({ id: v.id, name: v.name })) };
+    },
+  },
+  {
+    name: "search_kb",
+    title: "Search the knowledge base",
+    description: PRE + "Knowledge-base articles (published ones and the key owner's drafts): title, category, tags, excerpt. Search is word by word. Use get_kb_article for the full text.",
+    right: "kb.view",
+    write: false,
+    schema: z.object({ q: z.string().max(100).optional(), category: z.string().max(100).optional() }),
+    async run(a, call) {
+      const rows: any[] = await call("GET", "/api/kb");
+      const words = fold(a.q ?? "").split(/\s+/).filter(Boolean);
+      const hits = rows.filter((k) => (!a.category || fold(k.category) === fold(a.category)) && words.every((w) => fold(`${k.title} ${k.category} ${(k.tags ?? []).join(" ")} ${k.excerpt}`).includes(w)));
+      return { total: hits.length, articles: hits.slice(0, 40).map((k) => pick(k, ["id", "title", "category", "tags", "published", "excerpt", "author", "updatedAt"])) };
+    },
+  },
+  {
+    name: "get_kb_article",
+    title: "Get a knowledge-base article",
+    description: PRE + "One article with its full plain text. `id` from search_kb.",
+    right: "kb.view",
+    write: false,
+    schema: z.object({ id: uuid }),
+    async run({ id }, call) {
+      const k: any = await call("GET", `/api/kb/${encodeURIComponent(id)}`);
+      return pick(k, ["id", "title", "category", "body", "tags", "published", "author", "updatedAt"]);
+    },
+  },
+  {
+    name: "search_procedures",
+    title: "Search procedures (SOP)",
+    description: PRE + "Step-by-step procedures (published ones and the key owner's drafts): title, description, tags, step count. Use get_procedure for the steps.",
+    right: "sops.view",
+    write: false,
+    schema: z.object({ q: z.string().max(100).optional() }),
+    async run(a, call) {
+      const rows: any[] = await call("GET", "/api/sops");
+      const words = fold(a.q ?? "").split(/\s+/).filter(Boolean);
+      const hits = rows.filter((s) => words.every((w) => fold(`${s.title} ${s.description} ${(s.tags ?? []).join(" ")}`).includes(w)));
+      return { total: hits.length, procedures: hits.slice(0, 40).map((s) => pick(s, ["id", "title", "description", "status", "tags", "stepCount", "author", "updatedAt"])) };
+    },
+  },
+  {
+    name: "get_procedure",
+    title: "Get a procedure (SOP)",
+    description: PRE + "One procedure with its steps (title and words of each; pictures are not included). `id` from search_procedures.",
+    right: "sops.view",
+    write: false,
+    schema: z.object({ id: uuid }),
+    async run({ id }, call) {
+      const s: any = await call("GET", `/api/sops/${encodeURIComponent(id)}`);
+      return { ...pick(s, ["id", "title", "description", "status", "tags", "author", "updatedAt"]), steps: (s.steps ?? []).map((x: any) => ({ position: x.position, title: x.title, description: x.description, hasImage: x.hasImage })) };
+    },
+  },
+  {
+    name: "list_staff",
+    title: "Technicians (staff)",
+    description: PRE + "The active staff members: id, name and title.",
+    right: "quotes.view",
+    write: false,
+    schema: z.object({}),
+    async run(_a, call) {
+      const rows: any[] = await call("GET", "/api/quotes/staff");
+      return { total: rows.length, staff: rows.map((u) => pick(u, ["id", "name", "title"])) };
+    },
+  },
+  {
+    name: "search_opportunities",
+    title: "Search opportunities",
+    description: PRE + "Opportunities (leads flagged for the sales technician): number, client, description, source, status, owner, ticket. Status filter open (default) / closed / all.",
+    right: "opps.view",
+    write: false,
+    schema: z.object({ q: z.string().max(100).optional(), status: z.enum(["open", "closed", "all"]).default("open"), clientId: uuid.optional() }),
+    async run(a, call) {
+      const r: any = await call("GET", "/api/opps", { query: { q: a.q, status: a.status, client: a.clientId, size: 50 } });
+      return { total: r.total, counts: r.counts, opportunities: (r.items ?? []).map((o: any) => ({ ...pick(o, ["id", "number", "description", "source", "handling", "status", "client", "owner", "ticket", "linkCount", "lostReason", "createdAt", "closedAt"]), contact: o.contact ? { name: o.contact.name } : null })) };
+    },
+  },
+  {
+    name: "list_vendor_bills",
+    title: "Vendor bills to pay",
+    description: PRE + "Vendor bills copied from QuickBooks (read only): the summary of what is late / due soon, and the bills (vendor, number, due day, total and balance in cents). Status open (default), overdue, paid or all.",
+    right: "accounting.view",
+    write: false,
+    schema: z.object({ status: z.enum(["open", "overdue", "paid", "all"]).default("open"), q: z.string().max(100).optional(), from: day.optional(), to: day.optional() }),
+    async run(a, call) {
+      const [summary, r]: any[] = await Promise.all([call("GET", "/api/vendor-payments/summary"), call("GET", "/api/vendor-payments/bills", { query: a })]);
+      const { ap: _ap, ...sum } = summary;
+      return { summary: sum, total: (r.bills ?? []).length, totalCents: r.totalCents, bills: (r.bills ?? []).slice(0, 80).map((b: any) => pick(b, ["id", "vendor", "number", "issuedOn", "dueOn", "totalCents", "balanceCents", "memo", "status", "daysLate"])) };
     },
   },
   {

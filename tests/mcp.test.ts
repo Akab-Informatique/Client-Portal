@@ -254,6 +254,38 @@ describe("Claude through MCP: vendor costs", () => {
   });
 });
 
+describe("Claude through MCP: read-only documentation tools", () => {
+  it("lists the tools only with their right and returns data shapes", async () => {
+    const admin = await signIn("admin@akab.local");
+    const mk = async (name: string, permissions: string[]) => (await admin.post("/api/admin/api-keys", { name, permissions, write: false })).json.key as string;
+    const names = async (k: string) => ((await rpc(k, { jsonrpc: "2.0", id: 1, method: "tools/list" })).json.result.tools as any[]).map((t) => t.name);
+    const all = await mk("Claude doc", ["crm.view", "unifi.view", "uniview.view", "inky.view", "accounting.view", "services.view", "kb.view", "sops.view", "quotes.view", "opps.view"]);
+    const list = await names(all);
+    for (const n of ["list_client_devices", "list_devices", "unifi_overview", "backups_overview", "inky_usage", "inky_team_overview", "list_contracts", "list_services", "list_vendors", "search_kb", "get_kb_article", "search_procedures", "get_procedure", "list_staff", "search_opportunities", "list_vendor_bills"]) expect(list).toContain(n);
+    const few = await names(await mk("Claude peu", ["crm.view"]));
+    expect(few).toContain("list_devices");
+    for (const n of ["unifi_overview", "backups_overview", "list_contracts", "list_services", "search_kb", "search_procedures", "search_opportunities", "list_vendor_bills", "inky_usage"]) expect(few).not.toContain(n);
+
+    const j = async (name: string, args: unknown = {}) => {
+      const r = await call(all, name, args);
+      expect(r.json.result.isError).toBe(false);
+      return JSON.parse(toolText(r));
+    };
+    expect((await j("list_devices")).devices).toBeInstanceOf(Array);
+    expect((await j("list_contracts")).contracts).toBeInstanceOf(Array);
+    expect((await j("list_services")).services).toBeInstanceOf(Array);
+    expect((await j("list_vendors")).vendors).toBeInstanceOf(Array);
+    expect((await j("search_kb")).articles).toBeInstanceOf(Array);
+    expect((await j("search_procedures")).procedures).toBeInstanceOf(Array);
+    expect((await j("list_staff")).staff.length).toBeGreaterThan(0);
+    expect((await j("search_opportunities")).opportunities).toBeInstanceOf(Array);
+    expect((await j("list_vendor_bills")).bills).toBeInstanceOf(Array);
+    // an unconfigured integration answers a tool error, not a crash
+    const u = await call(all, "unifi_overview", {});
+    expect(u.json.result.isError).toBe(true);
+  });
+});
+
 describe("Claude through MCP: cash actuals", () => {
   it("lists the cash tools by right, imports statement lines in dollars and reads the actuals", async () => {
     const admin = await signIn("admin@akab.local");

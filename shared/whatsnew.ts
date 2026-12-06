@@ -21,6 +21,19 @@ export const WHATS_NEW: WhatsNewEntry[] = [
     ],
   },
   {
+    id: "2026-12-05.11c",
+    date: "2026-12-05",
+    sections: [
+      {
+        fr: "Comptabilité",
+        en: "Accounting",
+        items: [
+          { fr: "Suivi du cash flow : nouvel onglet « Dépenses réelles ». Claude peut y importer les transactions réelles des relevés Desjardins (compte, carte, marge) et on voit ce qui est vraiment sorti, par mois et par catégorie, à côté de la prévision.", en: "Cash flow tracking: new Actual spending tab. Claude can import the real transactions of Desjardins statements (account, card, credit line) and you see what really went out, by month and category, next to the forecast." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-05.15h",
     date: "2026-12-05",
     sections: [
