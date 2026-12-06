@@ -8,6 +8,19 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-05.12",
+    date: "2026-12-05",
+    sections: [
+      {
+        fr: "Navigation",
+        en: "Navigation",
+        items: [
+          { fr: "Le lanceur s'affiche en icônes par défaut, ou en liste de texte (les cartes ont été retirées).", en: "The launcher shows icons by default, or a text list (the cards were removed)." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-05.11",
     date: "2026-12-05",
     sections: [

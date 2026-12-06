@@ -184,7 +184,7 @@ export function AppLauncher({ open, onClose }: { open: boolean; onClose: () => v
   const panel = useRef<HTMLDivElement>(null);
   const [usage, setUsage] = useState<Record<string, number>>({});
   // how the apps are laid out (per computer): compact cards, icons only, or a list
-  const [view, setViewState] = useState<"grid" | "icons" | "list">(() => {
+  const [view, setViewState] = useState<"icons" | "list">(() => {
     const v = (() => {
       try {
         return localStorage.getItem(VIEW_KEY);
@@ -192,9 +192,9 @@ export function AppLauncher({ open, onClose }: { open: boolean; onClose: () => v
         return null;
       }
     })();
-    return v === "icons" || v === "list" ? v : "grid";
+    return v === "list" ? "list" : "icons";
   });
-  const setView = (v: "grid" | "icons" | "list") => {
+  const setView = (v: "icons" | "list") => {
     setViewState(v);
     try {
       localStorage.setItem(VIEW_KEY, v);
@@ -330,8 +330,7 @@ export function AppLauncher({ open, onClose }: { open: boolean; onClose: () => v
           {star("right-2 top-1/2 -translate-y-1/2")}
         </li>
       );
-    if (view === "icons")
-      return (
+    return (
         <li className="group/tile relative">
           <button type="button" {...open} className={cn(base, "flex w-full flex-col items-center gap-1.5 rounded-xl border border-transparent px-1 py-2.5 hover:border-[color:var(--gold)]/30 hover:bg-card", on && "border-[color:var(--gold)]/30 bg-[color:var(--gold)]/[0.06]")}>
             {icon("size-11 rounded-xl", "size-5")}
@@ -339,23 +338,10 @@ export function AppLauncher({ open, onClose }: { open: boolean; onClose: () => v
           </button>
           {star("right-0.5 top-0.5")}
         </li>
-      );
-    return (
-      <li className="group/tile relative">
-        <button type="button" {...open} className={cn(base, "flex w-full items-center gap-2.5 rounded-xl border bg-card/50 px-2.5 py-2 text-left hover:border-[color:var(--gold)]/50 hover:bg-card", on && "border-[color:var(--gold)]/40 bg-[color:var(--gold)]/[0.06]")}>
-          {icon("size-8 rounded-lg", "size-4")}
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-[13px] font-semibold leading-tight">{t(m.labelKey)}</span>
-            {sec && <span className="block truncate text-[10px] text-muted-foreground">{t(sec.labelKey)}</span>}
-          </span>
-          {on && <span className="size-1.5 shrink-0 rounded-full bg-grad-gold shadow-[0_0_8px_var(--gold)]" aria-hidden />}
-        </button>
-        {star("right-1 top-1")}
-      </li>
     );
   };
 
-  const grid = view === "list" ? "flex flex-col gap-0.5" : view === "icons" ? "grid grid-cols-4 gap-1 sm:grid-cols-6 lg:grid-cols-8 xl:grid-cols-9" : "grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4";
+  const grid = view === "list" ? "flex flex-col gap-0.5" : "grid grid-cols-4 gap-1 sm:grid-cols-6 lg:grid-cols-8 xl:grid-cols-9";
   const Heading = ({ children, extra }: { children: React.ReactNode; extra?: React.ReactNode }) => (
     <h3 className="mb-2.5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
       {children}
@@ -391,7 +377,7 @@ export function AppLauncher({ open, onClose }: { open: boolean; onClose: () => v
                 />
               </div>
               <div className="hidden items-center rounded-xl border p-0.5 sm:flex" role="group" aria-label={t("launcher.view")}>
-                {([["grid", LayoutGrid], ["icons", Grid3x3], ["list", List]] as const).map(([k, Ico]) => (
+                {([["icons", Grid3x3], ["list", List]] as const).map(([k, Ico]) => (
                   <button key={k} type="button" aria-pressed={view === k} title={t(`launcher.view_${k}`)} onClick={() => setView(k)} className={cn("grid size-8 place-items-center rounded-lg text-muted-foreground transition hover:text-foreground", view === k && "bg-[color:var(--gold)]/15 text-primary")}>
                     <Ico className="size-4" />
                   </button>
