@@ -1,8 +1,8 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { BrainCircuit, Crosshair, FileText, Loader2, RefreshCw, Search, Trash2, Upload, X } from "lucide-react";
+import { BrainCircuit, Crosshair, Maximize2, Minimize2, FileText, Loader2, RefreshCw, Search, Trash2, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -110,6 +110,13 @@ function GraphView({ nodes, links }: { nodes: GNode[]; links: GLink[] }) {
     return out;
   }, [selected, links, byId]);
   const sel = selected ? byId.get(selected) : null;
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    if (!full) return;
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setFull(false);
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [full]);
   const goto = (id: string) => {
     setSelected(id);
     setFocus({ id, tick: Date.now() });
@@ -123,8 +130,8 @@ function GraphView({ nodes, links }: { nodes: GNode[]; links: GLink[] }) {
     });
 
   return (
-    <div className="grid gap-3 lg:grid-cols-[280px_minmax(0,1fr)]">
-      <aside className="space-y-3 rounded-2xl border bg-card/60 p-3 lg:max-h-[calc(100vh-14rem)] lg:overflow-y-auto">
+    <div className={cn("grid gap-3", full ? "fixed inset-0 z-[60] gap-0 bg-[#0b0b0d] lg:grid-cols-[300px_minmax(0,1fr)]" : "lg:grid-cols-[280px_minmax(0,1fr)]")}>
+      <aside className={cn("space-y-3 bg-card/60 p-3 lg:overflow-y-auto", full ? "max-h-screen border-r" : "rounded-2xl border lg:max-h-[calc(100vh-14rem)]")}>
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-2.5 size-4 text-muted-foreground" />
           <Input
@@ -179,10 +186,13 @@ function GraphView({ nodes, links }: { nodes: GNode[]; links: GLink[] }) {
         </div>
         <p className="text-[11px] leading-snug text-muted-foreground">{t("graphify.hint")}</p>
       </aside>
-      <div className="relative h-[calc(100vh-14rem)] min-h-[420px]">
+      <div className={cn("relative overflow-hidden", full ? "h-screen" : "h-[calc(100vh-14rem)] min-h-[420px] rounded-2xl border")}>
         <GraphCanvas nodes={nodes} links={links} hidden={hidden} matches={matches} selectedId={selected} focus={focus} resetTick={resetTick} onSelect={setSelected} />
         <Button type="button" size="sm" variant="secondary" className="absolute bottom-3 left-3" onClick={() => setResetTick((x) => x + 1)}>
           <Crosshair className="size-4" /> {t("graphify.reset")}
+        </Button>
+        <Button type="button" size="sm" variant="secondary" className="absolute bottom-3 left-36" onClick={() => setFull((f) => !f)}>
+          {full ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />} {t(full ? "graphify.exitFull" : "graphify.full")}
         </Button>
         {sel && (
           <div className="absolute right-3 top-3 max-h-[calc(100%-1.5rem)] w-72 overflow-y-auto rounded-2xl border bg-card/95 p-4 shadow-xl backdrop-blur">

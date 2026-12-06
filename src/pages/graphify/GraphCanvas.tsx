@@ -236,8 +236,8 @@ export function GraphCanvas({ nodes, links, hidden, matches, selectedId, focus, 
   }, []);
 
   return (
-    <div ref={wrap} className="relative size-full overflow-hidden rounded-2xl border bg-[#0b0b0d]">
-      <canvas ref={canvas} className="size-full touch-none" style={{ cursor: "grab" }} />
+    <div ref={wrap} className="relative h-full w-full overflow-hidden bg-[#0b0b0d]">
+      <canvas ref={canvas} className="block h-full w-full touch-none" style={{ cursor: "grab" }} />
       <div ref={tip} className="pointer-events-none absolute hidden max-w-[220px] rounded-lg border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-lg" />
     </div>
   );
