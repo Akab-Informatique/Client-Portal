@@ -8,6 +8,22 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-05.6",
+    date: "2026-12-05",
+    sections: [
+      {
+        fr: "IA",
+        en: "AI",
+        items: [
+          {
+            fr: "HexaLink AI a un nouveau look : liens lumineux aux couleurs des communautés, impulsions de lumière qui circulent entre les notes, nœuds avec halo. Le graphe n'est plus dans un hexagone et a un bouton « Plein écran » (Échap pour sortir).",
+            en: "HexaLink AI has a new look: glowing links in the communities' colours, light pulses travelling between notes, haloed nodes. The graph is no longer in a hexagon and has a \"Full screen\" button (Esc to leave).",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-05.5",
     date: "2026-12-05",
     sections: [
@@ -40,7 +56,7 @@ export const WHATS_NEW: WhatsNewEntry[] = [
     ],
   },
   {
-    id: "2026-12-05.4",
+    id: "2026-12-05.4b",
     date: "2026-12-05",
     sections: [
       {

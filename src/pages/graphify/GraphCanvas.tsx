@@ -213,15 +213,19 @@ export function GraphCanvas({ nodes, links, hidden, matches, selectedId, focus, 
     cv.addEventListener("pointerleave", leave);
     cv.addEventListener("wheel", wheel, { passive: false });
 
-    const loop = () => {
+    let last = 0;
+    const loop = (now: number) => {
       s.raf = requestAnimationFrame(loop);
       if (s.alpha > 0.02 && !reduce) {
         step(s);
         s.dirty = true;
       }
+      // keep the light pulses and the breathing moving (about 40 pictures a second), but not in a hidden tab
+      if (!reduce && !document.hidden && s.edges.length <= 6000 && now - last > 25) s.dirty = true;
       if (!s.dirty) return;
       s.dirty = false;
-      draw(ctx, s, dpr);
+      last = now;
+      draw(ctx, s, dpr, now, reduce);
     };
     s.raf = requestAnimationFrame(loop);
     return () => {
@@ -333,13 +337,56 @@ function fit(s: SimState) {
   s.cam.y = s.size.h / 2 - ((y0 + y1) / 2) * k;
 }
 
-function draw(ctx: CanvasRenderingContext2D, s: SimState, dpr: number) {
+const spriteCache = new Map<string, HTMLCanvasElement>();
+/** Soft round glow of one colour, drawn once and stamped for every node */
+function glowSprite(color: string) {
+  let c = spriteCache.get(color);
+  if (c) return c;
+  c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const g = c.getContext("2d")!;
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, color + "ff");
+  gr.addColorStop(0.18, color + "99");
+  gr.addColorStop(0.45, color + "30");
+  gr.addColorStop(1, color + "00");
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 128, 128);
+  spriteCache.set(color, c);
+  return c;
+}
+
+function draw(ctx: CanvasRenderingContext2D, s: SimState, dpr: number, now: number, reduce: boolean) {
   const { w, h } = s.size;
   const { nodes, hidden, matches, selectedId } = s.props;
+  const k = s.cam.k;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.clearRect(0, 0, w, h);
+  ctx.globalCompositeOperation = "source-over";
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = "#0b0b0d";
+  ctx.fillRect(0, 0, w, h);
+  // dot field that pans and zooms with the graph, faded when too dense
+  const dotPx = 48 * k;
+  if (dotPx > 10) {
+    const a = Math.min(0.2, (dotPx - 10) / 120);
+    ctx.fillStyle = `rgba(255,226,74,${a})`;
+    const ox = ((s.cam.x % dotPx) + dotPx) % dotPx;
+    const oy = ((s.cam.y % dotPx) + dotPx) % dotPx;
+    for (let x = ox; x < w; x += dotPx) for (let y = oy; y < h; y += dotPx) ctx.fillRect(x - 0.75, y - 0.75, 1.5, 1.5);
+  }
+  // vignette
+  const vg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.3, w / 2, h / 2, Math.max(w, h) * 0.75);
+  vg.addColorStop(0, "rgba(11,11,13,0)");
+  vg.addColorStop(1, "rgba(0,0,0,0.55)");
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, w, h);
+
   ctx.translate(s.cam.x, s.cam.y);
-  ctx.scale(s.cam.k, s.cam.k);
+  ctx.scale(k, k);
+  const x0 = -s.cam.x / k - 40;
+  const y0 = -s.cam.y / k - 40;
+  const x1 = x0 + w / k + 80;
+  const y1 = y0 + h / k + 80;
   const sel = selectedId ? s.index.get(selectedId) ?? -1 : -1;
   const focusSet = new Set<number>();
   const centre = sel >= 0 ? sel : s.hover;
@@ -349,48 +396,124 @@ function draw(ctx: CanvasRenderingContext2D, s: SimState, dpr: number) {
   }
   const dim = centre >= 0 || matches !== null;
   const lit = (i: number) => (matches ? matches.has(nodes[i].id) : true) && (centre >= 0 ? focusSet.has(i) : true);
-  // links
-  ctx.lineWidth = 1 / s.cam.k;
-  for (const [i, j] of s.edges) {
+  const t = now / 1000;
+  const many = s.edges.length > 2500;
+  const col = (i: number) => colorOf(nodes[i].community);
+
+  // links: gradient from one community colour to the other, light adds up where they cross
+  ctx.globalCompositeOperation = "lighter";
+  ctx.lineCap = "round";
+  const particles: { x: number; y: number; c: string; a: number }[] = [];
+  const pCap = k < 0.5 ? 150 : 500;
+  for (let e = 0; e < s.edges.length; e++) {
+    const [i, j] = s.edges[e];
     if (hidden.has(nodes[i].community) || hidden.has(nodes[j].community)) continue;
-    const on = centre >= 0 ? i === centre || j === centre : matches ? matches.has(nodes[i].id) && matches.has(nodes[j].id) : true;
-    ctx.strokeStyle = on ? (centre >= 0 ? "rgba(245,184,46,0.75)" : "rgba(255,255,255,0.16)") : "rgba(255,255,255,0.04)";
+    const p = s.sim[i];
+    const q = s.sim[j];
+    if ((p.x < x0 && q.x < x0) || (p.x > x1 && q.x > x1) || (p.y < y0 && q.y < y0) || (p.y > y1 && q.y > y1)) continue;
+    const touches = centre >= 0 && (i === centre || j === centre);
+    const on = centre >= 0 ? touches : matches ? matches.has(nodes[i].id) && matches.has(nodes[j].id) : true;
+    const base = touches ? 0.95 : on ? (dim ? 0.55 : many ? 0.2 : 0.3) : 0.04;
+    const ca = col(i);
+    const cb = col(j);
+    if (many && !touches) {
+      ctx.strokeStyle = ca;
+    } else {
+      const g = ctx.createLinearGradient(p.x, p.y, q.x, q.y);
+      g.addColorStop(0, ca);
+      g.addColorStop(1, cb);
+      ctx.strokeStyle = g;
+    }
+    if (touches || (on && !many && s.edges.length < 1200)) {
+      // soft halo pass
+      ctx.globalAlpha = base * (touches ? 0.28 : 0.1);
+      ctx.lineWidth = (touches ? 6 : 4) / k;
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(q.x, q.y);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = base;
+    ctx.lineWidth = (touches ? 1.8 : 0.9) / k;
     ctx.beginPath();
-    ctx.moveTo(s.sim[i].x, s.sim[i].y);
-    ctx.lineTo(s.sim[j].x, s.sim[j].y);
+    ctx.moveTo(p.x, p.y);
+    ctx.lineTo(q.x, q.y);
     ctx.stroke();
+    if (!reduce && on && particles.length < pCap && (touches || !dim) && (touches || e % (k < 0.5 ? 4 : 2) === 0)) {
+      const ph = (t * (touches ? 0.45 : 0.22) + ((e * 0.61803) % 1)) % 1;
+      particles.push({ x: p.x + (q.x - p.x) * ph, y: p.y + (q.y - p.y) * ph, c: ph < 0.5 ? ca : cb, a: touches ? 1 : 0.7 });
+    }
   }
-  // nodes
+  // travelling light pulses (data flowing along the links)
+  for (const pt of particles) {
+    ctx.globalAlpha = pt.a * 0.55;
+    const r = 5 / k;
+    ctx.drawImage(glowSprite(pt.c), pt.x - r, pt.y - r, r * 2, r * 2);
+    ctx.globalAlpha = pt.a;
+    ctx.fillStyle = "#fff";
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, 0.9 / k, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // nodes: glowing halo, coloured core, hot centre
   for (let i = 0; i < nodes.length; i++) {
     const nd = nodes[i];
     if (hidden.has(nd.community)) continue;
     const p = s.sim[i];
+    if (p.x < x0 || p.x > x1 || p.y < y0 || p.y > y1) continue;
     const on = !dim || lit(i);
-    ctx.globalAlpha = on ? 1 : 0.18;
-    ctx.fillStyle = colorOf(nd.community);
+    const c = colorOf(nd.community);
+    const isSel = i === sel;
+    const breathe = isSel && !reduce ? 1 + 0.18 * Math.sin(t * 2.4) : 1;
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = on ? (isSel ? 0.95 : 0.7) : 0.08;
+    const hr = p.r * (isSel ? 4.2 : 3.2) * breathe;
+    ctx.drawImage(glowSprite(c), p.x - hr, p.y - hr, hr * 2, hr * 2);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = on ? 1 : 0.2;
+    ctx.fillStyle = c;
     ctx.beginPath();
     ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
     ctx.fill();
-    if (i === sel || (matches && matches.has(nd.id))) {
+    ctx.fillStyle = "rgba(255,255,255,0.75)";
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r * 0.38, 0, Math.PI * 2);
+    ctx.fill();
+    // thin halo ring
+    ctx.strokeStyle = c;
+    ctx.globalAlpha = on ? 0.55 : 0.1;
+    ctx.lineWidth = 1 / k;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r + 2.5 / k + (p.r > 8 ? 1 : 0), 0, Math.PI * 2);
+    ctx.stroke();
+    if (isSel || (matches && matches.has(nd.id))) {
       ctx.strokeStyle = "#fff";
-      ctx.lineWidth = 2 / s.cam.k;
+      ctx.globalAlpha = 0.9;
+      ctx.lineWidth = 1.6 / k;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, (p.r + 5 / k) * (isSel ? breathe : 1), 0, Math.PI * 2);
       ctx.stroke();
     }
   }
   ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
   // labels: big nodes when zoomed out, everything near the focus, more when zoomed in
-  ctx.font = `${12 / s.cam.k}px "Instrument Sans", system-ui, sans-serif`;
+  ctx.font = `${12 / k}px "Instrument Sans", system-ui, sans-serif`;
   ctx.textAlign = "center";
-  ctx.fillStyle = "rgba(244,244,241,0.92)";
+  ctx.fillStyle = "rgba(244,244,241,0.95)";
+  ctx.shadowColor = "rgba(255,206,26,0.55)";
+  ctx.shadowBlur = 6;
   for (let i = 0; i < nodes.length; i++) {
     const nd = nodes[i];
     if (hidden.has(nd.community)) continue;
     const p = s.sim[i];
-    const show = (centre >= 0 && focusSet.has(i)) || (matches && matches.has(nd.id)) || (!dim && (s.cam.k > 1.6 || (s.cam.k > 0.7 && p.deg >= 6) || p.deg >= 14));
+    const show = (centre >= 0 && focusSet.has(i)) || (matches && matches.has(nd.id)) || (!dim && (k > 1.6 || (k > 0.7 && p.deg >= 6) || p.deg >= 14));
     if (!show) continue;
-    const sx = p.x * s.cam.k + s.cam.x;
-    const sy = p.y * s.cam.k + s.cam.y;
+    const sx = p.x * k + s.cam.x;
+    const sy = p.y * k + s.cam.y;
     if (sx < -50 || sx > w + 50 || sy < -20 || sy > h + 20) continue;
-    ctx.fillText(nd.label.length > 38 ? `${nd.label.slice(0, 37)}…` : nd.label, p.x, p.y + p.r + 12 / s.cam.k);
+    ctx.fillText(nd.label.length > 38 ? `${nd.label.slice(0, 37)}…` : nd.label, p.x, p.y + p.r + 12 / k);
   }
+  ctx.shadowBlur = 0;
 }
