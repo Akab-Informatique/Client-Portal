@@ -181,6 +181,58 @@ describe("Claude through MCP", () => {
   });
 });
 
+describe("Claude through MCP: quotes", () => {
+  it("lists quote tools by right, round-trips a quote, refuses a read-only key", async () => {
+    const admin = await signIn("admin@akab.local");
+    const mk = async (name: string, permissions: string[], write: boolean) => (await admin.post("/api/admin/api-keys", { name, permissions, write })).json.key as string;
+    const roKey = await mk("Claude soumissions lecture", ["quotes.view"], false);
+    const rwKey = await mk("Claude soumissions", ["quotes.view", "quotes.manage"], true);
+    const none = await mk("Claude sans soumissions", ["crm.view"], false);
+    const names = async (k: string) => ((await rpc(k, { jsonrpc: "2.0", id: 1, method: "tools/list" })).json.result.tools as any[]).map((t) => t.name);
+    const ro = await names(roKey);
+    for (const n of ["search_quotes", "get_quote", "search_quote_items"]) expect(ro).toContain(n);
+    for (const n of ["create_quote", "update_quote", "set_quote_status"]) expect(ro).not.toContain(n);
+    const rw = await names(rwKey);
+    for (const n of ["create_quote", "update_quote", "set_quote_status"]) expect(rw).toContain(n);
+    expect(await names(none)).not.toContain("search_quotes");
+
+    // read-only key cannot create
+    expect((await call(roKey, "create_quote", { prospectName: "X", title: "Non" })).json.error.code).toBe(-32602);
+
+    const made = await call(rwKey, "create_quote", {
+      prospectName: "Prospect Claude",
+      title: "Soumission par Claude",
+      lines: [{ description: "Câble réseau", quantity: 2, unitPrice: 10.5, discountPercent: 10 }, { description: "Surveillance", unitPrice: 50, recurrence: "monthly" }],
+    });
+    expect(made.json.result.isError).toBe(false);
+    const created = JSON.parse(toolText(made));
+    expect(created.created).toBe(true);
+    expect(created.quote.status).toBe("draft");
+    const id = created.quote.id as string;
+
+    const got = JSON.parse(toolText(await call(roKey, "get_quote", { id })));
+    expect(got.title).toBe("Soumission par Claude");
+    expect(got.lines).toHaveLength(2);
+    expect(got.lines[0]).toMatchObject({ quantity: 2, unitPrice: 10.5, discountPercent: 10 });
+    expect(got.lines[1].recurrence).toBe("monthly");
+
+    // update only the title: lines are kept
+    const up = await call(rwKey, "update_quote", { id, title: "Titre changé" });
+    expect(up.json.result.isError).toBe(false);
+    const again = JSON.parse(toolText(await call(roKey, "get_quote", { id })));
+    expect(again.title).toBe("Titre changé");
+    expect(again.lines).toHaveLength(2);
+    expect(again.lines[0].unitPrice).toBe(10.5);
+
+    const found = JSON.parse(toolText(await call(roKey, "search_quotes", { q: "Titre changé" })));
+    expect(found.quotes.some((x: any) => x.id === id)).toBe(true);
+    expect(JSON.parse(toolText(await call(roKey, "search_quote_items", { q: "zzz" }))).services).toBeInstanceOf(Array);
+
+    const st = JSON.parse(toolText(await call(rwKey, "set_quote_status", { id, status: "sent" })));
+    expect(st.status).toBe("sent");
+  });
+});
+
 describe("Claude through MCP: vendor costs", () => {
   it("lists cost_check_report for a key with accounting.view and runs it", async () => {
     const admin = await signIn("admin@akab.local");

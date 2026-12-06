@@ -84,6 +84,74 @@ async function ticketOptions(call: Call) {
   };
 }
 
+const lineIn = z.object({
+  description: z.string().trim().min(1).max(2000).describe("The line's name"),
+  details: z.string().trim().max(2000).optional().describe("Longer text printed under the name"),
+  quantity: z.number().positive().max(1_000_000).default(1),
+  unitPrice: z.number().min(0).max(10_000_000).default(0).describe("Price per unit, in dollars"),
+  unitCost: z.number().min(0).max(10_000_000).default(0).describe("Our cost per unit, in dollars (internal)"),
+  discountPercent: z.number().min(0).max(100).default(0),
+  taxable: z.boolean().default(true),
+  optional: z.boolean().default(false).describe("Shown but not counted in the totals"),
+  recurrence: z.enum(["once", "monthly", "yearly"]).default("once"),
+  serviceId: z.string().max(60).optional().describe("From search_quote_items"),
+  productId: z.string().max(60).optional().describe("From search_quote_items"),
+  sku: z.string().max(60).optional(),
+});
+
+function quoteHead() {
+  return {
+    clientId: uuid.optional().describe("CRM client id from search_clients (or give prospectName)"),
+    prospectName: z.string().trim().max(200).optional().describe("A prospect who is not a client yet"),
+    contactName: z.string().trim().max(200).optional(),
+    contactEmail: z.string().trim().max(254).optional(),
+    title: z.string().trim().max(200).optional(),
+    saleType: z.enum(["fixed", "bank", "hourly"]).optional().describe("How project work is billed: fixed price, bank of hours or hourly"),
+    validUntil: day.optional(),
+    notes: z.string().trim().max(4000).optional().describe("Notes printed on the quote"),
+    internalNotes: z.string().trim().max(4000).optional(),
+    preparedById: z.string().max(60).optional().describe("Technician id (default: the key's person)"),
+  };
+}
+
+const cents = (d: number) => Math.round(d * 100);
+function lineBody(l: z.infer<typeof lineIn>) {
+  return {
+    description: l.description,
+    details: l.details ?? null,
+    quantityX100: Math.max(1, Math.round(l.quantity * 100)),
+    unitPriceCents: cents(l.unitPrice),
+    unitCostCents: cents(l.unitCost),
+    discountX100: Math.round(l.discountPercent * 100),
+    taxable: l.taxable,
+    optional: l.optional,
+    recurrence: l.recurrence,
+    serviceId: l.serviceId ?? null,
+    productId: l.productId ?? null,
+    sku: l.sku ?? null,
+  };
+}
+function quoteBody(a: Record<string, any>, partial = false) {
+  const o: Record<string, unknown> = {};
+  for (const k of ["clientId", "prospectName", "contactName", "contactEmail", "title", "saleType", "validUntil", "notes", "internalNotes", "preparedById", "prospectName"]) if (a[k] !== undefined) o[k] = a[k];
+  if (!partial) o.lines = (a.lines ?? []).map(lineBody);
+  return o;
+}
+const lineOut = (l: any) => ({
+  description: l.description,
+  details: l.details,
+  quantity: l.quantityX100 / 100,
+  unitPrice: l.unitPriceCents / 100,
+  unitCost: l.unitCostCents / 100,
+  discountPercent: l.discountX100 / 100,
+  taxable: l.taxable,
+  optional: l.optional,
+  recurrence: l.recurrence,
+  serviceId: l.serviceId,
+  productId: l.productId,
+  sku: l.sku,
+});
+
 export const TOOLS: Tool[] = [
   {
     name: "search_clients",
@@ -486,6 +554,130 @@ export const TOOLS: Tool[] = [
     async run(a, call) {
       await call("POST", `/api/proj/${encodeURIComponent(a.id)}/notes`, { body: { text: a.text, internal: a.internal, email: false } });
       return { added: true, internal: a.internal };
+    },
+  },
+  {
+    name: "search_quotes",
+    title: "Search quotes",
+    description: PRE + "Quotes (soumissions) with optional filters: status, client id, search text (number, title, client or prospect name). Newest first, up to 30, with totals in cents.",
+    right: "quotes.view",
+    write: false,
+    schema: z.object({ q: z.string().max(100).optional(), status: z.enum(["draft", "sent", "accepted", "declined"]).optional(), clientId: uuid.optional() }),
+    async run(a, call) {
+      const r: any = await call("GET", "/api/quotes", { query: { q: a.q, status: a.status, clientId: a.clientId } });
+      const rows: any[] = Array.isArray(r) ? r : (r.items ?? []);
+      return {
+        total: rows.length,
+        quotes: rows.slice(0, 30).map((x) => ({ ...pick(x, ["id", "number", "title", "status", "clientId", "clientName", "prospectName", "issuedOn", "validUntil", "preparedBy", "expired", "lineCount"]), totalCents: x.totals?.totalCents, monthlyCents: x.totals?.monthly?.totalCents })),
+      };
+    },
+  },
+  {
+    name: "get_quote",
+    title: "Get a quote",
+    description: PRE + "One quote with its lines (name, details, quantity, prices in dollars, discount %, recurrence) and totals. `id` from search_quotes or create_quote.",
+    right: "quotes.view",
+    write: false,
+    schema: z.object({ id: uuid }),
+    async run({ id }, call) {
+      const q: any = await call("GET", `/api/quotes/${encodeURIComponent(id)}`);
+      return { ...pick(q, ["id", "number", "title", "status", "kind", "saleType", "clientId", "clientName", "prospectName", "contactName", "contactEmail", "issuedOn", "validUntil", "taxes", "notes", "internalNotes", "preparedBy", "expired", "projNumber", "depositNumber"]), lines: (q.lines ?? []).map(lineOut), totals: q.totals };
+    },
+  },
+  {
+    name: "search_quote_items",
+    title: "Search services and products to quote",
+    description: PRE + "Find services (Inventory > Services: monthly, yearly or one-time) and inventory products by words in name, SKU or description. Use `id` as serviceId / productId in create_quote and update_quote lines. Up to 15 of each.",
+    right: "quotes.view",
+    write: false,
+    schema: z.object({ q: z.string().trim().min(1).max(100) }),
+    async run({ q }, call) {
+      const [services, products]: any[] = await Promise.all([call("GET", "/api/quotes/services", { query: { q } }), call("GET", "/api/quotes/products", { query: { q } })]);
+      const money = (c: any) => (typeof c === "number" ? c / 100 : c);
+      return {
+        services: (services as any[]).slice(0, 15).map((s) => ({ id: s.id, sku: s.sku, name: s.name, description: s.description, recurrence: s.recurrence, unitPrice: money(s.priceCents), unitCost: money(s.costCents), taxable: s.taxable })),
+        products: (products as any[]).slice(0, 15).map((p) => ({ id: p.id, sku: p.sku, name: p.name, description: p.description, unitPrice: money(p.priceCents), unitCost: money(p.costCents), stock: p.stock })),
+      };
+    },
+  },
+  {
+    name: "create_quote",
+    title: "Create a quote",
+    description:
+      PRE +
+      "Create a quote (draft) for a CRM client (`clientId`) or a prospect (`prospectName`). Lines: `description` is the line's name, prices in dollars, `discountPercent` 0-100, `recurrence` once | monthly | yearly. For a service or product from search_quote_items give `serviceId` / `productId` and the price. Valid 30 days by default. Nothing is sent to the client; the quote also appears in the sales pipeline.",
+    right: "quotes.manage",
+    write: true,
+    schema: z.object({ ...quoteHead(), lines: z.array(lineIn).max(300).default([]) }),
+    async run(a, call) {
+      const q: any = await call("POST", "/api/quotes", { body: quoteBody(a) });
+      return { created: true, quote: { ...pick(q, ["id", "number", "title", "status", "validUntil"]), lineCount: q.lineCount, totals: q.totals } };
+    },
+  },
+  {
+    name: "update_quote",
+    title: "Update a draft or sent quote",
+    description:
+      PRE +
+      "Change a quote that is still a draft or sent (an accepted or declined one is locked). Only what you give changes; if you give `lines` they REPLACE all the lines, so send the whole list (get_quote first). Nothing is sent to the client.",
+    right: "quotes.manage",
+    write: true,
+    schema: z.object({ id: uuid, ...Object.fromEntries(Object.entries(quoteHead()).map(([k, v]) => [k, (v as z.ZodType).optional()])), lines: z.array(lineIn).max(300).optional() }),
+    async run(a, call) {
+      const { id, ...patch } = a;
+      const cur: any = await call("GET", `/api/quotes/${encodeURIComponent(id)}`);
+      const base = {
+        clientId: cur.clientId,
+        prospectName: cur.prospectName,
+        contactName: cur.contactName,
+        contactEmail: cur.contactEmail,
+        title: cur.title,
+        validUntil: cur.validUntil,
+        notes: cur.notes,
+        internalNotes: cur.internalNotes,
+        saleType: cur.saleType,
+        preparedById: cur.preparedById,
+        issuedOn: cur.issuedOn,
+        taxes: cur.taxes,
+      };
+      const given = Object.fromEntries(Object.entries(patch).filter(([k, v]) => v !== undefined && k !== "lines"));
+      // switching to a client drops the prospect name and the other way round
+      if (given.clientId) given.prospectName = null;
+      const keepLines = (cur.lines ?? []).map((l: any) => ({
+        productId: l.productId,
+        serviceId: l.serviceId,
+        sku: l.sku,
+        description: l.description,
+        details: l.details,
+        quantityX100: l.quantityX100,
+        unitPriceCents: l.unitPriceCents,
+        unitCostCents: l.unitCostCents,
+        discountX100: l.discountX100,
+        taxable: l.taxable,
+        optional: l.optional,
+        recurrence: l.recurrence,
+        bankScopeTicketId: l.bankScopeTicketId,
+        bankScopeProjId: l.bankScopeProjId,
+        bankExpiresOn: l.bankExpiresOn,
+        bankContractId: l.bankContractId,
+      }));
+      const lines = patch.lines ? patch.lines.map(lineBody) : keepLines;
+      const q: any = await call("PUT", `/api/quotes/${encodeURIComponent(id)}`, { body: { ...base, ...quoteBody(given as any, true), lines } });
+      return { updated: true, quote: { ...pick(q, ["id", "number", "title", "status", "validUntil"]), lineCount: q.lineCount, totals: q.totals } };
+    },
+  },
+  {
+    name: "set_quote_status",
+    title: "Set a quote's status",
+    description:
+      PRE +
+      "Move a quote to draft, sent, accepted or declined. This only records the status: it does NOT email the quote to the client. A quote needs at least one line to be sent or accepted. Accepting also makes the prepaid hours banks sold on its lines (contracts for the client, with their billing item for approval) and moves the sales pipeline card to won; the answer says how many banks were made.",
+    right: "quotes.manage",
+    write: true,
+    schema: z.object({ id: uuid, status: z.enum(["draft", "sent", "accepted", "declined"]) }),
+    async run(a, call) {
+      const q: any = await call("POST", `/api/quotes/${encodeURIComponent(a.id)}/status`, { body: { status: a.status } });
+      return { status: q.status, number: q.number, banksMade: q.banksMade ?? 0 };
     },
   },
 ];

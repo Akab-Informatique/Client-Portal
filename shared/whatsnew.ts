@@ -8,6 +8,19 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-05.10q",
+    date: "2026-12-05",
+    sections: [
+      {
+        fr: "IA",
+        en: "AI",
+        items: [
+          { fr: "Claude (MCP) peut maintenant chercher, lire, créer et modifier des soumissions et changer leur statut. La clé d'API doit avoir les droits soumissions (crayon dans Admin › Clés d'API).", en: "Claude (MCP) can now search, read, create and edit quotes and change their status. The API key needs the quote rights (pencil in Admin › API keys)." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-05.9",
     date: "2026-12-05",
     sections: [
