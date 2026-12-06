@@ -13,6 +13,7 @@ import { forecastSettings, saveForecastSettings } from "../lib/cashForecast.ts";
 import { actuals, importLines, listLines } from "../lib/cashActuals.ts";
 import { CASH_CATEGORIES, CASH_KINDS } from "../../shared/cashCategories.ts";
 import { asRecurring, listDetections, refreshDetections, refreshDetectionsIfStale } from "../lib/cashflowDetect.ts";
+import { refreshStatementDetections } from "../lib/cashStatements.ts";
 
 /**
  * Accounting › Suivi du cash flow (`accounting.view`; `accounting.manage` to change a setting or decide on a detected
@@ -52,7 +53,7 @@ export const cashFlowRoutes = new Hono<AppEnv>()
 
   .get("/settings", async (c) => {
     const s = await forecastSettings();
-    return c.json({ balanceSource: s.balanceSource, bankAccountIds: s.bankAccountIds, balanceCents: s.balanceCents, balanceOn: s.balanceOn, payDelayDays: s.payDelayDays, lateDelayDays: s.lateDelayDays, payrollWeekday: s.payrollWeekday, detectedAt: s.detectedAt });
+    return c.json({ balanceSource: s.balanceSource, bankAccountIds: s.bankAccountIds, balanceCents: s.balanceCents, balanceOn: s.balanceOn, payDelayDays: s.payDelayDays, lateDelayDays: s.lateDelayDays, payrollWeekday: s.payrollWeekday, cardDueDay: s.cardDueDay, detectedAt: s.detectedAt });
   })
 
   .put("/settings", requirePermission("accounting.manage"), async (c) => {
@@ -65,6 +66,7 @@ export const cashFlowRoutes = new Hono<AppEnv>()
         bankAccountIds: z.array(z.string().trim().min(1).max(60)).max(50).optional(),
         payDelayDays: z.number().int().min(0).max(120).optional(),
         lateDelayDays: z.number().int().min(0).max(180).optional(),
+        cardDueDay: z.number().int().min(1).max(31).optional(),
       }),
     );
     const a = auth(c);
@@ -74,6 +76,7 @@ export const cashFlowRoutes = new Hono<AppEnv>()
       ...(p.bankAccountIds !== undefined ? { bankAccountIds: p.bankAccountIds } : {}),
       ...(p.payDelayDays !== undefined ? { payDelayDays: p.payDelayDays } : {}),
       ...(p.lateDelayDays !== undefined ? { lateDelayDays: p.lateDelayDays } : {}),
+      ...(p.cardDueDay !== undefined ? { cardDueDay: p.cardDueDay } : {}),
     });
     resetCashNowCache();
     await audit(a.user.id, "cash_flow.settings", null, { balanceSource: n.balanceSource, accounts: n.bankAccountIds.length, payDelayDays: n.payDelayDays, lateDelayDays: n.lateDelayDays });
@@ -83,7 +86,7 @@ export const cashFlowRoutes = new Hono<AppEnv>()
   // ── real transactions imported from statements (bank, card, credit line) ──
   .get("/accounts", async (c) => {
     const rows = await db().select().from(schema.cashAccounts).orderBy(schema.cashAccounts.label);
-    return c.json({ accounts: rows.map((a) => ({ id: a.id, label: a.label, kind: a.kind, last4: a.last4, active: a.active })) });
+    return c.json({ accounts: rows.map((a) => ({ id: a.id, label: a.label, kind: a.kind, last4: a.last4, active: a.active, creditLimitCents: a.creditLimitCents, balanceCents: a.balanceCents, balanceOn: a.balanceOn })) });
   })
 
   /** The same label is the same account */
@@ -94,6 +97,22 @@ export const cashFlowRoutes = new Hono<AppEnv>()
     const [row] = await db().insert(schema.cashAccounts).values({ label: p.label, kind: p.kind, last4: p.last4 ?? null }).returning();
     await audit(auth(c).user.id, "cash_flow.account_created", row.id, { kind: row.kind });
     return c.json({ id: row.id, label: row.label, kind: row.kind, last4: row.last4, created: true });
+  })
+
+  /** Card and credit line: the limit and the balance, typed by hand (dollars); the balance is dated today */
+  .patch("/accounts/:id", requirePermission("accounting.manage"), async (c) => {
+    const id = zUuid.parse(c.req.param("id"));
+    const p = await body(c, z.object({ creditLimit: z.number().min(0).max(100_000_000).nullable().optional(), balance: z.number().min(-100_000_000).max(100_000_000).nullable().optional(), active: z.boolean().optional() }));
+    const set = {
+      ...(p.creditLimit !== undefined ? { creditLimitCents: p.creditLimit === null ? null : Math.round(p.creditLimit * 100) } : {}),
+      ...(p.balance !== undefined ? { balanceCents: p.balance === null ? null : Math.round(p.balance * 100), balanceOn: p.balance === null ? null : todayQc() } : {}),
+      ...(p.active !== undefined ? { active: p.active } : {}),
+    };
+    if (!Object.keys(set).length) throw new HTTPException(400, { message: "nothing_to_change" });
+    const [row] = await db().update(schema.cashAccounts).set(set).where(eq(schema.cashAccounts.id, id)).returning();
+    if (!row) throw new HTTPException(404, { message: "not_found" });
+    await audit(auth(c).user.id, "cash_flow.account_changed", id, { limit: p.creditLimit !== undefined, balance: p.balance !== undefined });
+    return c.json({ id: row.id, creditLimitCents: row.creditLimitCents, balanceCents: row.balanceCents, balanceOn: row.balanceOn });
   })
 
   .delete("/accounts/:id", requirePermission("accounting.manage"), async (c) => {
@@ -132,7 +151,17 @@ export const cashFlowRoutes = new Hono<AppEnv>()
     const a = auth(c);
     const r = await importLines(p.accountId, p.lines, { userId: a.user.id, via: a.apiKey?.name ?? null });
     await audit(a.user.id, "cash_flow.lines_imported", p.accountId, { received: p.lines.length, inserted: r.inserted, skipped: r.skipped, via: a.apiKey?.name ?? null });
-    return c.json(r);
+    // the recurring charges are looked for again in the whole history (a failure never fails the import)
+    let detections: { added: number; found: number } | null = null;
+    if (r.inserted > 0) {
+      try {
+        const f = await refreshStatementDetections(a.user.id);
+        detections = { added: f.added, found: f.found };
+      } catch (e) {
+        console.error("[cashflow] statements detection", e instanceof Error ? e.message : e);
+      }
+    }
+    return c.json(detections && detections.added > 0 ? { ...r, detections } : r);
   })
 
   .patch("/lines/:id", requirePermission("accounting.manage"), async (c) => {
@@ -174,11 +203,19 @@ export const cashFlowRoutes = new Hono<AppEnv>()
   })
 
   .post("/detections/refresh", requirePermission("accounting.manage"), async (c) => {
+    // the statements are read first (always available once imported); QuickBooks not being connected is fine when they are
+    const uid = auth(c).user.id;
+    const st = await refreshStatementDetections(uid);
     try {
-      const r = await refreshDetections(auth(c).user.id);
-      await audit(auth(c).user.id, "cash_flow.detections_refreshed", null, { added: r.added, updated: r.updated, removed: r.removed });
-      return c.json(r);
+      const r = await refreshDetections(uid);
+      await audit(uid, "cash_flow.detections_refreshed", null, { added: r.added + st.added, updated: r.updated + st.updated, removed: r.removed + st.removed, statements: st.found });
+      return c.json({ ...r, added: r.added + st.added, updated: r.updated + st.updated, removed: r.removed + st.removed, found: r.found + st.found, statements: st });
     } catch (e) {
+      const hasLines = (await db().select({ id: schema.cashLines.id }).from(schema.cashLines).limit(1)).length > 0;
+      if (hasLines && e instanceof QuickBooksError && e.code === "not_connected") {
+        await audit(uid, "cash_flow.detections_refreshed", null, { added: st.added, updated: st.updated, removed: st.removed, statements: st.found });
+        return c.json({ ...st, statements: st });
+      }
       return qbFail(e);
     }
   })
@@ -212,9 +249,10 @@ export const cashFlowRoutes = new Hono<AppEnv>()
       dayOfMonth: frequency === "weekly" ? null : (p.dayOfMonth ?? f.dayOfMonth),
       weekday: frequency === "weekly" ? (p.weekday ?? f.weekday ?? 5) : null,
       month: frequency === "yearly" || frequency === "quarterly" ? (p.month ?? f.month) : null,
-      account: p.account ?? null,
+      account: p.account ?? (det.source === "statements" ? det.accountLabel : null) ?? null,
       method: p.method ?? null,
-      notes: p.notes ?? "Trouvé dans l'historique QuickBooks",
+      paidFrom: det.source === "statements" ? (det.accountKind ?? null) : null,
+      notes: p.notes ?? (det.source === "statements" ? "Trouvé dans les relevés importés" : "Trouvé dans l'historique QuickBooks"),
     };
     const row = await db().transaction(async (tx) => {
       const [r] = await tx.insert(schema.recurringPayments).values(values).returning();

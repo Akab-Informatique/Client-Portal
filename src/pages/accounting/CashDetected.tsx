@@ -27,6 +27,11 @@ export type Detection = {
   lastDate: string;
   occurrences: number;
   status: "pending" | "confirmed" | "ignored";
+  source?: "quickbooks" | "statements";
+  accountLabel?: string | null;
+  looksPayroll?: boolean;
+  variable?: boolean;
+  personal?: boolean;
 };
 type Freq = "weekly" | "monthly" | "quarterly" | "yearly";
 export const DETECTIONS_KEY = ["cash-flow", "detections"];
@@ -80,7 +85,7 @@ export function CashDetected({ connected }: { connected: boolean }) {
         </div>
         <div className="flex flex-col items-end gap-1">
           {manage && (
-            <Button size="sm" variant="outline" disabled={refresh.isPending || !connected} onClick={() => refresh.mutate()}>
+            <Button size="sm" variant="outline" disabled={refresh.isPending} onClick={() => refresh.mutate()}>
               {refresh.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <Search className="size-3.5" />} {t("cashFlow.detected.refresh")}
             </Button>
           )}
@@ -88,7 +93,7 @@ export function CashDetected({ connected }: { connected: boolean }) {
         </div>
       </div>
 
-      {!connected && <p className="glass rounded-2xl border border-dashed p-4 text-sm text-muted-foreground">{t("cashFlow.detected.notConnected")}</p>}
+      {!connected && !rows.some((r) => r.source === "statements") && <p className="glass rounded-2xl border border-dashed p-4 text-sm text-muted-foreground">{t("cashFlow.detected.notConnected")}</p>}
       {q.isLoading && <Skeleton className="h-40 rounded-2xl" />}
 
       {groups.map(({ s, list }) => (
@@ -106,6 +111,13 @@ export function CashDetected({ connected }: { connected: boolean }) {
                       {t(`cashFlow.detected.cadence.${r.cadence}`)}, {dayText(r)}
                     </p>
                     <p className="text-xs text-muted-foreground">{t("cashFlow.detected.seen", { count: r.occurrences, date: shortDate(r.lastDate) })}</p>
+                    <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                      <span className="rounded border px-1">{t(r.source === "statements" ? "cashFlow.detected.sourceStatements" : "cashFlow.detected.sourceQuickbooks")}</span>
+                      {r.accountLabel && <span>{t("cashFlow.detected.paidFrom", { account: r.accountLabel })}</span>}
+                      {r.personal && <span className="rounded border border-dashed border-sky-400/60 px-1 text-sky-300">{t("cashFlow.detected.personal")}</span>}
+                      {r.variable && <span className="rounded border border-dashed px-1">{t("cashFlow.detected.variable")}</span>}
+                      {r.looksPayroll && <span className="rounded border border-dashed border-amber-400/60 px-1 text-amber-300">{t("cashFlow.detected.payrollNote")}</span>}
+                    </p>
                   </div>
                   <div className="text-right">
                     <p className="text-xs text-muted-foreground">{t("cashFlow.detected.usual")}</p>

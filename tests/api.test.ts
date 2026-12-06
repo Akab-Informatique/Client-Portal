@@ -15225,6 +15225,115 @@ describe("cash flow: vendor credits, the accounts payable check, the detection b
   });
 });
 
+describe("cash forecast from statements: recurring charges, the card payment, no double count", () => {
+  const ymd = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
+  const monthsBack = (k: number, dom: number) => {
+    const t = ymd(0);
+    const d = new Date(Date.UTC(Number(t.slice(0, 4)), Number(t.slice(5, 7)) - 1 - k, dom, 12));
+    return d.toISOString().slice(0, 10);
+  };
+  const eventsOfMonth = async (admin: Agent, month: string) => ((await admin.get(`/api/cash-flow?month=${month}`)).json.days as any[]).flatMap((d) => d.events.map((e: any) => ({ ...e, date: d.date })));
+
+  it("finds monthly, yearly and weekly charges in imported lines, counts the card as one payment, skips payroll and duplicates", async () => {
+    const admin = await signIn("admin@akab.local");
+    const tech = await signIn("tech@akab.local");
+    await db().delete(schema.cashflowDetections);
+    await db().delete(schema.recurringPayments);
+    await db().delete(schema.cashLines);
+    await db().delete(schema.cashAccounts);
+    await db().delete(schema.vendorBills);
+    expect((await admin.put("/api/cash-flow/settings", { balanceSource: "manual", balance: 50000, cardDueDay: 21 })).status).toBe(200);
+    const bank = (await admin.post("/api/cash-flow/accounts", { label: "Stmt banque", kind: "bank" })).json.id;
+    const card = (await admin.post("/api/cash-flow/accounts", { label: "Stmt Visa", kind: "card", last4: "3971" })).json.id;
+
+    const bankLines = [
+      ...[1, 2, 3, 4, 5, 6, 7].map((k) => ({ date: monthsBack(k, 5), description: "Assurance Stmt Test", amountCents: -20136 })),
+      { date: ymd(-20), description: "Renouvellement Domaine Stmt", amountCents: -2500 },
+      { date: ymd(-385), description: "Renouvellement Domaine Stmt", amountCents: -2500 },
+      ...[7, 14, 21, 28, 35, 42].map((n) => ({ date: ymd(-n), description: "Paiement internet à / Marie Stmt", amountCents: -50000, category: "payroll_candidate" as const })),
+      { date: ymd(-3), description: "Paiement facture - AccèsD / VISA DESJARDINS", amountCents: -88000 },
+      { date: monthsBack(2, 10), description: "Garage Unique Stmt", amountCents: -60000 },
+    ];
+    const imp = await admin.post("/api/cash-flow/lines/import", { accountId: bank, lines: bankLines });
+    expect(imp.json.inserted).toBe(bankLines.length);
+    const cardLines = [
+      ...[1, 2, 3, 4, 5, 6, 7].map((k) => ({ date: monthsBack(k, 28), description: "Telus Stmt Mobilite", amountCents: -12315 })),
+      ...[1, 2, 3].map((k) => ({ date: monthsBack(k, 9), description: ["", "Resto Alpha", "Cafe Beta", "Bistro Gamma"][k], amountCents: -9000 })),
+    ];
+    await admin.post("/api/cash-flow/lines/import", { accountId: card, lines: cardLines });
+
+    const list = (await admin.get("/api/cash-flow/detections")).json.detections as any[];
+    const st = list.filter((d) => d.source === "statements");
+    const by = (n: string) => st.find((d) => d.vendorName.includes(n));
+    expect(by("assurance stmt")).toMatchObject({ cadence: "monthly", day: 5, amountCents: 20136, accountKind: "bank", status: "pending" });
+    expect(by("domaine stmt")).toMatchObject({ cadence: "yearly", amountCents: 2500 });
+    expect(by("telus stmt")).toMatchObject({ cadence: "monthly", accountKind: "card", accountLabel: "Stmt Visa", day: 28 });
+    expect(st.find((d) => d.looksPayroll)).toMatchObject({ cadence: "weekly" });
+    expect(by("visa desjardins")).toBeUndefined(); // a card payment is not spending
+
+    // twelve months: pick a month whose previous month is still ahead
+    const month = ymd(70).slice(0, 7);
+    const r = (await admin.get("/api/cash-flow")).json;
+    expect(r.months).toHaveLength(12);
+    expect(r.cards.find((c: any) => c.label === "Stmt Visa")).toBeTruthy();
+    expect(r.cardPayment.dueDay).toBe(21);
+    const evs = await eventsOfMonth(admin, month);
+    const pay = evs.filter((e) => e.category === "card");
+    expect(pay).toHaveLength(1);
+    expect(pay[0]).toMatchObject({ label: "Paiement carte Visa", date: `${month}-21` });
+    expect(pay[0].detail.recurringCents).toBe(12315);
+    expect(pay[0].cents).toBe(12315 + pay[0].detail.otherCents);
+    // the Telus charge is shown with the card tag but is not summed: the month's card figure is the payment
+    const telus = evs.filter((e) => e.label.toLowerCase().includes("telus stmt"));
+    expect(telus.length).toBe(1);
+    expect(telus[0].card).toBe(true);
+    const card1 = (await admin.get("/api/cash-flow")).json.months.find((m: any) => m.month === month);
+    expect(card1.byCategory.card).toBe(pay[0].cents);
+    expect(card1.byCategory.detected).toBeGreaterThanOrEqual(20136);
+    // the bank's other spending (nothing detected covers it): the average of the last 6 full months, one estimated line a month
+    const avg = evs.filter((e) => e.category === "average");
+    expect(avg).toHaveLength(1);
+    expect(avg[0]).toMatchObject({ label: "Autres dépenses du compte (moyenne)", cents: 10000, estimated: true });
+    expect(card1.byCategory.average).toBe(10000);
+    // without a payroll plan the payroll-looking charge is projected; with one it is not (payroll is already counted)
+    const payrollName = st.find((d) => d.looksPayroll)!.vendorName;
+    for (const u of await db().select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.kind, "staff"))) await db().insert(schema.payrollPlans).values({ userId: u.id, active: false }).onConflictDoUpdate({ target: schema.payrollPlans.userId, set: { active: false, weeklyCents: null } });
+    const hasPayrollEvent = async () => (await eventsOfMonth(admin, month)).some((e) => e.category === "detected" && e.label === payrollName);
+    expect(await hasPayrollEvent()).toBe(true);
+    const [staff] = await db().select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.email, "tech@akab.local"));
+    await admin.put(`/api/vendor-payments/payroll/${staff.id}`, { weeklyCents: 150000, active: true });
+    expect(await hasPayrollEvent()).toBe(false);
+    await db().delete(schema.payrollPlans);
+
+    // a recurring payment with the same name already counts the charge
+    const countOf = async (label: string) => (await eventsOfMonth(admin, month)).filter((e) => e.label.toLowerCase().startsWith(label)).length;
+    expect(await countOf("assurance stmt")).toBe(1);
+    await admin.post("/api/vendor-payments/recurring", { name: "Assurance Stmt Test", amountCents: 20136, frequency: "monthly", dayOfMonth: 5 });
+    expect(await countOf("assurance stmt")).toBe(1);
+    expect(((await eventsOfMonth(admin, month)).find((e) => e.label.toLowerCase().startsWith("assurance stmt")) as any).estimated).toBeFalsy();
+    await db().delete(schema.recurringPayments);
+
+    // confirming a card detection keeps where it is paid from; ignoring stops the projection
+    expect((await tech.post(`/api/cash-flow/detections/${by("telus stmt").id}/confirm`, {})).status).toBe(403);
+    const conf = await admin.post(`/api/cash-flow/detections/${by("telus stmt").id}/confirm`, {});
+    expect(conf.status).toBe(200);
+    expect(conf.json.recurring).toMatchObject({ paidFrom: "card", account: "Stmt Visa" });
+    const pay2 = (await eventsOfMonth(admin, month)).find((e) => e.category === "card");
+    expect(pay2.detail.recurringCents).toBe(12315);
+    expect((await admin.post(`/api/cash-flow/detections/${by("domaine stmt").id}/ignore`)).status).toBe(200);
+
+    // limits and balances are typed by hand
+    expect((await tech.patch(`/api/cash-flow/accounts/${card}`, { creditLimit: 30000 })).status).toBe(403);
+    expect((await admin.patch(`/api/cash-flow/accounts/${card}`, { creditLimit: 30000, balance: 28000 })).status).toBe(200);
+    const flow = (await admin.get("/api/cash-flow")).json;
+    const after = flow.cards.find((c: any) => c.label === "Stmt Visa");
+    expect(after).toMatchObject({ limitCents: 3000000, balanceCents: 2800000, pctUsed: 93.3 });
+    expect(after.afterNextPaymentCents).toBeLessThan(2800000);
+    expect(flow.statements.monthsCounted).toBeGreaterThan(0);
+    await db().delete(schema.recurringPayments);
+  });
+});
+
 describe("cost check: vendor costs against billing", () => {
   const ymd = (n: number) => new Date(Date.now() + n * 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
   it("finds the costs nobody is billed for, ties them, and checks the billing and the prices", async () => {

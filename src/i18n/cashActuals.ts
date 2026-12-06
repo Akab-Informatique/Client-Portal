@@ -39,7 +39,7 @@ export const fr = {
     categories_title: "Par catégorie",
     top: "Plus gros bénéficiaires",
     topCount: "{{n}} opération(s)",
-    accounts: { title: "Comptes importés", lines: "{{n}} ligne(s)", range: "du {{from}} au {{to}}", none: "Aucun compte. Claude peut en créer un avant l'import.", kind: { bank: "Compte bancaire", card: "Carte", credit_line: "Marge de crédit" } },
+    accounts: { title: "Comptes importés", lines: "{{n}} ligne(s)", range: "du {{from}} au {{to}}", none: "Aucun compte. Claude peut en créer un avant l'import.", kind: { bank: "Compte bancaire", card: "Carte", credit_line: "Marge de crédit" }, limit: "Limite ($)", balance: "Solde ($)", save: "Enregistrer", saved: "Enregistré.", saveFailed: "Échec de l'enregistrement.", balanceOn: "Solde saisi le {{date}}", balanceHint: "Tapé à la main : le portail ne lit pas la carte." },
     lines: {
       title: "Transactions",
       month: "Mois",
@@ -98,7 +98,7 @@ export const en = {
     categories_title: "By category",
     top: "Biggest payees",
     topCount: "{{n}} transaction(s)",
-    accounts: { title: "Imported accounts", lines: "{{n}} line(s)", range: "from {{from}} to {{to}}", none: "No account yet. Claude can create one before importing.", kind: { bank: "Bank account", card: "Card", credit_line: "Credit line" } },
+    accounts: { title: "Imported accounts", lines: "{{n}} line(s)", range: "from {{from}} to {{to}}", none: "No account yet. Claude can create one before importing.", kind: { bank: "Bank account", card: "Card", credit_line: "Credit line" }, limit: "Limit ($)", balance: "Balance ($)", save: "Save", saved: "Saved.", saveFailed: "Could not save.", balanceOn: "Balance typed on {{date}}", balanceHint: "Typed by hand: the portal does not read the card." },
     lines: {
       title: "Transactions",
       month: "Month",

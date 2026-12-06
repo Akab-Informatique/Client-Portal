@@ -8,6 +8,23 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-06.cf1",
+    date: "2026-12-06",
+    sections: [
+      {
+        fr: "Suivi du cash flow",
+        en: "Cash flow tracking",
+        items: [
+          { fr: "La prévision lit maintenant tes relevés importés : elle trouve toutes les dépenses récurrentes (chaque semaine, mois, trimestre ou année) du compte, de la carte et de la marge, et les ajoute en estimé. À confirmer ou ignorer dans l'onglet Détectés.", en: "The forecast now reads your imported statements: it finds every recurring expense (weekly, monthly, quarterly or yearly) on the account, the card and the credit line, and adds them as estimates. Confirm or ignore them in the Detected tab." },
+          { fr: "La carte Visa compte pour un seul paiement par mois (le 21 par défaut) : ses charges récurrentes du mois précédent plus la moyenne des autres achats. Les charges de la carte s'affichent avec l'étiquette « carte » sans être comptées deux fois.", en: "The Visa card counts as one payment a month (day 21 by default): its recurring charges of the previous month plus the average of the other purchases. Card charges show with a \"card\" tag without being counted twice." },
+          { fr: "Un fournisseur payé plusieurs fois par mois (ITCloud, Amazon, Ubiquiti, voip.ms…) est compté comme mensuel s'il apparaît dans 4 des 6 derniers mois (montant variable : la médiane de ses totaux mensuels). Une dépense revenant le même mois deux années différentes est annuelle. Chaque bénéficiaire d'un paiement internet est séparé. Les montants variables suivent la moyenne des 6 derniers mois ; les petites dépenses fréquentes (restos, épicerie) sont marquées « possiblement personnel » et comptées seulement dans la moyenne tant qu'on ne les confirme pas.", en: "A vendor paid several times a month (ITCloud, Amazon, Ubiquiti, voip.ms…) counts as monthly when it shows in 4 of the last 6 months (variable amount: the median of its monthly totals). An expense in the same month in two different years is yearly. Each payee of an online payment is kept apart. Variable amounts follow the 6-month mean; small frequent expenses (restaurants, groceries) are marked \"possibly personal\" and only counted in the average until confirmed." },
+          { fr: "Une ligne « Autres dépenses du compte (moyenne) » ajoute chaque mois la moyenne de 6 mois de ce que rien ne détecte ; la moyenne des achats par carte suit la même règle.", en: "An \"Other account spending (average)\" line adds each month the 6-month average of what nothing detects; the card purchases average follows the same rule." },
+          { fr: "Inscris la limite et le solde de la carte et de la marge (Dépenses réelles › comptes) : le pourcentage utilisé s'affiche, en rouge au-delà de 90 %. La vue d'ensemble compare aussi la sortie réelle moyenne de tes relevés à la prévision.", en: "Type the limit and balance of the card and the credit line (Real spending › accounts): the share used shows, in red over 90%. The overview also compares the real average spending in your statements with the forecast." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-05.16",
     date: "2026-12-05",
     sections: [

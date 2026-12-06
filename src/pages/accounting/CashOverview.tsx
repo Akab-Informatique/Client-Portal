@@ -10,8 +10,9 @@ import { cn } from "@/lib/utils";
 import { money } from "@/pages/crm/shared";
 import { shortDate } from "@/pages/tickets/shared";
 
-type Category = "bills" | "recurring" | "detected" | "payroll" | "invoices" | "contracts";
-type Ev = { kind: "in" | "out"; date: string; cents: number; label: string; ref: string | null; late: boolean; category?: Category; estimated?: boolean };
+type Category = "bills" | "recurring" | "detected" | "payroll" | "invoices" | "contracts" | "card" | "average";
+type Ev = { kind: "in" | "out"; date: string; cents: number; label: string; ref: string | null; late: boolean; category?: Category; estimated?: boolean; card?: boolean; paidFrom?: string; detail?: { recurringCents: number; otherCents: number; byCategory: Record<string, number> } };
+type CardAcc = { id: string; label: string; kind: string; limitCents: number | null; balanceCents: number | null; balanceOn: string | null; pctUsed: number | null; afterNextPaymentCents: number | null };
 type Account = { id: string; name: string; balanceCents: number };
 type CashNow = { totalCents: number; accounts: Account[]; source: "quickbooks" | "manual"; readAt: string | null; connected: boolean; fallback: string | null; allAccounts: Account[] };
 type MonthCard = { month: string; start: string; end: string; startCents: number; inCents: number; outCents: number; netCents: number; endCents: number; short: boolean; lowestCents: number; byCategory: Record<Category, number> };
@@ -29,13 +30,16 @@ export type CashFlowData = {
   shortfall: { date: string; balanceCents: number } | null;
   ap: { quickbooksCents: number; portalCents: number; differenceCents: number; ok: boolean } | null;
   pendingDetections: number;
+  cards: CardAcc[];
+  cardPayment: { dueDay: number; next: { date: string; cents: number; recurringCents?: number; otherCents?: number } | null; avgNonRecurringCents: number };
+  statements: { actualAvgOutCents: number; monthsCounted: number; forecastAvgOutCents: number };
   leftOut: { noAmount: number; noDay: number; noDueIn: number; noDueOut: number; beyondIn: number; beyondOut: number };
   month?: string;
   days?: FlowDay[];
 };
 
 export const CASH_KEY = ["cash-flow", "overview"];
-const CATS: Category[] = ["bills", "recurring", "detected", "payroll", "invoices", "contracts"];
+const CATS: Category[] = ["bills", "recurring", "detected", "payroll", "invoices", "contracts", "card", "average"];
 const pad = (n: number) => String(n).padStart(2, "0");
 
 const useLocale = () => {
@@ -150,6 +154,46 @@ export function CashOverview() {
           )}
         </section>
       </div>
+
+      {(d.cards.length > 0 || d.cardPayment.next) && (
+        <section className="glass space-y-2 rounded-2xl border p-5">
+          <h2 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{t("cashFlow.card.title")}</h2>
+          {d.cards.length === 0 ? (
+            <p className="text-xs text-muted-foreground">{t("cashFlow.card.none")}</p>
+          ) : (
+            <ul className="grid gap-2 sm:grid-cols-2">
+              {d.cards.map((a) => (
+                <li key={a.id} className={cn("rounded-xl border p-3 text-sm", a.pctUsed !== null && a.pctUsed > 90 && "border-red-500/50 bg-red-500/10")}>
+                  <p className="font-medium">{a.label}</p>
+                  {a.limitCents === null || a.balanceCents === null ? (
+                    <p className="text-xs text-muted-foreground">{t("cashFlow.card.none")}</p>
+                  ) : (
+                    <>
+                      <p className="tabular-nums">
+                        {money(a.balanceCents, lang)} <span className="text-muted-foreground">/ {money(a.limitCents, lang)}</span>
+                      </p>
+                      <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-border">
+                        <div className={cn("h-full", (a.pctUsed ?? 0) > 90 ? "bg-red-400" : "bg-emerald-400/80")} style={{ width: `${Math.min(100, a.pctUsed ?? 0)}%` }} />
+                      </div>
+                      <p className={cn("text-xs", (a.pctUsed ?? 0) > 90 ? "text-red-300" : "text-muted-foreground")}>{t("cashFlow.card.used", { pct: a.pctUsed ?? 0 })}</p>
+                      {a.afterNextPaymentCents !== null && <p className="text-xs text-muted-foreground">{t("cashFlow.card.after", { amount: money(a.afterNextPaymentCents, lang) })}</p>}
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {d.cardPayment.next && <p className="text-xs">{t("cashFlow.card.next", { amount: money(d.cardPayment.next.cents, lang), date: shortDate(d.cardPayment.next.date) })}</p>}
+          <p className="text-xs text-muted-foreground">{t("cashFlow.card.rule", { day: d.cardPayment.dueDay })}</p>
+          <p className="text-xs text-muted-foreground">{t("cashFlow.order")}</p>
+        </section>
+      )}
+
+      {d.statements.monthsCounted > 0 && (
+        <p className={cn("rounded-2xl border p-3 text-sm", d.statements.actualAvgOutCents - d.statements.forecastAvgOutCents > 200_000 ? "border-amber-500/40 bg-amber-500/10 text-amber-200" : "text-muted-foreground")}>
+          {t("cashFlow.statementsLine", { actual: money(d.statements.actualAvgOutCents, lang), months: d.statements.monthsCounted, forecast: money(d.statements.forecastAvgOutCents, lang) })}
+        </p>
+      )}
 
       <div className={cn("flex items-start gap-3 rounded-2xl border p-4", d.shortfall ? "border-red-500/50 bg-red-500/10" : "border-emerald-500/40 bg-emerald-500/10")}>
         {d.shortfall ? <CircleAlert className="mt-0.5 size-5 shrink-0 text-red-300" /> : <CheckCircle2 className="mt-0.5 size-5 shrink-0 text-emerald-300" />}
@@ -344,11 +388,14 @@ function MonthDetail({ m, months, today, lang, locale, onMonth }: { m: MonthCard
                         <p className="truncate font-medium">{e.category === "payroll" ? t("cashFlow.pay.planned", { count: Number(e.label) || 0 }) : e.label}</p>
                         <p className="text-xs text-muted-foreground">
                           {e.category ? t(`cashFlow.cats.${e.category}`) : ""}
+                          {e.card && <span className="ml-1 rounded border px-1">{t("cashFlow.card.tag")}</span>}
+                          {e.paidFrom && !e.card && <span className="ml-1">{e.paidFrom}</span>}
                           {e.estimated && <span className="ml-1 rounded border border-dashed px-1">{t("cashFlow.month.estimated")}</span>}
                           {e.late && <span className="ml-1 text-red-300">{t("cashFlow.month.late")}</span>}
                         </p>
+                        {e.detail && <p className="text-[11px] text-muted-foreground">{t("cashFlow.card.detail", { recurring: money(e.detail.recurringCents, lang), other: money(e.detail.otherCents, lang) })}</p>}
                       </div>
-                      <span className={cn("shrink-0 font-semibold tabular-nums", e.kind === "in" ? "text-emerald-300" : "text-red-300")}>{e.kind === "in" ? "+" : "-"}{money(e.cents, lang)}</span>
+                      <span className={cn("shrink-0 font-semibold tabular-nums", e.card ? "text-muted-foreground line-through decoration-dotted" : e.kind === "in" ? "text-emerald-300" : "text-red-300")}>{e.kind === "in" ? "+" : "-"}{money(e.cents, lang)}</span>
                     </li>
                   ))}
                 </ul>

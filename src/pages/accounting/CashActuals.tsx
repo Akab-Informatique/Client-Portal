@@ -12,7 +12,7 @@ import { shortDate } from "@/pages/tickets/shared";
 import { CASH_CATEGORIES } from "../../../shared/cashCategories";
 
 type Month = { month: string; inCents: number; outCents: number; realOutCents: number; personalCents: number; byCategory: Record<string, number> };
-type Account = { id: string; label: string; kind: string; last4: string | null; lineCount: number; firstDate: string | null; lastDate: string | null; inCents: number; outCents: number; realOutCents: number };
+type Account = { id: string; label: string; kind: string; last4: string | null; lineCount: number; firstDate: string | null; lastDate: string | null; inCents: number; outCents: number; realOutCents: number; creditLimitCents?: number | null; balanceCents?: number | null; balanceOn?: string | null };
 type Actuals = {
   from: string;
   to: string;
@@ -316,6 +316,7 @@ export function CashActuals() {
                   {t(`cashActuals.accounts.kind.${a.kind}`)} · {t("cashActuals.accounts.lines", { n: a.lineCount })}
                   {a.firstDate && a.lastDate ? ` · ${t("cashActuals.accounts.range", { from: shortDate(a.firstDate), to: shortDate(a.lastDate) })}` : ""}
                 </p>
+                {(a.kind === "card" || a.kind === "credit_line") && <LimitEditor a={a} manage={manage} lang={lang} onSaved={() => void qc.invalidateQueries({ queryKey: ["cash-flow"] })} />}
               </li>
             ))}
           </ul>
@@ -420,5 +421,45 @@ export function CashActuals() {
         )}
       </section>
     </div>
+  );
+}
+
+/** Card and credit line: the limit and the balance, typed by hand (the portal does not read them) */
+function LimitEditor({ a, manage, lang, onSaved }: { a: Account; manage: boolean; lang: string; onSaved: () => void }) {
+  const { t } = useTranslation();
+  const [limit, setLimit] = useState(a.creditLimitCents != null ? String(a.creditLimitCents / 100) : "");
+  const [balance, setBalance] = useState(a.balanceCents != null ? String(a.balanceCents / 100) : "");
+  const num = (v: string) => (v.trim() === "" ? null : Number(v.replace(/[s$]/g, "").replace(",", ".")));
+  const save = useMutation({
+    mutationFn: () => api.patch(`/cash-flow/accounts/${a.id}`, { creditLimit: num(limit), balance: num(balance) }),
+    onSuccess: () => {
+      toast.success(t("cashActuals.accounts.saved"));
+      onSaved();
+    },
+    onError: () => toast.error(t("cashActuals.accounts.saveFailed")),
+  });
+  const bad = [limit, balance].some((v) => v.trim() !== "" && !Number.isFinite(num(v)));
+  if (!manage) return a.creditLimitCents != null ? <p className="mt-1 text-xs tabular-nums">{money(a.balanceCents ?? 0, lang)} / {money(a.creditLimitCents, lang)}</p> : null;
+  return (
+    <form
+      className="mt-2 grid grid-cols-2 gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!bad) save.mutate();
+      }}
+    >
+      <label className="text-xs text-muted-foreground">
+        {t("cashActuals.accounts.limit")}
+        <input inputMode="decimal" value={limit} onChange={(e) => setLimit(e.target.value)} placeholder={a.kind === "card" ? "30 000" : "20 000"} className="mt-0.5 block w-full rounded-md border bg-background px-2 py-1 text-sm text-foreground" />
+      </label>
+      <label className="text-xs text-muted-foreground">
+        {t("cashActuals.accounts.balance")}
+        <input inputMode="decimal" value={balance} onChange={(e) => setBalance(e.target.value)} className="mt-0.5 block w-full rounded-md border bg-background px-2 py-1 text-sm text-foreground" />
+      </label>
+      <p className="col-span-2 text-[11px] text-muted-foreground">{a.balanceOn ? t("cashActuals.accounts.balanceOn", { date: shortDate(a.balanceOn) }) : t("cashActuals.accounts.balanceHint")}</p>
+      <Button type="submit" size="sm" variant="outline" className="col-span-2" disabled={bad || save.isPending}>
+        {t("cashActuals.accounts.save")}
+      </Button>
+    </form>
   );
 }

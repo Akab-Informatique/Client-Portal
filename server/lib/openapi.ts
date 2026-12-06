@@ -60,6 +60,11 @@ const OPS: Array<[string, "get" | "post" | "patch" | "put" | "delete", Op]> = [
   ["/api/cash-flow/lines/import", "post", { summary: "Import up to 2000 real transactions (amountCents signed, negative = out); the same line twice is skipped", right: "accounting.manage", write: true, body: { accountId: "Account id", lines: "Array of { date, description, amountCents, category?, flag?, personal?, counterparty?, occurrence? }" } }],
   ["/api/cash-flow/lines/{id}", "patch", { summary: "Change a real transaction (category, flag, personal)", right: "accounting.manage", write: true, params: [["id","path","Line id (uuid)"]], body: { category: "Category key", flag: "transfer | card_payment | null", personal: "true | false" } }],
   ["/api/cash-flow/actuals", "get", { summary: "Real spending by month, category, account and counterparty, vs the forecast", right: "accounting.view", params: [["from","query","YYYY-MM"],["to","query","YYYY-MM"],["accountId","query","Account id"]] }],
+  ["/api/cash-flow/detections", "get", { summary: "Recurring spending found in the statements and QuickBooks (source, status, frequency, amount, day, paid from)", right: "accounting.view" }],
+  ["/api/cash-flow/detections/refresh", "post", { summary: "Look again for recurring spending in the statements and QuickBooks", right: "accounting.manage", write: true }],
+  ["/api/cash-flow/detections/{id}/confirm", "post", { summary: "Confirm a detection: it becomes a recurring payment", right: "accounting.manage", write: true, params: [["id","path","Detection id (uuid)"]], body: { name: "Name", amountCents: "Cents", frequency: "weekly | monthly | quarterly | yearly" } }],
+  ["/api/cash-flow/detections/{id}/ignore", "post", { summary: "Ignore a detection: never projected", right: "accounting.manage", write: true, params: [["id","path","Detection id (uuid)"]] }],
+  ["/api/cash-flow/accounts/{id}", "patch", { summary: "Card / credit line: credit limit and balance in dollars", right: "accounting.manage", write: true, params: [["id","path","Account id (uuid)"]], body: { creditLimit: "Dollars or null", balance: "Dollars or null" } }],
   ["/api/meetings/overdue", "get", { summary: "Overdue and due-this-week ticket gauges", right: "meetings.view" }],
 ];
 

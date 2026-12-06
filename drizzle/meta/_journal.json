@@ -1548,6 +1548,27 @@
       "when": 1796600120000,
       "tag": "0220_famous_shinko_yamashiro",
       "breakpoints": true
+    },
+    {
+      "idx": 221,
+      "version": "7",
+      "when": 1796600180000,
+      "tag": "0221_small_captain_flint",
+      "breakpoints": true
+    },
+    {
+      "idx": 222,
+      "version": "7",
+      "when": 1796600240000,
+      "tag": "0222_busy_shooting_star",
+      "breakpoints": true
+    },
+    {
+      "idx": 223,
+      "version": "7",
+      "when": 1796600300000,
+      "tag": "0223_flimsy_ogun",
+      "breakpoints": true
     }
   ]
 }

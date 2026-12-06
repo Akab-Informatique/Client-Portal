@@ -1,0 +1,1 @@
+ALTER TABLE "cashflow_detections" ADD COLUMN "personal" boolean DEFAULT false NOT NULL;

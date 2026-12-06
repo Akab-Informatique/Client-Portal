@@ -955,7 +955,7 @@ export const TOOLS: Tool[] = [
             date: day,
             description: z.string().min(1).max(300),
             amount: z.number().min(-100_000_000).max(100_000_000),
-            category: z.enum(["income", "payroll", "payroll_candidate", "taxes", "loan", "insurance", "software", "vendors", "telecom", "meals", "bank_fees", "other"]).optional(),
+            category: z.enum(["income", "payroll", "payroll_candidate", "taxes", "loan", "insurance", "rent", "vehicle", "owner_draw", "refund", "software", "vendors", "telecom", "meals", "bank_fees", "other"]).optional(),
             flag: z.enum(["transfer", "card_payment"]).nullable().optional(),
             personal: z.boolean().optional(),
             counterparty: z.string().max(120).optional(),
@@ -981,12 +981,59 @@ export const TOOLS: Tool[] = [
     },
   },
   {
+    name: "cash_detections",
+    title: "Recurring spending found (statements and QuickBooks)",
+    description: PRE + "The recurring charges the portal found in the imported statements (source statements: weekly to yearly, from the bank, the card and the credit line) and in QuickBooks (source quickbooks), with state pending | confirmed | ignored, frequency, usual amount in cents, day (and month for a yearly one), the account it is paid from and whether it looks like payroll. Pending ones are counted in the forecast as estimates.",
+    right: "accounting.view",
+    write: false,
+    schema: z.object({ source: z.enum(["statements", "quickbooks"]).optional(), status: z.enum(["pending", "confirmed", "ignored"]).optional() }),
+    async run(a, call) {
+      const r: any = await call("GET", "/api/cash-flow/detections");
+      const rows = (r.detections ?? []).filter((d: any) => (!a.source || d.source === a.source) && (!a.status || d.status === a.status));
+      return { detectedAt: r.detectedAt, total: rows.length, detections: rows.map((d: any) => ({ id: d.id, name: d.vendorName, source: d.source, status: d.status, frequency: d.cadence, amountCents: d.amountCents, day: d.day, month: d.month, lastDate: d.lastDate, occurrences: d.occurrences, paidFrom: d.accountLabel ?? null, paidFromKind: d.accountKind ?? null, category: d.category ?? null, looksPayroll: !!d.looksPayroll, variable: !!d.variable, personal: !!d.personal })) };
+    },
+  },
+  {
+    name: "refresh_cash_detections",
+    title: "Look again for recurring spending",
+    description: PRE + "Runs the detection again over the imported statements (and QuickBooks when connected). New ones are pending; decisions already taken stay.",
+    right: "accounting.manage",
+    write: true,
+    schema: z.object({}),
+    async run(_a, call) {
+      return call("POST", "/api/cash-flow/detections/refresh", { body: {} });
+    },
+  },
+  {
+    name: "confirm_cash_detection",
+    title: "Confirm a recurring charge",
+    description: PRE + "Turns a detected recurring charge into a recurring payment (what is given wins over what was found). It then counts in the forecast as a sure payment instead of an estimate.",
+    right: "accounting.manage",
+    write: true,
+    schema: z.object({ id: uuid, name: z.string().max(200).optional(), amountCents: z.number().int().min(0).optional(), frequency: z.enum(["weekly", "monthly", "quarterly", "yearly"]).optional(), dayOfMonth: z.number().int().min(1).max(31).optional(), month: z.number().int().min(1).max(12).optional() }),
+    async run(a, call) {
+      const { id, ...rest } = a;
+      return call("POST", `/api/cash-flow/detections/${encodeURIComponent(id)}/confirm`, { body: rest });
+    },
+  },
+  {
+    name: "ignore_cash_detection",
+    title: "Ignore a detected recurring charge",
+    description: PRE + "Marks a detection as not recurring: it is never projected in the forecast.",
+    right: "accounting.manage",
+    write: true,
+    schema: z.object({ id: uuid }),
+    async run(a, call) {
+      return call("POST", `/api/cash-flow/detections/${encodeURIComponent(a.id)}/ignore`, { body: {} });
+    },
+  },
+  {
     name: "update_cash_line",
     title: "Change a real transaction's category / flag / personal",
     description: PRE + "Changes one imported transaction (id from the lines list): its category, the exclusion flag (transfer | card_payment | null) or whether it is possibly personal.",
     right: "accounting.manage",
     write: true,
-    schema: z.object({ id: uuid, category: z.enum(["income", "payroll", "payroll_candidate", "taxes", "loan", "insurance", "software", "vendors", "telecom", "meals", "bank_fees", "other"]).optional(), flag: z.enum(["transfer", "card_payment"]).nullable().optional(), personal: z.boolean().optional() }),
+    schema: z.object({ id: uuid, category: z.enum(["income", "payroll", "payroll_candidate", "taxes", "loan", "insurance", "rent", "vehicle", "owner_draw", "refund", "software", "vendors", "telecom", "meals", "bank_fees", "other"]).optional(), flag: z.enum(["transfer", "card_payment"]).nullable().optional(), personal: z.boolean().optional() }),
     async run(a, call) {
       const { id, ...rest } = a;
       return call("PATCH", `/api/cash-flow/lines/${encodeURIComponent(id)}`, { body: rest });

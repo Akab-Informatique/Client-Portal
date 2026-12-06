@@ -3,6 +3,7 @@ import { and, asc, desc, eq, gte, lte, sql } from "drizzle-orm";
 import { db, schema } from "../db/index.ts";
 import { CASH_CATEGORIES, type CashCategory, type CashFlag } from "../../shared/cashCategories.ts";
 import { cashFlow } from "./cashFlow.ts";
+import { payeeOf } from "./recurringDetect.ts";
 
 /**
  * Real transactions (bank, card, credit line) imported from statements: what really went out, shown next to the forecast.
@@ -37,6 +38,9 @@ export function classify(description: string, amountCents: number): { category: 
 
 /** A short, stable name for a line: lowercase, no accents, no digits or references, the first three words */
 export function counterpartyOf(description: string): string {
+  // "Paiement internet à / Alex/Nov05": the payee is the part between the first two slashes
+  const payee = payeeOf(description);
+  if (payee) return payee.slice(0, 120);
   const w = norm(description)
     .replace(/[0-9#*]+/g, " ")
     .replace(/[^a-z' .&-]+/g, " ")
@@ -93,7 +97,7 @@ const monthsBetween = (from: string, to: string) => {
 export type ActualMonth = { month: string; inCents: number; outCents: number; realOutCents: number; personalCents: number; byCategory: Record<string, number> };
 const emptyMonth = (m: string): ActualMonth => ({ month: m, inCents: 0, outCents: 0, realOutCents: 0, personalCents: 0, byCategory: {} });
 
-export async function actuals(opts: { from?: string; to?: string; accountId?: string }) {
+export async function actuals(opts: { from?: string; to?: string; accountId?: string; skipForecast?: boolean }) {
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
   const to = opts.to ?? month(today);
   const ty = Number(to.slice(0, 4));
@@ -146,6 +150,7 @@ export async function actuals(opts: { from?: string; to?: string; accountId?: st
 
   let forecastAvgOutCents: number | null = null;
   try {
+    if (opts.skipForecast) throw new Error("skip");
     const f = await cashFlow({});
     forecastAvgOutCents = Math.round(f.months.reduce((x, m) => x + m.outCents, 0) / f.months.length);
   } catch {
@@ -155,7 +160,7 @@ export async function actuals(opts: { from?: string; to?: string; accountId?: st
     from,
     to,
     months: list,
-    accounts: accounts.map((a) => ({ id: a.id, label: a.label, kind: a.kind, last4: a.last4, active: a.active, lineCount: stat.get(a.id)?.count ?? 0, firstDate: stat.get(a.id)?.first ?? null, lastDate: stat.get(a.id)?.last ?? null, ...(byAccount.get(a.id) ?? { inCents: 0, outCents: 0, realOutCents: 0 }) })),
+    accounts: accounts.map((a) => ({ id: a.id, label: a.label, kind: a.kind, last4: a.last4, active: a.active, creditLimitCents: a.creditLimitCents, balanceCents: a.balanceCents, balanceOn: a.balanceOn, lineCount: stat.get(a.id)?.count ?? 0, firstDate: stat.get(a.id)?.first ?? null, lastDate: stat.get(a.id)?.last ?? null, ...(byAccount.get(a.id) ?? { inCents: 0, outCents: 0, realOutCents: 0 }) })),
     topCounterparties: [...cps.values()].sort((x, y) => y.totalCents - x.totalCents).slice(0, 40),
     avgRealOutCents,
     monthsCounted: withData.length,

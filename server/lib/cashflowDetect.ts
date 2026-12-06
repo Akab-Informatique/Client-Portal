@@ -40,7 +40,7 @@ export async function refreshDetections(actorId: string | null) {
   const found = detectRecurring(txns, today);
 
   const d = db();
-  const have = new Map((await d.select().from(schema.cashflowDetections)).map((r) => [r.vendorKey, r]));
+  const have = new Map((await d.select().from(schema.cashflowDetections)).filter((r) => r.source !== "statements").map((r) => [r.vendorKey, r]));
   const now = new Date();
   let added = 0;
   let updated = 0;
@@ -76,7 +76,7 @@ export async function refreshDetections(actorId: string | null) {
  * ONE bell to everyone who can manage accounting for the pending detections nobody was told about yet; each is marked
  * (`notified_at`) when told, so it is never announced twice. Never throws.
  */
-async function tellAboutNew(): Promise<number> {
+export async function tellAboutNew(): Promise<number> {
   try {
     const d = db();
     const fresh = await d.select({ id: schema.cashflowDetections.id }).from(schema.cashflowDetections).where(and(eq(schema.cashflowDetections.status, "pending"), isNull(schema.cashflowDetections.notifiedAt)));

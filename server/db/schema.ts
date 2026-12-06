@@ -3425,6 +3425,8 @@ export const recurringPayments = pgTable(
     notes: text("notes"),
     /** Already a bill in QuickBooks (counted there): not counted again here */
     inQuickbooks: boolean("in_quickbooks").notNull().default(false),
+    /** bank | card | credit_line — the account kind it is paid from (a card payment is one monthly bank event, see the cash flow); none = bank */
+    paidFrom: text("paid_from"),
     active: boolean("active").notNull().default(true),
     createdAt: created(),
     updatedAt: updated(),
@@ -3467,6 +3469,18 @@ export const cashflowDetections = pgTable(
     /** pending | confirmed | ignored */
     status: text("status").notNull().default("pending"),
     recurringPaymentId: uuid("recurring_payment_id").references(() => recurringPayments.id, { onDelete: "set null" }),
+    /** quickbooks (default) | statements (found in the imported bank and card statements) */
+    source: text("source").notNull().default("quickbooks"),
+    /** statements: the account and kind (bank | card | credit_line) that paid it last, the main category, whether it looks like payroll, one line as seen */
+    accountLabel: text("account_label"),
+    accountKind: text("account_kind"),
+    category: text("category"),
+    looksPayroll: boolean("looks_payroll").notNull().default(false),
+    /** The amount moves from payment to payment (shown as "variable") */
+    variable: boolean("variable").notNull().default(false),
+    /** Small frequent shops: found, but not projected until confirmed */
+    personal: boolean("personal").notNull().default(false),
+    sample: text("sample"),
     /** When the team was told about it (a bell, once) */
     notifiedAt: timestamp("notified_at", { withTimezone: true }),
     lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
@@ -4234,6 +4248,10 @@ export const cashAccounts = pgTable(
     kind: text("kind").notNull().default("bank"),
     last4: text("last4"),
     active: boolean("active").notNull().default(true),
+    /** Card and credit line: the limit and the balance typed by hand (cents) on `balance_on` (YYYY-MM-DD) */
+    creditLimitCents: bigint("credit_limit_cents", { mode: "number" }),
+    balanceCents: bigint("balance_cents", { mode: "number" }),
+    balanceOn: text("balance_on"),
     createdAt: created(),
   },
   (t) => [uniqueIndex("cash_accounts_label_idx").on(t.label)],

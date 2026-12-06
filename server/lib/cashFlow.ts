@@ -6,7 +6,9 @@ import { netCents } from "../../shared/rebate.ts";
 import { addDay, baseEvents, forecastSettings, type FlowCategory, type ForecastEvent, type ForecastSettings } from "./cashForecast.ts";
 import { cashNow, type CashNow } from "./cashNow.ts";
 import { topupHoursOf } from "./contracts.ts";
-import { normName, projectDetection } from "./recurringDetect.ts";
+import { isCardKind, normName, projectDetection, sameVendor } from "./recurringDetect.ts";
+import { nonRecurringCard, otherSpending } from "./cashStatements.ts";
+import { actuals } from "./cashActuals.ts";
 import { billsSummary } from "./vendorBills.ts";
 import { apCheck } from "./apCheck.ts";
 
@@ -39,25 +41,83 @@ export function horizonMonths(today: string) {
 
 const within = (a: string, b: string, days: number) => Math.abs(Date.parse(`${a}T12:00:00Z`) - Date.parse(`${b}T12:00:00Z`)) <= days * 86_400_000;
 
-/** The recurring spending found in the history and still pending, projected as estimates. Never counted twice (see below). */
-async function detectedEvents(today: string, horizon: string): Promise<ForecastEvent[]> {
+const FIXED_CATS = new Set(["loan", "rent", "insurance"]);
+const rankOfCategory = (c: string | null | undefined) => (c === "payroll" || c === "payroll_candidate" || c === "taxes" ? 1 : c && FIXED_CATS.has(c) ? 2 : 3);
+
+/**
+ * The recurring spending found in the history (QuickBooks and the imported statements) and still pending, projected as
+ * estimates. Never counted twice: a recurring payment of the same name, a QuickBooks detection or an unpaid bill of the
+ * same vendor (10 days) already counts it; a statements detection that looks like payroll is left out when payroll plans
+ * exist (payroll is already in the forecast). Card charges are projected from `cardFrom` so the card payment can add up the month.
+ */
+async function detectedEvents(today: string, horizon: string, hasPayroll: boolean, cardFrom: string): Promise<ForecastEvent[]> {
   const d = db();
-  const pending = (await d.select().from(schema.cashflowDetections)).filter((r) => r.status === "pending");
+  const all = await d.select().from(schema.cashflowDetections);
+  const pending = all.filter((r) => r.status === "pending");
   if (!pending.length) return [];
-  const names = new Set((await d.select({ name: schema.recurringPayments.name }).from(schema.recurringPayments)).map((r) => normName(r.name)));
+  const names = (await d.select({ name: schema.recurringPayments.name }).from(schema.recurringPayments)).map((r) => r.name);
+  const normNames = new Set(names.map(normName));
+  const qb = all.filter((r) => r.source !== "statements" && r.status !== "ignored");
   const bills = await d.select().from(schema.vendorBills).where(gt(schema.vendorBills.balanceCents, 0));
   const out: ForecastEvent[] = [];
   for (const det of pending) {
-    // a recurring payment with the same name already counts it
-    if (names.has(normName(det.vendorName))) continue;
-    const mine = bills.filter((b) => b.dueOn && ((det.qbVendorId && b.qbVendorId === det.qbVendorId) || normName(b.vendorName) === normName(det.vendorName)));
-    for (const date of projectDetection({ cadence: det.cadence as never, day: det.day ?? 1, lastDate: det.lastDate }, today, horizon)) {
+    const stmt = det.source === "statements";
+    if (normNames.has(normName(det.vendorName))) continue;
+    if (stmt) {
+      if (det.personal) continue;
+      if (det.looksPayroll && hasPayroll) continue;
+      if (names.some((n) => sameVendor(n, det.vendorName)) || qb.some((q) => sameVendor(q.vendorName, det.vendorName))) continue;
+    }
+    const card = stmt && isCardKind(det.accountKind ?? "");
+    const mine = bills.filter((b) => b.dueOn && ((det.qbVendorId && b.qbVendorId === det.qbVendorId) || normName(b.vendorName) === normName(det.vendorName) || (stmt && sameVendor(b.vendorName, det.vendorName))));
+    for (const date of projectDetection({ cadence: det.cadence as never, day: det.day ?? 1, lastDate: det.lastDate }, card ? cardFrom : today, horizon)) {
       // an unpaid bill of the same vendor within 10 days is that very payment
       if (mine.some((b) => within(b.dueOn!, date, 10))) continue;
-      out.push({ kind: "out", date, cents: det.amountCents, label: det.vendorName, ref: `d:${det.id}`, late: false, category: "detected", estimated: true });
+      out.push({ kind: "out", date, cents: det.amountCents, label: det.vendorName, ref: `d:${det.id}`, late: false, category: "detected", estimated: true, rank: rankOfCategory(det.category), ...(card ? { card: true, paidFrom: det.accountLabel ?? "Carte" } : stmt ? { paidFrom: det.accountLabel ?? undefined } : {}) });
     }
   }
   return out;
+}
+
+/**
+ * What the bank account usually pays beyond everything detected: ONE estimated line a month (the last day), the average of the
+ * last 6 full months of its money-out lines that no detection covers (payroll left out when payroll plans exist). The
+ * current month only counts what is left of it.
+ */
+async function bankOtherEvents(months: { month: string; end: string }[], today: string, hasPayroll: boolean) {
+  const other = await otherSpending("bank", today, hasPayroll);
+  const out: ForecastEvent[] = [];
+  if (other.avgCents <= 0) return { events: out, other };
+  months.forEach((m, i) => {
+    const len = lastDayOf(Number(m.month.slice(0, 4)), Number(m.month.slice(5)));
+    const left = i === 0 ? Math.max(0, len - Number(today.slice(8, 10)) + 1) / len : 1;
+    const cents = Math.round(other.avgCents * left);
+    if (cents > 0) out.push({ kind: "out", date: m.end, cents, label: "Autres dépenses du compte (moyenne)", ref: `avg:${m.month}`, late: false, category: "average", estimated: true, rank: 3, detail: { recurringCents: 0, otherCents: cents, byCategory: other.byCategory } });
+  });
+  return { events: out, other };
+}
+
+const monthKey = (d: string) => d.slice(0, 7);
+const prevMonth = (m: string) => (m.slice(5) === "01" ? `${Number(m.slice(0, 4)) - 1}-12` : `${m.slice(0, 4)}-${pad(Number(m.slice(5)) - 1)}`);
+
+/**
+ * The credit card, as the bank sees it: ONE payment a month on the card's due day = the card's recurring charges of the
+ * previous month + the average of the other card purchases of the last three full months. The individual charges stay
+ * visible (tagged "carte") but are never summed: the payment is the cash event.
+ */
+async function cardPayments(months: { month: string }[], today: string, dueDay: number, cardEvents: ForecastEvent[]) {
+  const other = await nonRecurringCard(today);
+  const out: ForecastEvent[] = [];
+  for (const m of months) {
+    const date = `${m.month}-${pad(Math.min(Math.max(1, dueDay), lastDayOf(Number(m.month.slice(0, 4)), Number(m.month.slice(5)))))}`;
+    if (date < today) continue;
+    const cycle = cardEvents.filter((e) => monthKey(e.date) === prevMonth(m.month));
+    const recurringCents = cycle.reduce((x, e) => x + e.cents, 0);
+    const cents = recurringCents + other.avgCents;
+    if (cents <= 0) continue;
+    out.push({ kind: "out", date, cents, label: "Paiement carte Visa", ref: `card:${m.month}`, late: false, category: "card", estimated: true, rank: 4, detail: { recurringCents, otherCents: other.avgCents, byCategory: other.byCategory } });
+  }
+  return { events: out, other };
 }
 
 /** What the active contracts will charge on dates after today (before taxes), as money expected on the charge day plus the clients' usual delay. */
@@ -114,7 +174,7 @@ export type MonthCard = {
 };
 export type FlowDay = { date: string; inCents: number; outCents: number; balanceCents: number; past: boolean; events: ForecastEvent[] };
 
-const CATS: FlowCategory[] = ["bills", "recurring", "detected", "payroll", "invoices", "contracts"];
+const CATS: FlowCategory[] = ["bills", "recurring", "detected", "payroll", "invoices", "contracts", "card", "average"];
 
 export async function cashFlow(opts: { month?: string; today?: string; forceCash?: boolean } = {}) {
   const today = opts.today ?? todayQc();
@@ -122,13 +182,22 @@ export async function cashFlow(opts: { month?: string; today?: string; forceCash
   const months = horizonMonths(today);
   const horizon = months[MONTHS - 1].end;
   const cash: CashNow = await cashNow({ force: opts.forceCash, settings: s });
-  const base = await baseEvents(s, today, horizon);
-  const all: ForecastEvent[] = [...base.events, ...(await detectedEvents(today, horizon)), ...(await contractEvents(s, today, horizon))];
-  const inside = all.filter((e) => e.date <= horizon).sort((a, b) => a.date.localeCompare(b.date) || (a.kind === "in" ? -1 : 1));
+  // the card cycle that is paid this month is last month's: card charges are projected from the first day of last month
+  const cardFrom = `${prevMonth(months[0].month)}-01`;
+  const base = await baseEvents(s, today, horizon, cardFrom);
+  const detected = await detectedEvents(today, horizon, base.payroll.cents > 0, cardFrom);
+  const cardEvents = [...base.events, ...detected].filter((e) => e.card && e.date <= horizon);
+  const cardPay = await cardPayments(months, today, s.cardDueDay, cardEvents);
+  const bankOther = await bankOtherEvents(months, today, base.payroll.cents > 0);
+  const all: ForecastEvent[] = [...base.events, ...detected, ...cardPay.events, ...bankOther.events, ...(await contractEvents(s, today, horizon))];
+  // order inside a day: money in first, then payroll / DAS, fixed payments, vendors, the card, the credit line
+  const inside = all.filter((e) => e.date <= horizon && (e.date >= today || e.card)).sort((a, b) => a.date.localeCompare(b.date) || (a.kind === "in" ? -1 : 1) - (b.kind === "in" ? -1 : 1) || (a.rank ?? 3) - (b.rank ?? 3));
 
   // day by day over the whole horizon, then rolled up per month
   const byDate = new Map<string, ForecastEvent[]>();
   for (const e of inside) byDate.set(e.date, [...(byDate.get(e.date) ?? []), e]);
+  // what is charged to the card is shown (tagged) but never summed: the card payment is the cash event
+  const counts = (e: ForecastEvent) => !e.card;
   let balance = cash.totalCents;
   let shortfall: { date: string; balanceCents: number } | null = null;
   let lowest = { date: today, balanceCents: balance };
@@ -138,12 +207,12 @@ export async function cashFlow(opts: { month?: string; today?: string; forceCash
     const card: MonthCard = { month: m.month, start: m.start, end: m.end, startCents: balance, inCents: 0, outCents: 0, netCents: 0, endCents: balance, short: false, lowestCents: balance, byCategory: Object.fromEntries(CATS.map((c) => [c, 0])) as Record<FlowCategory, number> };
     for (let date = m.start; date <= m.end; date = addDay(date, 1)) {
       const evs = byDate.get(date) ?? [];
-      const inC = evs.filter((e) => e.kind === "in").reduce((x, e) => x + e.cents, 0);
-      const outC = evs.filter((e) => e.kind === "out").reduce((x, e) => x + e.cents, 0);
+      const inC = evs.filter((e) => e.kind === "in" && counts(e)).reduce((x, e) => x + e.cents, 0);
+      const outC = evs.filter((e) => e.kind === "out" && counts(e)).reduce((x, e) => x + e.cents, 0);
       balance += inC - outC;
       card.inCents += inC;
       card.outCents += outC;
-      for (const e of evs) if (e.category) card.byCategory[e.category] += e.cents;
+      for (const e of evs) if (e.category && counts(e)) card.byCategory[e.category] += e.cents;
       if (balance < card.lowestCents) card.lowestCents = balance;
       if (balance < lowest.balanceCents) lowest = { date, balanceCents: balance };
       if (!shortfall && balance < 0) shortfall = { date, balanceCents: balance };
@@ -161,10 +230,24 @@ export async function cashFlow(opts: { month?: string; today?: string; forceCash
     dayRows.unshift(...past);
   }
 
-  const out = (until: string) => inside.filter((e) => e.kind === "out" && e.date <= until).reduce((x, e) => x + e.cents, 0);
+  const out = (until: string) => inside.filter((e) => e.kind === "out" && counts(e) && e.date <= until).reduce((x, e) => x + e.cents, 0);
   const openBills = base.events.filter((e) => e.category === "bills").reduce((x, e) => x + e.cents, 0);
-  const sum = (kind: "in" | "out", beyond: boolean) => all.filter((e) => e.kind === kind && (e.date > horizon) === beyond).reduce((x, e) => x + e.cents, 0);
+  const sum = (kind: "in" | "out", beyond: boolean) => all.filter((e) => e.kind === kind && counts(e) && e.date >= today && (e.date > horizon) === beyond).reduce((x, e) => x + e.cents, 0);
   const summary = await billsSummary(today);
+  const nextCard = cardPay.events[0] ?? null;
+  const accounts = (await db().select().from(schema.cashAccounts).where(eq(schema.cashAccounts.active, true))).filter((a) => isCardKind(a.kind));
+  const cardAccounts = accounts.map((a) => ({
+    id: a.id,
+    label: a.label,
+    kind: a.kind,
+    limitCents: a.creditLimitCents,
+    balanceCents: a.balanceCents,
+    balanceOn: a.balanceOn,
+    pctUsed: a.creditLimitCents && a.balanceCents != null ? Math.round((a.balanceCents / a.creditLimitCents) * 1000) / 10 : null,
+    /** a card is paid by the card payment: its balance after the next one (never below zero) */
+    afterNextPaymentCents: a.balanceCents != null && a.kind === "card" ? Math.max(0, a.balanceCents - (nextCard?.cents ?? 0)) : a.balanceCents,
+  }));
+  const real = await actuals({ skipForecast: true });
   return {
     today,
     horizon,
@@ -181,6 +264,10 @@ export async function cashFlow(opts: { month?: string; today?: string; forceCash
     lowest,
     shortfall,
     payroll: base.payroll,
+    cards: cardAccounts,
+    cardPayment: { dueDay: s.cardDueDay, next: nextCard ? { date: nextCard.date, cents: nextCard.cents, ...nextCard.detail } : null, avgNonRecurringCents: cardPay.other.avgCents, avgBankOtherCents: bankOther.other.avgCents, byCategory: cardPay.other.byCategory },
+    /** what the statements say went out each month, against what this forecast has going out (the full months after the first) */
+    statements: { actualAvgOutCents: real.avgRealOutCents, monthsCounted: real.monthsCounted, forecastAvgOutCents: Math.round(cards.slice(1).reduce((x, m) => x + m.outCents, 0) / Math.max(1, cards.length - 1)) },
     leftOut: { noAmount: base.noAmount, noDay: base.noDay, noDueIn: base.noDueIn, noDueOut: base.noDueOut, beyondIn: sum("in", true), beyondOut: sum("out", true) },
     ...(opts.month ? { month: opts.month, days: dayRows } : {}),
   };
