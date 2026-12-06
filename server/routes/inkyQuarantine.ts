@@ -1,0 +1,208 @@
+import { Hono, type Context } from "hono";
+import { HTTPException } from "hono/http-exception";
+import { z } from "zod";
+import { auth, requirePermission, type AppEnv } from "../lib/auth.ts";
+import { audit } from "../lib/audit.ts";
+import { body } from "../lib/validate.ts";
+import { rateLimit } from "../lib/http.ts";
+import { ticketScopeOf } from "../lib/selfManaged.ts";
+import { ticketSource } from "../lib/ticketSource.ts";
+import { checkTeam, InkyError, inkyReady, inkySettings } from "../lib/inky.ts";
+import {
+  deleteMessages,
+  ExoError,
+  exoReady,
+  exoSettings,
+  inspectCertificate,
+  listQuarantine,
+  makeCertificate,
+  releaseMessages,
+  resolveTenant,
+  saveExoSettings,
+  testTenant,
+  validIdentity,
+  validTenant,
+  type ActionResult,
+  type ExoSettings,
+} from "../lib/exoQuarantine.ts";
+
+const TEAM = /^\$?[A-Za-z0-9._-]{1,120}$/;
+
+function fail(e: unknown): HTTPException | never {
+  if (e instanceof ExoError) return new HTTPException(e.status as 400 | 404 | 409 | 502, { message: e.code });
+  if (e instanceof InkyError) return new HTTPException(e.status as 401 | 403 | 404 | 409 | 422 | 429 | 502, { message: e.code });
+  throw e;
+}
+
+const adminView = (s: ExoSettings) => ({
+  enabled: s.enabled,
+  ready: exoReady(s),
+  clientId: s.clientId,
+  hasKey: Boolean(s.keyPem),
+  /** the public part only: it is what Entra asks for */
+  certPem: s.certPem,
+  thumbprint: s.thumbprint,
+  expiresAt: s.expiresAt,
+  tenants: Object.entries(s.tenants).map(([teamId, t]) => ({ teamId, tenantId: t.tenantId, label: t.label, lastTest: t.lastTest ?? null })),
+});
+
+/** Admin › Intégrations › INKY › Quarantaine Microsoft 365 (admin.integrations): the app, its certificate, and the tenant of each client */
+export const inkyQuarantineAdminRoutes = new Hono<AppEnv>()
+  .use("*", requirePermission("admin.integrations"))
+  .get("/", async (c) => c.json(adminView(await exoSettings())))
+  .put("/", async (c) => {
+    const a = auth(c);
+    const p = await body(c, z.object({ enabled: z.boolean(), clientId: z.string().trim().toLowerCase().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, "exo_client_invalid") }));
+    const now = await exoSettings();
+    if (p.enabled && !(now.certPem && now.keyPem)) throw new HTTPException(400, { message: "exo_incomplete" });
+    await saveExoSettings(a.user.id, { enabled: p.enabled, clientId: p.clientId });
+    await audit(a.user.id, "integration.inky_quarantine.updated", null, { enabled: p.enabled });
+    return c.json(adminView(await exoSettings()));
+  })
+  /** Makes the certificate here: the public part is shown (to upload in Entra), the key is sealed and never shown */
+  .post("/certificate", async (c) => {
+    const a = auth(c);
+    if (!rateLimit(`exo-cert:${a.user.id}`, 5, 60_000).ok) throw new HTTPException(429, { message: "rate_limited" });
+    const made = makeCertificate();
+    const info = inspectCertificate(made.certPem, made.keyPem);
+    await saveExoSettings(a.user.id, { certPem: made.certPem, keyPem: made.keyPem, thumbprint: info.thumbprint, expiresAt: info.expiresAt, enabled: false });
+    await audit(a.user.id, "integration.inky_quarantine.certificate_made", null, { thumbprint: info.thumbprint });
+    return c.json(adminView(await exoSettings()));
+  })
+  /** A certificate and key made elsewhere (openssl, a vault) */
+  .put("/certificate", async (c) => {
+    const a = auth(c);
+    const p = await body(c, z.object({ certPem: z.string().trim().min(100).max(8000), keyPem: z.string().trim().min(100).max(8000) }));
+    let info;
+    try {
+      info = inspectCertificate(p.certPem, p.keyPem);
+    } catch (e) {
+      throw fail(e);
+    }
+    await saveExoSettings(a.user.id, { certPem: p.certPem, keyPem: p.keyPem, thumbprint: info.thumbprint, expiresAt: info.expiresAt, enabled: false });
+    await audit(a.user.id, "integration.inky_quarantine.certificate_set", null, { thumbprint: info.thumbprint });
+    return c.json(adminView(await exoSettings()));
+  })
+  /** The tenant (id or domain) of an INKY team; the team must be one of the key's teams */
+  .put("/tenants/:team", async (c) => {
+    const a = auth(c);
+    const teamId = c.req.param("team");
+    if (!TEAM.test(teamId)) throw new HTTPException(400, { message: "inky_invalid" });
+    const p = await body(c, z.object({ tenant: z.string().trim().toLowerCase().max(253), label: z.string().trim().max(120).default("") }));
+    if (!validTenant(p.tenant)) throw new HTTPException(400, { message: "exo_tenant_invalid" });
+    const inky = await inkySettings();
+    if (!inkyReady(inky)) throw new HTTPException(409, { message: "inky_not_configured" });
+    const team = await checkTeam(inky, teamId).catch((e) => {
+      throw fail(e);
+    });
+    const now = await exoSettings();
+    if (Object.entries(now.tenants).some(([k, t]) => k !== team.id && t.tenantId === p.tenant)) throw new HTTPException(409, { message: "exo_tenant_taken" });
+    await saveExoSettings(a.user.id, { tenants: { ...now.tenants, [team.id]: { tenantId: p.tenant, label: p.label || team.label } } });
+    await audit(a.user.id, "integration.inky_quarantine.tenant_set", null, { team: team.id, tenant: p.tenant });
+    return c.json(adminView(await exoSettings()));
+  })
+  .delete("/tenants/:team", async (c) => {
+    const a = auth(c);
+    const teamId = c.req.param("team");
+    const now = await exoSettings();
+    const { [teamId]: gone, ...rest } = now.tenants;
+    if (!gone) throw new HTTPException(404, { message: "not_found" });
+    await saveExoSettings(a.user.id, { tenants: rest });
+    await audit(a.user.id, "integration.inky_quarantine.tenant_removed", null, { team: teamId });
+    return c.json(adminView(await exoSettings()));
+  })
+  .post("/tenants/:team/test", async (c) => {
+    const a = auth(c);
+    if (!rateLimit(`exo-test:${a.user.id}`, 10, 60_000).ok) throw new HTTPException(429, { message: "rate_limited" });
+    const s = await exoSettings();
+    if (!s.clientId || !s.certPem || !s.keyPem) throw new HTTPException(409, { message: "exo_incomplete" });
+    const teamId = c.req.param("team");
+    if (!s.tenants[teamId]) throw new HTTPException(404, { message: "not_found" });
+    const r = await testTenant(s, teamId);
+    await audit(a.user.id, "integration.inky_quarantine.tested", null, { team: teamId, ok: r.ok, error: r.error ?? null });
+    return c.json(r);
+  });
+
+/** The quarantine of a client (inky.view reads; inky.release releases; inky.purge deletes) */
+async function ready(c: Context<AppEnv>, limit = 60) {
+  const a = auth(c);
+  if (!rateLimit(`inky-ms:${a.user.id}`, limit, 60_000).ok) throw new HTTPException(429, { message: "rate_limited" });
+  const s = await exoSettings();
+  if (!exoReady(s)) throw new HTTPException(409, { message: "exo_not_configured" });
+  const id = c.req.param("team") ?? "";
+  if (!TEAM.test(id)) throw new HTTPException(400, { message: "inky_invalid" });
+  const link = s.tenants[id];
+  if (!link) throw new HTTPException(409, { message: "exo_tenant_missing" });
+  const tenant = await resolveTenant(link.tenantId).catch((e) => {
+    throw fail(e);
+  });
+  return { a, s, tenant, teamId: id, label: link.label };
+}
+
+/** a ticket number, T20261012.0001: the note goes on that ticket */
+const ticket = z.string().trim().toUpperCase().regex(/^T\d{8}\.\d{4}$/, "inky_invalid").optional();
+const ids = z.array(z.string().regex(/^[0-9a-fA-F-]{36}\\[0-9a-fA-F-]{36}$/, "inky_invalid")).min(1).max(50);
+
+/** A short audit line per message, and an internal note on a ticket when one is named */
+async function trace(c: Context<AppEnv>, action: string, teamId: string, label: string, results: ActionResult[], ticket: string | undefined, text: string) {
+  const a = auth(c);
+  for (const r of results) await audit(a.user.id, action, null, { team: teamId, client: label, message: r.id, ok: r.ok, error: r.ok ? null : r.error?.slice(0, 120) });
+  if (!ticket) return false;
+  try {
+    const src = await ticketSource(ticketScopeOf(c));
+    const found = (await src.list()).find((x) => x.number === ticket);
+    if (!found) return false;
+    await src.addNote(found.id, { text, internal: true }, a);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const inkyQuarantineRoutes = new Hono<AppEnv>()
+  .use("*", requirePermission("inky.view"))
+  /** Whether the page can show the Microsoft quarantine of this client, and what the person may do */
+  .get("/:team/status", async (c) => {
+    const s = await exoSettings();
+    const teamId = c.req.param("team");
+    const link = TEAM.test(teamId) ? s.tenants[teamId] : undefined;
+    return c.json({ ready: exoReady(s), linked: Boolean(link), label: link?.label ?? null, lastTest: link?.lastTest ?? null });
+  })
+  .get("/:team/messages", async (c) => {
+    const { s, tenant } = await ready(c, 30);
+    const days = Math.min(30, Math.max(1, Number(c.req.query("days")) || 7));
+    const q = z.object({ type: z.string().max(40).regex(/^[A-Za-z]*$/).optional(), recipient: z.string().max(254).email().optional(), sender: z.string().max(254).email().optional() }).safeParse({ type: c.req.query("type") || undefined, recipient: c.req.query("recipient")?.trim() || undefined, sender: c.req.query("sender")?.trim() || undefined });
+    if (!q.success) throw new HTTPException(400, { message: "inky_invalid" });
+    try {
+      return c.json(await listQuarantine(s, tenant, days, q.data));
+    } catch (e) {
+      throw fail(e);
+    }
+  })
+  .post("/:team/release", requirePermission("inky.release"), async (c) => {
+    const { s, tenant, teamId, label } = await ready(c, 20);
+    const p = await body(c, z.object({ ids, reportFalsePositive: z.boolean().default(false), ticket }));
+    if (!p.ids.every(validIdentity)) throw new HTTPException(400, { message: "inky_invalid" });
+    let results: ActionResult[];
+    try {
+      results = await releaseMessages(s, tenant, p.ids, { reportFalsePositive: p.reportFalsePositive });
+    } catch (e) {
+      throw fail(e);
+    }
+    const ok = results.filter((r) => r.ok).length;
+    const noted = await trace(c, "inky.quarantine_released", teamId, label, results, p.ticket, `Quarantaine Microsoft 365 (${label}) : ${ok} message(s) libéré(s) par ${auth(c).user.name}${p.reportFalsePositive ? ", signalé(s) comme faux positif à Microsoft" : ""}.`);
+    return c.json({ results, released: ok, failed: results.length - ok, noted });
+  })
+  .post("/:team/delete", requirePermission("inky.purge"), async (c) => {
+    const { s, tenant, teamId, label } = await ready(c, 10);
+    const p = await body(c, z.object({ ids, ticket }));
+    let results: ActionResult[];
+    try {
+      results = await deleteMessages(s, tenant, p.ids);
+    } catch (e) {
+      throw fail(e);
+    }
+    const ok = results.filter((r) => r.ok).length;
+    const noted = await trace(c, "inky.quarantine_deleted", teamId, label, results, p.ticket, `Quarantaine Microsoft 365 (${label}) : ${ok} message(s) supprimé(s) par ${auth(c).user.name}.`);
+    return c.json({ results, deleted: ok, failed: results.length - ok, noted });
+  });

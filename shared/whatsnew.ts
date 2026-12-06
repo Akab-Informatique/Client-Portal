@@ -8,6 +8,22 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-05.2",
+    date: "2026-12-05",
+    sections: [
+      {
+        fr: "Consoles TI",
+        en: "IT consoles",
+        items: [
+          {
+            fr: "INKY › Quarantaine : nouvelle vue « Quarantaine Microsoft 365 ». Tu vois ce que Microsoft garde en quarantaine chez le client et tu peux libérer des messages (un à un ou en groupe, avec la possibilité de signaler un faux positif à Microsoft et de noter un billet). La suppression est réservée aux administrateurs. Chaque action est journalisée. L'administrateur la branche dans Admin › Intégrations › INKY › Quarantaine Microsoft 365.",
+            en: "INKY › Quarantine: new \"Microsoft 365 quarantine\" view. See what Microsoft holds in quarantine for the client and release messages (one by one or in bulk, with the option to report a false positive to Microsoft and to annotate a ticket). Deleting is for administrators only. Every action is logged. An administrator connects it in Admin › Integrations › INKY › Microsoft 365 quarantine.",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-05.1",
     date: "2026-12-05",
     sections: [

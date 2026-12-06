@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { InkyQuarantineSetup } from "./InkyQuarantineSetup";
 
 type Region = "us" | "eu";
 type View = { enabled: boolean; hasKey: boolean; ready: boolean; region: Region; ownTeamId: string | null; lastTest: { ok: boolean; at: string; error?: string; detail?: string; teams?: number; scope?: string } | null };
@@ -74,6 +75,7 @@ export function InkyPage() {
   if (isLoading || !s) return <Skeleton className="h-64 rounded-2xl" />;
   const base = { enabled: s.enabled, region: s.region, ...(key.trim() ? { apiKey: key.trim() } : {}) };
   return (
+    <div className="space-y-6">
     <section className="overflow-hidden rounded-2xl border bg-card/80">
       <div className="flex flex-wrap items-center gap-4 border-b px-6 py-5">
         <span className="flex size-11 items-center justify-center rounded-xl bg-grad-gold text-[#1a1204]">
@@ -165,5 +167,7 @@ export function InkyPage() {
         </div>
       </form>
     </section>
+    <InkyQuarantineSetup inkyReady={s.ready} />
+    </div>
   );
 }

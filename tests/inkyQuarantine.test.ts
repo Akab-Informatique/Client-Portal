@@ -1,0 +1,195 @@
+import crypto from "node:crypto";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+
+process.env.NODE_ENV = "test";
+process.env.SEED_DEMO = "true";
+delete process.env.REQUIRE_MFA;
+
+const { initDb, db, schema } = await import("../server/db/index.ts");
+const { seed } = await import("../server/db/seed.ts");
+const { createApp } = await import("../server/app.ts");
+const { eq, like } = await import("drizzle-orm");
+const { resetRateLimit } = await import("../server/lib/http.ts");
+const { makeCertificate, inspectCertificate, validIdentity } = await import("../server/lib/exoQuarantine.ts");
+
+let app: ReturnType<typeof createApp>;
+const PASSWORD = "akab-dev-password";
+
+async function call(method: string, path: string, opts: { cookie?: string; body?: unknown } = {}) {
+  const res = await app.request(path, {
+    method,
+    headers: { host: "localhost", origin: "http://localhost", ...(opts.body !== undefined ? { "content-type": "application/json" } : {}), ...(opts.cookie ? { cookie: opts.cookie } : {}) },
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+  });
+  const text = await res.text();
+  let json: any = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    /* not JSON */
+  }
+  return { status: res.status, text, json };
+}
+async function signIn(email: string): Promise<string> {
+  resetRateLimit("login:ip:unknown");
+  const res = await app.request("/api/auth/login", { method: "POST", headers: { host: "localhost", origin: "http://localhost", "content-type": "application/json" }, body: JSON.stringify({ email, password: PASSWORD }) });
+  expect(res.status).toBe(200);
+  return `akab_session=${res.headers.getSetCookie().join(";").match(/akab_session=([^;]+)/)![1]}`;
+}
+
+let admin = "";
+let tech = "";
+let client = "";
+beforeAll(async () => {
+  await initDb({ memory: true });
+  await seed();
+  app = createApp();
+  admin = await signIn("admin@akab.local");
+  tech = await signIn("tech@akab.local");
+  client = await signIn("responsable1@client.example");
+});
+
+const json = (v: unknown, status = 200) => new Response(JSON.stringify(v), { status, headers: { "content-type": "application/json" } });
+const TENANT = "11111111-2222-3333-4444-555555555555";
+const ID1 = "aaaaaaaa-0000-0000-0000-000000000001\\bbbbbbbb-0000-0000-0000-000000000001";
+const ID2 = "aaaaaaaa-0000-0000-0000-000000000002\\bbbbbbbb-0000-0000-0000-000000000002";
+
+describe("Microsoft 365 quarantine from the INKY page", () => {
+  it("makes a real certificate, signs in with it, lists, releases and deletes, and logs every action", async () => {
+    const made = makeCertificate();
+    expect(inspectCertificate(made.certPem, made.keyPem).thumbprint).toMatch(/^[0-9A-F]{40}$/);
+    expect(() => inspectCertificate(made.certPem, makeCertificate().keyPem)).toThrow();
+    expect(validIdentity(ID1)).toBe(true);
+    expect(validIdentity("../../x")).toBe(false);
+
+    let tokenMode: "ok" | "consent" = "ok";
+    let invokeMode: "ok" | "forbidden" = "ok";
+    const invoked: { tenant: string; cmdlet: string; params: any; anchor: string | null }[] = [];
+    const assertions: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown, init: RequestInit = {}) => {
+        const u = String(url);
+        if (u.includes("/v1/me")) return json({ team_id: "$akab-msp", scope_type: "org", key_type: "custom", permissions: {}, status: "active" });
+        if (u.includes("/v1/teams")) return json({ teams: [{ team_id: "$akab-msp", kind: "org", parent_team_id: null, team_label: "AKAB MSP", disabled: false, domains: [] }, { team_id: "akab", kind: "team", parent_team_id: "$akab-msp", team_label: "akab", disabled: false, domains: ["akab.ca"] }], pagination: { next_cursor: null, limit: 100 } });
+        if (u.includes("/.well-known/openid-configuration")) return json({ issuer: `https://login.microsoftonline.com/${TENANT}/v2.0` });
+        if (u.includes("/oauth2/v2.0/token")) {
+          if (tokenMode === "consent") return json({ error: "unauthorized_client", error_description: "AADSTS700016: Application not found in the directory." }, 400);
+          const form = new URLSearchParams(String(init.body));
+          assertions.push(form.get("client_assertion") ?? "");
+          expect(form.get("scope")).toBe("https://outlook.office365.com/.default");
+          expect(form.get("grant_type")).toBe("client_credentials");
+          return json({ access_token: "exo-token", expires_in: 3600 });
+        }
+        if (u.includes("/adminapi/beta/") && u.endsWith("/InvokeCommand")) {
+          const b = JSON.parse(String(init.body)).CmdletInput;
+          invoked.push({ tenant: u.split("/adminapi/beta/")[1]!.split("/")[0]!, cmdlet: b.CmdletName, params: b.Parameters, anchor: (init.headers as Record<string, string>)["x-anchormailbox"] ?? null });
+          expect((init.headers as Record<string, string>).authorization).toBe("Bearer exo-token");
+          if (invokeMode === "forbidden") return json({ error: { code: "Forbidden", message: "The role assigned to application isn't supported in this scenario" } }, 403);
+          if (b.CmdletName === "Get-QuarantineMessage")
+            return json({ value: [{ Identity: ID1, MessageId: "<a>", SenderAddress: "X@Bad.example", RecipientAddress: ["u@akab.ca"], Subject: "Facture", Size: 1200, ReceivedTime: "2026-12-04T10:00:00Z", Expires: "2027-01-03T10:00:00Z", Type: "Phish", PolicyName: "DefaultFullAccessPolicy", ReleaseStatus: "NOTRELEASED", Direction: "Inbound" }, { Identity: ID2, MessageId: "<b>", SenderAddress: "n@news.example", RecipientAddress: ["u@akab.ca", "v@akab.ca"], Subject: "Promo", Size: 50, ReceivedTime: "2026-12-05T10:00:00Z", Type: "Bulk", ReleaseStatus: "REQUESTED" }, { Identity: "garbage", Subject: "no" }] });
+          if (b.CmdletName === "Release-QuarantineMessage" && b.Parameters.Identity === ID2) return json({ error: { code: "x", message: "Message already released" } }, 400);
+          return json({ value: [] });
+        }
+        return json({}, 404);
+      }),
+    );
+    try {
+      // who may set it up
+      expect((await call("GET", "/api/admin/inky-ms", { cookie: tech })).status).toBe(403);
+      expect((await call("POST", "/api/admin/inky-ms/certificate", { cookie: client, body: {} })).status).toBe(403);
+      expect((await call("GET", `/api/inky/ms/akab/status`, { cookie: client })).status).toBe(403);
+      expect((await call("GET", `/api/inky/ms/akab/messages`, { cookie: tech })).status).toBe(409);
+
+      // the certificate is made here, only its public part comes back
+      const cert = await call("POST", "/api/admin/inky-ms/certificate", { cookie: admin, body: {} });
+      expect(cert.status).toBe(200);
+      expect(cert.json).toMatchObject({ hasKey: true, enabled: false });
+      expect(cert.json.thumbprint).toMatch(/^[0-9A-F]{40}$/);
+      expect(cert.text).not.toContain("PRIVATE KEY");
+      expect(new crypto.X509Certificate(cert.json.certPem).subject).toContain("AKAB Quarantine");
+      const [row] = await db().select().from(schema.integrations).where(eq(schema.integrations.provider, "inky.quarantine"));
+      expect(row.secret).toBeTruthy();
+      expect(row.secret).not.toContain("PRIVATE KEY");
+      expect(JSON.stringify(row.config)).not.toContain("PRIVATE KEY");
+
+      // the app, then INKY, then the tenant of a team
+      expect((await call("PUT", "/api/admin/inky-ms", { cookie: admin, body: { enabled: true, clientId: "not-a-guid" } })).status).toBe(400);
+      const app1 = await call("PUT", "/api/admin/inky-ms", { cookie: admin, body: { enabled: true, clientId: "99999999-8888-7777-6666-555555555555" } });
+      expect(app1.json).toMatchObject({ enabled: true, ready: true });
+      expect((await call("PUT", "/api/admin/inky-ms/tenants/akab", { cookie: admin, body: { tenant: TENANT } })).status).toBe(409); // INKY is not connected yet
+      expect((await call("PUT", "/api/admin/inky", { cookie: admin, body: { enabled: true, region: "us", apiKey: "inky_ext_SECRET1" } })).status).toBe(200);
+      expect((await call("PUT", "/api/admin/inky-ms/tenants/akab", { cookie: admin, body: { tenant: "../etc" } })).status).toBe(400);
+      expect((await call("PUT", "/api/admin/inky-ms/tenants/nope", { cookie: admin, body: { tenant: TENANT } })).status).toBe(404);
+      const linked = await call("PUT", "/api/admin/inky-ms/tenants/akab", { cookie: admin, body: { tenant: "akab.onmicrosoft.com" } });
+      expect(linked.json.tenants[0]).toMatchObject({ teamId: "akab", tenantId: "akab.onmicrosoft.com", label: "akab" });
+
+      // the test signs in with the certificate (a JWT whose signature the certificate checks) and reads the quarantine
+      const t1 = await call("POST", "/api/admin/inky-ms/tenants/akab/test", { cookie: admin, body: {} });
+      expect(t1.json).toMatchObject({ ok: true });
+      const [h, p, s] = assertions[0]!.split(".");
+      const header = JSON.parse(Buffer.from(h!, "base64url").toString());
+      const claims = JSON.parse(Buffer.from(p!, "base64url").toString());
+      const x509 = new crypto.X509Certificate(cert.json.certPem);
+      expect(header).toMatchObject({ alg: "RS256", typ: "JWT", x5t: crypto.createHash("sha1").update(x509.raw).digest("base64url") });
+      expect(claims).toMatchObject({ iss: "99999999-8888-7777-6666-555555555555", sub: "99999999-8888-7777-6666-555555555555", aud: `https://login.microsoftonline.com/${TENANT}/oauth2/v2.0/token` });
+      expect(crypto.verify("sha256", Buffer.from(`${h}.${p}`), x509.publicKey, Buffer.from(s!, "base64url"))).toBe(true);
+      expect(invoked[0]).toMatchObject({ tenant: TENANT, cmdlet: "Get-QuarantineMessage", anchor: `APP:SystemMailbox{bb558c35-97f1-4cb9-8ff7-d53741dc928c}@${TENANT}` });
+
+      // what a technician sees
+      expect((await call("GET", "/api/inky/ms/akab/status", { cookie: tech })).json).toMatchObject({ ready: true, linked: true, label: "akab" });
+      expect((await call("GET", "/api/inky/ms/other/status", { cookie: tech })).json).toMatchObject({ linked: false });
+      expect((await call("GET", "/api/inky/ms/other/messages", { cookie: tech })).status).toBe(409);
+      expect((await call("GET", "/api/inky/ms/..%2Fx/messages", { cookie: tech })).status).toBe(400);
+      expect((await call("GET", "/api/inky/ms/akab/messages?sender=nope", { cookie: tech })).status).toBe(400);
+      const list = await call("GET", "/api/inky/ms/akab/messages?days=7&type=Phish", { cookie: tech });
+      expect(list.status).toBe(200);
+      expect(list.json.messages.map((m: any) => m.subject)).toEqual(["Promo", "Facture"]); // newest first, the unreadable identity dropped
+      expect(list.json.messages[1]).toMatchObject({ sender: "x@bad.example", type: "Phish", requested: false, id: ID1 });
+      expect(list.json.messages[0]).toMatchObject({ requested: true, recipients: ["u@akab.ca", "v@akab.ca"] });
+      const get = invoked.filter((i) => i.cmdlet === "Get-QuarantineMessage").pop()!;
+      expect(get.params).toMatchObject({ PageSize: 100, Page: 1, Type: "Phish" });
+
+      // release: a technician may, one refusal does not stop the others, each is logged
+      expect((await call("POST", "/api/inky/ms/akab/release", { cookie: client, body: { ids: [ID1] } })).status).toBe(403);
+      expect((await call("POST", "/api/inky/ms/akab/release", { cookie: tech, body: { ids: [] } })).status).toBe(400);
+      expect((await call("POST", "/api/inky/ms/akab/release", { cookie: tech, body: { ids: ["x\\y"] } })).status).toBe(400);
+      expect((await call("POST", "/api/inky/ms/akab/release", { cookie: tech, body: { ids: [ID1], ticket: "abc" } })).status).toBe(400);
+      const rel = await call("POST", "/api/inky/ms/akab/release", { cookie: tech, body: { ids: [ID1, ID2], reportFalsePositive: true, ticket: "T20260101.0001" } });
+      expect(rel.status).toBe(200);
+      expect(rel.json).toMatchObject({ released: 1, failed: 1, noted: false });
+      expect(rel.json.results).toEqual([{ id: ID1, ok: true }, { id: ID2, ok: false, error: "Message already released" }]);
+      expect(invoked.filter((i) => i.cmdlet === "Release-QuarantineMessage").map((i) => i.params)).toEqual([
+        { Identity: ID1, ReleaseToAll: true, ReportFalsePositive: true },
+        { Identity: ID2, ReleaseToAll: true, ReportFalsePositive: true },
+      ]);
+      const logged = await db().select().from(schema.auditLog).where(like(schema.auditLog.action, "inky.quarantine_%"));
+      expect(logged.map((l) => (l.details as any).message).sort()).toEqual([ID1, ID2].sort());
+      expect(logged.every((l) => (l.details as any).client === "akab")).toBe(true);
+
+      // delete is for administrators only
+      expect((await call("POST", "/api/inky/ms/akab/delete", { cookie: tech, body: { ids: [ID1] } })).status).toBe(403);
+      const del = await call("POST", "/api/inky/ms/akab/delete", { cookie: admin, body: { ids: [ID1] } });
+      expect(del.json).toMatchObject({ deleted: 1, failed: 0 });
+      expect(invoked.some((i) => i.cmdlet === "Delete-QuarantineMessage" && i.params.Identity === ID1)).toBe(true);
+      expect((await call("POST", "/api/inky/ms/akab/delete", { cookie: admin, body: { ids: Array.from({ length: 51 }, () => ID1) } })).status).toBe(400);
+
+      // the reasons it fails are named: no consent yet, no role
+      tokenMode = "consent";
+      await call("POST", "/api/admin/inky-ms/certificate", { cookie: admin, body: {} }); // a new certificate also drops cached tokens
+      expect((await call("POST", "/api/admin/inky-ms/tenants/akab/test", { cookie: admin, body: {} })).json).toMatchObject({ ok: false, error: "exo_consent_needed", detail: "AADSTS700016" });
+      tokenMode = "ok";
+      invokeMode = "forbidden";
+      expect((await call("POST", "/api/admin/inky-ms/tenants/akab/test", { cookie: admin, body: {} })).json).toMatchObject({ ok: false, error: "exo_no_role" });
+      const view = await call("GET", "/api/admin/inky-ms", { cookie: admin });
+      expect(view.json.tenants[0].lastTest).toMatchObject({ ok: false, error: "exo_no_role" });
+      expect(view.text).not.toContain("PRIVATE KEY");
+
+      // a tenant belongs to one client, and can be unlinked
+      expect((await call("DELETE", "/api/admin/inky-ms/tenants/akab", { cookie: admin })).json.tenants).toEqual([]);
+      expect((await call("GET", "/api/inky/ms/akab/messages", { cookie: tech })).status).toBe(409);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

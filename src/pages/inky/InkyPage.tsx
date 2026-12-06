@@ -14,6 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useConfirm } from "@/components/ConfirmDialog";
+import { MsQuarantine } from "./MsQuarantine";
 import { api, ApiError } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
 import { useCan } from "@/lib/session";
@@ -417,7 +418,7 @@ type QMessage = Message;
 type Quarantine = { messages: QMessage[]; user: number; admin: number; more: boolean; days: number };
 
 /** What INKY set aside: the user's and the admin's quarantine. Released or deleted in the INKY console (its API cannot); a sender can be allowed here. */
-function QuarantineTab({ team, region }: { team: string; region: "us" | "eu" }) {
+function InkyQuarantine({ team, region }: { team: string; region: "us" | "eu" }) {
   const { t } = useTranslation();
   const can = useCan();
   const canManage = can("inky.manage");
@@ -531,6 +532,28 @@ function QuarantineTab({ team, region }: { team: string; region: "us" | "eu" }) 
         </div>
       )}
       {d.more && <p className="text-center text-xs text-muted-foreground">{t("inky.quarantine.more")}</p>}
+    </div>
+  );
+}
+
+/** Quarantine: what Microsoft 365 holds (released here) or what INKY set aside (read only) */
+function QuarantineTab({ team, region }: { team: string; region: "us" | "eu" }) {
+  const { t } = useTranslation();
+  const [source, setSource] = useState<"ms" | "inky" | null>(null);
+  const ms = useQuery({ queryKey: ["inky", "ms", team, "status"], queryFn: () => api.get<{ ready: boolean; linked: boolean }>(`/inky/ms/${encodeURIComponent(team)}/status`), retry: false });
+  const current = source ?? (ms.data?.ready && ms.data.linked ? "ms" : "inky");
+  const chip = (k: "ms" | "inky") => (
+    <button key={k} onClick={() => setSource(k)} className={cn("rounded-md px-3 py-1.5 text-sm transition-colors", current === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>
+      {t(`inkyms.source.${k}`)}
+    </button>
+  );
+  return (
+    <div className="space-y-4">
+      <div className="inline-flex rounded-lg border bg-card/60 p-0.5">
+        {chip("ms")}
+        {chip("inky")}
+      </div>
+      {current === "ms" ? <MsQuarantine key={team} team={team} /> : <InkyQuarantine team={team} region={region} />}
     </div>
   );
 }

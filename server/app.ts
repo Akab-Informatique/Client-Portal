@@ -60,6 +60,7 @@ import { dattoAdminRoutes, rmmDeviceRoutes } from "./routes/rmmDatto.ts";
 import { unifiAdminRoutes, unifiRoutes } from "./routes/unifi.ts";
 import { vendorInvoiceRoutes } from "./routes/vendorInvoices.ts";
 import { inkyAdminRoutes, inkyRoutes } from "./routes/inky.ts";
+import { inkyQuarantineAdminRoutes, inkyQuarantineRoutes } from "./routes/inkyQuarantine.ts";
 import { univiewAdminRoutes, univiewRoutes } from "./routes/uniview.ts";
 import { phoneAdminRoutes, phoneRoutes } from "./routes/phone.ts";
 import { phoneCspOrigin } from "./lib/phone.ts";
@@ -178,6 +179,8 @@ export function createApp() {
   api.route("/vendor-invoices", vendorInvoiceRoutes);
   api.route("/unifi", unifiRoutes);
   api.route("/admin/inky", inkyAdminRoutes);
+  api.route("/admin/inky-ms", inkyQuarantineAdminRoutes);
+  api.route("/inky/ms", inkyQuarantineRoutes);
   api.route("/inky", inkyRoutes);
   api.route("/admin/uniview", univiewAdminRoutes);
   api.route("/uniview", univiewRoutes);
