@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -32,6 +32,26 @@ const colorOf = (c: string) => COLORS[Math.max(0, CASH_CATEGORIES.indexOf(c as n
 const ACTUALS_KEY = ["cash-flow", "actuals"];
 
 const monthName = (ym: string, locale: string) => new Intl.DateTimeFormat(locale, { month: "short", year: "numeric" }).format(new Date(`${ym}-01T12:00:00`));
+
+type ImportAccount = {
+  accountKey?: string;
+  label: string;
+  kind: "bank" | "card" | "credit_line";
+  last4?: string | null;
+  lines: { date: string; description: string; amount: number; flag?: string | null; category?: string; personal?: boolean; counterparty?: string | null; occurrence?: number }[];
+};
+const validImport = (x: unknown): x is ImportAccount[] =>
+  Array.isArray(x) &&
+  x.length > 0 &&
+  x.every(
+    (a) =>
+      a &&
+      typeof a.label === "string" &&
+      a.label.trim() &&
+      ["bank", "card", "credit_line"].includes(a.kind) &&
+      Array.isArray(a.lines) &&
+      a.lines.every((l: Record<string, unknown>) => l && typeof l.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(l.date) && typeof l.description === "string" && typeof l.amount === "number" && Number.isFinite(l.amount)),
+  );
 
 /** Suivi du cash flow › Dépenses réelles: what really went out (imported statements) next to the forecast. */
 export function CashActuals() {
@@ -72,6 +92,52 @@ export function CashActuals() {
     },
     onError: () => toast.error(t("cashActuals.lines.saveFailed")),
   });
+
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [progress, setProgress] = useState<string | null>(null);
+  const importFile = async (file: File) => {
+    let data: unknown;
+    try {
+      data = JSON.parse(await file.text());
+    } catch {
+      toast.error(t("cashActuals.import.badFile"));
+      return;
+    }
+    if (!validImport(data)) {
+      toast.error(t("cashActuals.import.badFile"));
+      return;
+    }
+    let inserted = 0;
+    let skipped = 0;
+    try {
+      for (let i = 0; i < data.length; i++) {
+        const a = data[i];
+        setProgress(t("cashActuals.import.progress", { x: i + 1, y: data.length }));
+        const acc = await api.post<{ id: string }>("/cash-flow/accounts", { label: a.label.trim().slice(0, 120), kind: a.kind, ...(a.last4 && /^\d{1,4}$/.test(a.last4) ? { last4: a.last4 } : {}) });
+        const mapped = a.lines.map((l) => ({
+          date: l.date,
+          description: (l.description.trim() || "—").slice(0, 300),
+          amountCents: Math.round(l.amount * 100),
+          ...(l.category && (CASH_CATEGORIES as readonly string[]).includes(l.category) ? { category: l.category } : {}),
+          flag: l.flag === "transfer" || l.flag === "card_payment" ? l.flag : null,
+          personal: !!l.personal,
+          ...(l.counterparty ? { counterparty: l.counterparty.slice(0, 120) } : {}),
+          ...(typeof l.occurrence === "number" ? { occurrence: l.occurrence } : {}),
+        }));
+        for (let j = 0; j < mapped.length; j += 1000) {
+          const r = await api.post<{ inserted: number; skipped: number }>("/cash-flow/lines/import", { accountId: acc.id, lines: mapped.slice(j, j + 1000) });
+          inserted += r.inserted;
+          skipped += r.skipped;
+        }
+      }
+      toast.success(t("cashActuals.import.done", { inserted, skipped }));
+    } catch {
+      toast.error(t("cashActuals.import.failed"));
+    } finally {
+      setProgress(null);
+      void qc.invalidateQueries({ queryKey: ["cash-flow"] });
+    }
+  };
 
   if (q.isError) return <p className="glass rounded-2xl border p-4 text-sm text-red-300">{t("cashActuals.loadFailed")}</p>;
   const d = q.data;
@@ -138,6 +204,25 @@ export function CashActuals() {
             ))}
           </select>
         </label>
+        {manage && (
+          <div className="ml-auto flex items-center gap-2">
+            {progress && <span className="text-xs text-muted-foreground">{progress}</span>}
+            <input
+              ref={fileRef}
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) void importFile(f);
+              }}
+            />
+            <Button size="sm" variant="outline" disabled={!!progress} onClick={() => fileRef.current?.click()}>
+              {t("cashActuals.import.button")}
+            </Button>
+          </div>
+        )}
       </div>
 
       <section className="glass overflow-x-auto rounded-2xl border p-5">

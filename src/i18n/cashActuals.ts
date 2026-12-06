@@ -63,6 +63,13 @@ export const fr = {
       total: "{{n}} transaction(s)",
       saveFailed: "La modification a échoué.",
     },
+    import: {
+      button: "Importer un fichier de relevés",
+      progress: "Compte {{x}}/{{y}}",
+      done: "Import terminé : {{inserted}} ajoutée(s), {{skipped}} ignorée(s).",
+      badFile: "Fichier invalide : format de relevés non reconnu.",
+      failed: "L'import a échoué.",
+    },
     loadFailed: "Impossible de charger les dépenses réelles.",
   },
 };
@@ -114,6 +121,13 @@ export const en = {
       more: "Show more",
       total: "{{n}} transaction(s)",
       saveFailed: "The change failed.",
+    },
+    import: {
+      button: "Import a statements file",
+      progress: "Account {{x}}/{{y}}",
+      done: "Import finished: {{inserted}} added, {{skipped}} skipped.",
+      badFile: "Invalid file: statements format not recognized.",
+      failed: "The import failed.",
     },
     loadFailed: "Could not load the actual spending.",
   },
