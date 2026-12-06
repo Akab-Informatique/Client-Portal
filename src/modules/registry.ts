@@ -1,4 +1,4 @@
-import { Cloud, DatabaseBackup, MailWarning, Globe, Phone, Flag, Tv, FilePlus2, FileText, Kanban, HeartHandshake, MessagesSquare, History, Workflow, Coffee, BarChart3, BookOpen, Archive, ClipboardCheck, Building2, CalendarCheck, Clock, FileSignature, LayoutDashboard, Mail, Megaphone, MonitorSmartphone, Network, Newspaper, CalendarClock, Receipt, Store, Ticket, Wallet, TrendingUp, Wrench, Vault, type LucideIcon } from "lucide-react";
+import { Cloud, DatabaseBackup, MailWarning, ShieldAlert, Globe, Phone, Flag, Tv, FilePlus2, FileText, Kanban, HeartHandshake, MessagesSquare, History, Workflow, Coffee, BarChart3, BookOpen, Archive, ClipboardCheck, Building2, CalendarCheck, Clock, FileSignature, LayoutDashboard, Mail, Megaphone, MonitorSmartphone, Network, Newspaper, CalendarClock, Receipt, Store, Ticket, Wallet, TrendingUp, Wrench, Vault, type LucideIcon } from "lucide-react";
 import type { PermissionKey } from "@shared/permissions";
 
 /**
@@ -102,6 +102,7 @@ export const CLIENT_MODULES: ClientNavModule[] = [
   { key: "documentation", path: "/documentation", labelKey: "client.nav.documentation", icon: BookOpen, section: "operations", permission: "clientDocs.view", upcoming: true },
   { key: "vault", path: "/vault", labelKey: "client.nav.vault", icon: Vault, section: "operations", permission: "clientVault.use" },
   { key: "googleWorkspace", path: "/google", labelKey: "clientGoogle.nav", icon: Globe, section: "operations", permission: "clientGoogle.view" },
+  { key: "quarantine", path: "/quarantine", labelKey: "clientq.nav", icon: ShieldAlert, section: "operations", permission: "clientQuarantine.view" },
   { key: "o365", path: "/o365", labelKey: "clientO365.nav", icon: Cloud, section: "operations", permission: "clientO365.view" },
   { key: "invoices", path: "/invoices", labelKey: "client.nav.invoices", icon: Receipt, section: "accounting", permission: "clientInvoices.view" },
   { key: "contracts", path: "/contracts", labelKey: "client.nav.contracts", icon: FileText, section: "accounting", permission: "clientContracts.view" },

@@ -1,6 +1,8 @@
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
+import { eq } from "drizzle-orm";
+import { db, schema } from "../db/index.ts";
 import { auth, requirePermission, type AppEnv } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { body } from "../lib/validate.ts";
@@ -9,6 +11,7 @@ import { ticketScopeOf } from "../lib/selfManaged.ts";
 import { ticketSource } from "../lib/ticketSource.ts";
 import { checkTeam, InkyError, inkyReady, inkySettings } from "../lib/inky.ts";
 import {
+  CLIENT_KEY,
   deleteMessages,
   ExoError,
   fetchOne,
@@ -28,7 +31,7 @@ import {
   type ExoSettings,
 } from "../lib/exoQuarantine.ts";
 
-const TEAM = /^\$?[A-Za-z0-9._-]{1,120}$/;
+const TEAM = /^(\$?[A-Za-z0-9._-]{1,120}|client:[0-9a-f-]{36})$/;
 
 function fail(e: unknown): HTTPException | never {
   if (e instanceof ExoError) return new HTTPException(e.status as 400 | 404 | 409 | 502, { message: e.code });
@@ -46,7 +49,7 @@ const adminView = (s: ExoSettings) => ({
   certPem: s.certPem,
   thumbprint: s.thumbprint,
   expiresAt: s.expiresAt,
-  tenants: Object.entries(s.tenants).map(([teamId, t]) => ({ teamId, tenantId: t.tenantId, label: t.label, lastTest: t.lastTest ?? null })),
+  tenants: Object.entries(s.tenants).map(([teamId, t]) => ({ teamId, tenantId: t.tenantId, label: t.label, clientId: t.clientId ?? null, clientAccess: t.clientAccess === true, inky: !teamId.startsWith("client:"), lastTest: t.lastTest ?? null })),
 });
 
 /** Admin › Intégrations › INKY › Quarantaine Microsoft 365 (admin.integrations): the app, its certificate, and the tenant of each client */
@@ -102,17 +105,52 @@ export const inkyQuarantineAdminRoutes = new Hono<AppEnv>()
     if (!TEAM.test(teamId)) throw new HTTPException(400, { message: "inky_invalid" });
     const p = await body(c, z.object({ tenant: z.string().trim().toLowerCase().max(253), label: z.string().trim().max(120).default("") }));
     if (!validTenant(p.tenant)) throw new HTTPException(400, { message: "exo_tenant_invalid" });
-    const inky = await inkySettings();
-    if (!inkyReady(inky)) throw new HTTPException(409, { message: "inky_not_configured" });
-    const team = await checkTeam(inky, teamId).catch((e) => {
-      throw fail(e);
-    });
     const now = await exoSettings();
-    if (Object.entries(now.tenants).some(([k, t]) => k !== team.id && t.tenantId === p.tenant)) throw new HTTPException(409, { message: "exo_tenant_taken" });
-    await saveExoSettings(a.user.id, { tenants: { ...now.tenants, [team.id]: { tenantId: p.tenant, label: p.label || team.label } } });
-    await audit(a.user.id, "integration.inky_quarantine.tenant_set", null, { team: team.id, tenant: p.tenant });
+    let id: string;
+    let label: string;
+    let clientId: string | undefined;
+    if (CLIENT_KEY.test(teamId)) {
+      // a client that does not use INKY: tied straight to the portal client
+      const [cl] = await db().select({ id: schema.clients.id, name: schema.clients.name }).from(schema.clients).where(eq(schema.clients.id, teamId.slice(7)));
+      if (!cl) throw new HTTPException(404, { message: "not_found" });
+      id = teamId;
+      label = cl.name;
+      clientId = cl.id;
+    } else {
+      const inky = await inkySettings();
+      if (!inkyReady(inky)) throw new HTTPException(409, { message: "inky_not_configured" });
+      const team = await checkTeam(inky, teamId).catch((e) => {
+        throw fail(e);
+      });
+      id = team.id;
+      label = team.label;
+    }
+    if (Object.entries(now.tenants).some(([k, t]) => k !== id && t.tenantId === p.tenant)) throw new HTTPException(409, { message: "exo_tenant_taken" });
+    const was = now.tenants[id];
+    await saveExoSettings(a.user.id, { tenants: { ...now.tenants, [id]: { ...was, tenantId: p.tenant, label: p.label || label, clientId: clientId ?? was?.clientId, clientAccess: was?.clientAccess } } });
+    await audit(a.user.id, "integration.inky_quarantine.tenant_set", null, { team: id, tenant: p.tenant });
     return c.json(adminView(await exoSettings()));
   })
+  /** The portal client behind a link, and whether its own people have the page in the client portal (off by default) */
+  .put("/tenants/:team/client", async (c) => {
+    const a = auth(c);
+    const teamId = c.req.param("team");
+    const p = await body(c, z.object({ clientId: z.string().uuid().nullable(), clientAccess: z.boolean().default(false) }));
+    const now = await exoSettings();
+    const link = TEAM.test(teamId) ? now.tenants[teamId] : undefined;
+    if (!link) throw new HTTPException(404, { message: "not_found" });
+    if (CLIENT_KEY.test(teamId) && p.clientId !== teamId.slice(7)) throw new HTTPException(400, { message: "inky_invalid" });
+    if (p.clientId) {
+      const [cl] = await db().select({ id: schema.clients.id }).from(schema.clients).where(eq(schema.clients.id, p.clientId));
+      if (!cl) throw new HTTPException(404, { message: "not_found" });
+      if (Object.entries(now.tenants).some(([k, t]) => k !== teamId && t.clientId === p.clientId)) throw new HTTPException(409, { message: "exo_client_taken" });
+    }
+    await saveExoSettings(a.user.id, { tenants: { ...now.tenants, [teamId]: { ...link, clientId: p.clientId ?? undefined, clientAccess: p.clientId ? p.clientAccess : false } } });
+    await audit(a.user.id, "integration.inky_quarantine.client_set", null, { team: teamId, client: p.clientId, access: p.clientId ? p.clientAccess : false });
+    return c.json(adminView(await exoSettings()));
+  })
+  /** Active portal clients, to pick one that has no INKY */
+  .get("/clients", async (c) => c.json((await db().select({ id: schema.clients.id, name: schema.clients.name }).from(schema.clients).where(eq(schema.clients.active, true)).orderBy(schema.clients.name)).map((x) => ({ id: x.id, name: x.name }))))
   .delete("/tenants/:team", async (c) => {
     const a = auth(c);
     const teamId = c.req.param("team");
@@ -185,6 +223,11 @@ async function trace(c: Context<AppEnv>, action: string, teamId: string, label: 
 
 export const inkyQuarantineRoutes = new Hono<AppEnv>()
   .use("*", requirePermission("inky.view"))
+  /** Clients linked without INKY, for the picker of the page */
+  .get("/linked", async (c) => {
+    const s = await exoSettings();
+    return c.json({ ready: exoReady(s), clients: Object.entries(s.tenants).filter(([k]) => CLIENT_KEY.test(k)).map(([key, t]) => ({ key, label: t.label })) });
+  })
   /** Whether the page can show the Microsoft quarantine of this client, and what the person may do */
   .get("/:team/status", async (c) => {
     const s = await exoSettings();

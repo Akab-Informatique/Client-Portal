@@ -8,6 +8,22 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-05.3",
+    date: "2026-12-05",
+    sections: [
+      {
+        fr: "Quarantaine courriel",
+        en: "Email quarantine",
+        items: [
+          {
+            fr: "Un client qui n'utilise pas INKY peut maintenant être ajouté à la page INKY (Microsoft 365 seulement) pour voir sa quarantaine. Nouvelle page « Quarantaine courriel » dans le portail du client, activée client par client : chaque utilisateur voit son propre courrier retenu et peut libérer un pourriel ; avec le droit d'entreprise, il voit celui de tous. L'hameçonnage et les logiciels malveillants ne sont jamais libérés par le client : sa demande devient un billet pour l'équipe AKAB.",
+            en: "A client that does not use INKY can now be added to the INKY page (Microsoft 365 only) to see its quarantine. New \"Email quarantine\" page in the client portal, switched on client by client: each user sees their own held mail and can release spam; with the company-wide right they see everyone's. Phishing and malware are never released by the client: the request becomes a ticket for the AKAB team.",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-05.2",
     date: "2026-12-05",
     sections: [

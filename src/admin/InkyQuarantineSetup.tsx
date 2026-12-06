@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Download, KeyRound, Link2, Loader2, ShieldCheck, Trash2 } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,7 +15,7 @@ import { api, ApiError } from "@/lib/api";
 import { dateTime, relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-type Tenant = { teamId: string; tenantId: string; label: string; lastTest: { ok: boolean; at: string; error?: string; detail?: string } | null };
+type Tenant = { teamId: string; tenantId: string; label: string; clientId: string | null; clientAccess: boolean; inky: boolean; lastTest: { ok: boolean; at: string; error?: string; detail?: string } | null };
 type View = { protectedAddresses: string[]; enabled: boolean; ready: boolean; clientId: string; hasKey: boolean; certPem: string; thumbprint: string; expiresAt: string | null; tenants: Tenant[] };
 type Teams = { own: string | null; teams: { id: string; kind: "org" | "team"; label: string; disabled: boolean }[] };
 const KEY = ["admin", "inky-ms"];
@@ -29,6 +30,7 @@ export function InkyQuarantineSetup({ inkyReady }: { inkyReady: boolean }) {
   const [clientId, setClientId] = useState<string | null>(null);
   const [team, setTeam] = useState("");
   const [tenant, setTenant] = useState("");
+  const [mode, setMode] = useState<"inky" | "client">("inky");
   const [prot, setProt] = useState<string | null>(null);
   const err = (e: unknown) => toast.error(e instanceof ApiError ? t(`inkyms.errors.${e.code}`, { defaultValue: e.fields?.[0]?.message ? t(`inkyms.errors.${e.fields[0].message}`, { defaultValue: t("common.error") }) : t("common.error") }) : t("common.error"));
   const done = (next: View) => {
@@ -42,6 +44,8 @@ export function InkyQuarantineSetup({ inkyReady }: { inkyReady: boolean }) {
     onSuccess: (n) => (done(n), setTenant(""), setTeam(""), toast.success(t("common.saved"))),
     onError: err,
   });
+  const clients = useQuery({ queryKey: ["admin", "inky-ms", "clients"], queryFn: () => api.get<{ id: string; name: string }[]>("/admin/inky-ms/clients"), staleTime: 5 * 60_000 });
+  const setClient = useMutation({ mutationFn: (p: { team: string; clientId: string | null; clientAccess: boolean }) => api.put<View>(`/admin/inky-ms/tenants/${encodeURIComponent(p.team)}/client`, { clientId: p.clientId, clientAccess: p.clientAccess }), onSuccess: done, onError: err });
   const protect = useMutation({ mutationFn: (addresses: string[]) => api.put<View>("/admin/inky-ms/protected", { addresses }), onSuccess: (n) => (done(n), setProt(null), toast.success(t("common.saved"))), onError: err });
   const unlink = useMutation({ mutationFn: (id: string) => api.del<View>(`/admin/inky-ms/tenants/${encodeURIComponent(id)}`), onSuccess: done, onError: err });
   const test = useMutation({
@@ -64,7 +68,7 @@ export function InkyQuarantineSetup({ inkyReady }: { inkyReady: boolean }) {
     a.click();
     URL.revokeObjectURL(url);
   };
-  const choices = (teams.data?.teams ?? []).filter((x) => x.kind === "team" && !x.disabled && !s.tenants.some((l) => l.teamId === x.id));
+  const choices = mode === "inky" ? (teams.data?.teams ?? []).filter((x) => x.kind === "team" && !x.disabled && !s.tenants.some((l) => l.teamId === x.id)).map((x) => ({ id: x.id, label: x.label })) : (clients.data ?? []).filter((x) => !s.tenants.some((l) => l.clientId === x.id)).map((x) => ({ id: `client:${x.id}`, label: x.name }));
   const labelOf = (teamId: string, fallback: string) => teams.data?.teams.find((x) => x.id === teamId)?.label ?? fallback;
   return (
     <section className="overflow-hidden rounded-2xl border bg-card/80">
@@ -171,8 +175,32 @@ export function InkyQuarantineSetup({ inkyReady }: { inkyReady: boolean }) {
               {s.tenants.map((l) => (
                 <li key={l.teamId} className="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium">{labelOf(l.teamId, l.label)}</p>
+                    <p className="flex items-center gap-2 truncate font-medium">
+                      {labelOf(l.teamId, l.label)}
+                      {!l.inky && <Badge variant="outline">{t("inkyms.admin.noInkyBadge")}</Badge>}
+                    </p>
                     <p className="truncate font-mono text-xs text-muted-foreground">{l.tenantId}</p>
+                    <div className="mt-2 flex flex-wrap items-center gap-3">
+                      {l.inky && (
+                        <Select value={l.clientId ?? "none"} onValueChange={(v) => setClient.mutate({ team: l.teamId, clientId: v === "none" ? null : v, clientAccess: l.clientAccess })}>
+                          <SelectTrigger className="h-8 w-56 text-xs">
+                            <SelectValue placeholder={t("inkyms.admin.clientOf")} />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="none">{t("inkyms.admin.noClient")}</SelectItem>
+                            {(clients.data ?? []).map((x) => (
+                              <SelectItem key={x.id} value={x.id}>
+                                {x.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      )}
+                      <label className="flex items-center gap-2 text-xs text-muted-foreground" title={t("inkyms.admin.clientAccessHelp")}>
+                        <Switch checked={l.clientAccess} disabled={!l.clientId || setClient.isPending} onCheckedChange={(v) => setClient.mutate({ team: l.teamId, clientId: l.clientId, clientAccess: v })} />
+                        {t("inkyms.admin.clientAccess")}
+                      </label>
+                    </div>
                   </div>
                   <span className={cn("text-xs", l.lastTest ? (l.lastTest.ok ? "text-emerald-400" : "text-red-400") : "text-muted-foreground")}>
                     {l.lastTest ? (l.lastTest.ok ? t("inkyms.admin.testOk") : t(`inkyms.errors.${l.lastTest.error}`, { defaultValue: t("common.error") })) : t("inkyms.admin.never")}
@@ -202,7 +230,16 @@ export function InkyQuarantineSetup({ inkyReady }: { inkyReady: boolean }) {
               ))}
             </ul>
           )}
-          {inkyReady ? (
+          <div className="inline-flex rounded-lg border bg-card/60 p-0.5">
+            {(["inky", "client"] as const).map((k) => (
+              <button key={k} type="button" onClick={() => (setMode(k), setTeam(""))} className={cn("rounded-md px-3 py-1.5 text-sm transition-colors", mode === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>
+                {t(k === "inky" ? "inkyms.admin.modeInky" : "inkyms.admin.modeClient")}
+              </button>
+            ))}
+          </div>
+          {mode === "inky" && !inkyReady ? (
+            <p className="text-xs text-muted-foreground">{t("inkyms.admin.needInky")}</p>
+          ) : (
             <form
               className="flex flex-wrap items-end gap-3"
               onSubmit={(e) => {
@@ -211,7 +248,7 @@ export function InkyQuarantineSetup({ inkyReady }: { inkyReady: boolean }) {
               }}
             >
               <div className="w-64 space-y-2">
-                <Label>{t("inkyms.admin.team")}</Label>
+                <Label>{t(mode === "inky" ? "inkyms.admin.team" : "inkyms.admin.pickClient")}</Label>
                 <Select value={team} onValueChange={setTeam}>
                   <SelectTrigger>
                     <SelectValue />
@@ -233,8 +270,6 @@ export function InkyQuarantineSetup({ inkyReady }: { inkyReady: boolean }) {
                 {t("inkyms.admin.add")}
               </Button>
             </form>
-          ) : (
-            <p className="text-xs text-muted-foreground">{t("inkyms.admin.needInky")}</p>
           )}
         </div>
       </div>

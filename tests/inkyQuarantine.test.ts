@@ -205,3 +205,100 @@ describe("Microsoft 365 quarantine from the INKY page", () => {
     }
   });
 });
+
+describe("Microsoft 365 quarantine in the client portal, for a client without INKY", () => {
+  it("is linked by portal client, off until switched on, shows a person only their own mail, releases the safe, and turns the dangerous into a ticket", async () => {
+    const { hashPassword } = await import("../server/lib/crypto.ts");
+    const one = (await db().select().from(schema.users).where(eq(schema.users.email, "responsable1@client.example")))[0]!;
+    const clientId = one.clientId!;
+    const KEY = `client:${clientId}`;
+    const ID3 = "aaaaaaaa-0000-0000-0000-000000000003\\bbbbbbbb-0000-0000-0000-000000000003";
+    const mk = async (email: string, slug: string, permissions: string[]) => {
+      const [role] = await db().insert(schema.roles).values({ name: slug, slug, audience: "client", clientId, permissions } as any).returning();
+      await db().insert(schema.users).values({ email, name: slug, kind: "client", clientId, roleId: role!.id, passwordHash: await hashPassword(PASSWORD), mustChangePassword: false } as any);
+      return signIn(email);
+    };
+    const user = await mk("u1@qa.example", "qa-user", ["clientQuarantine.view", "clientQuarantine.release"]);
+    const viewer = await mk("viewer@qa.example", "qa-view", ["clientQuarantine.view"]);
+    const boss = await mk("boss@qa.example", "qa-boss", ["clientQuarantine.view", "clientQuarantine.all", "clientQuarantine.release"]);
+    const items = [
+      { Identity: ID1, SenderAddress: "x@bad.example", RecipientAddress: ["u1@qa.example"], Subject: "Facture", ReceivedTime: "2026-12-04T10:00:00Z", Type: "Phish", ReleaseStatus: "NOTRELEASED" },
+      { Identity: ID2, SenderAddress: "n@news.example", RecipientAddress: ["u1@qa.example"], Subject: "Promo", ReceivedTime: "2026-12-05T10:00:00Z", Type: "Spam", ReleaseStatus: "NOTRELEASED" },
+      { Identity: ID3, SenderAddress: "n@news.example", RecipientAddress: ["other@qa.example"], Subject: "Autre", ReceivedTime: "2026-12-05T11:00:00Z", Type: "Bulk", ReleaseStatus: "NOTRELEASED" },
+    ];
+    const released: any[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown, init: RequestInit = {}) => {
+        const u = String(url);
+        if (u.includes("/oauth2/v2.0/token")) return json({ access_token: "exo-token", expires_in: 3600 });
+        if (u.includes("/InvokeCommand")) {
+          const b = JSON.parse(String(init.body)).CmdletInput;
+          if (b.CmdletName === "Get-QuarantineMessage") return json({ value: items.filter((r) => !b.Parameters.Identity || r.Identity === b.Parameters.Identity) });
+          if (b.CmdletName === "Release-QuarantineMessage") released.push(b.Parameters);
+          return json({ value: [] });
+        }
+        return json({}, 404);
+      }),
+    );
+    try {
+      // the link is by portal client (no INKY team); the certificate is made here
+      expect((await call("POST", "/api/admin/inky-ms/certificate", { cookie: admin, body: {} })).status).toBe(200);
+      await call("PUT", "/api/admin/inky-ms", { cookie: admin, body: { enabled: true, clientId: "99999999-8888-7777-6666-555555555555" } });
+      expect((await call("PUT", "/api/admin/inky-ms/tenants/client:00000000-0000-0000-0000-000000000000", { cookie: admin, body: { tenant: TENANT } })).status).toBe(404);
+      const linked = await call("PUT", `/api/admin/inky-ms/tenants/${KEY}`, { cookie: admin, body: { tenant: TENANT } });
+      expect(linked.status).toBe(200);
+      expect(linked.json.tenants.find((t: any) => t.teamId === KEY)).toMatchObject({ clientId, clientAccess: false, inky: false });
+      expect((await call("GET", "/api/admin/inky-ms/clients", { cookie: admin })).json.some((c: any) => c.id === clientId)).toBe(true);
+      expect((await call("GET", "/api/inky/ms/linked", { cookie: tech })).json.clients[0]).toMatchObject({ key: KEY });
+      expect((await call("GET", `/api/inky/ms/${KEY}/messages?days=7`, { cookie: tech })).status).toBe(200);
+
+      // off until AKAB switches it on, and only an administrator does
+      expect((await call("GET", "/api/client-quarantine/status", { cookie: user })).status).toBe(404);
+      expect((await call("PUT", `/api/admin/inky-ms/tenants/${KEY}/client`, { cookie: tech, body: { clientId, clientAccess: true } })).status).toBe(403);
+      expect((await call("PUT", `/api/admin/inky-ms/tenants/${KEY}/client`, { cookie: admin, body: { clientId: "11111111-1111-1111-1111-111111111111", clientAccess: true } })).status).toBe(400);
+      expect((await call("PUT", `/api/admin/inky-ms/tenants/${KEY}/client`, { cookie: admin, body: { clientId, clientAccess: true } })).status).toBe(200);
+
+      // staff and people with no right stay out
+      expect((await call("GET", "/api/client-quarantine/status", { cookie: tech })).status).toBe(403);
+      expect((await call("GET", "/api/client-quarantine/status", { cookie: client })).status).toBe(200); // a client administrator holds every client right
+
+      // a person sees their own mail; the company-wide right sees all
+      const mine = await call("GET", "/api/client-quarantine/messages?days=7", { cookie: user });
+      expect(mine.json.messages.map((m: any) => m.subject)).toEqual(["Promo", "Facture"]);
+      expect(mine.json.messages[1]).toMatchObject({ danger: true, canRelease: false });
+      expect(mine.json.messages[0]).toMatchObject({ danger: false, canRelease: true });
+      expect(mine.json.all).toBe(false);
+      expect((await call("GET", "/api/client-quarantine/messages?days=7", { cookie: boss })).json.messages).toHaveLength(3);
+      expect((await call("GET", "/api/client-quarantine/messages?days=7", { cookie: viewer })).json.messages).toEqual([]); // nothing is addressed to them
+      expect((await call("GET", "/api/client-quarantine/status", { cookie: viewer })).json).toMatchObject({ canRelease: false, all: false });
+
+      // the right to release
+      expect((await call("POST", "/api/client-quarantine/release", { cookie: viewer, body: { ids: [ID2] } })).status).toBe(403);
+      const other = await call("POST", "/api/client-quarantine/release", { cookie: user, body: { ids: [ID3] } });
+      expect(other.json).toMatchObject({ released: 0, refused: 1 });
+      expect(released).toHaveLength(0);
+      const spam = await call("POST", "/api/client-quarantine/release", { cookie: user, body: { ids: [ID2] } });
+      expect(spam.json).toMatchObject({ released: 1, requested: 0 });
+      expect(released[0]).toEqual({ Identity: ID2, User: "u1@qa.example" });
+      const phish = await call("POST", "/api/client-quarantine/release", { cookie: user, body: { ids: [ID1] } });
+      expect(released).toHaveLength(1); // phishing is never released from here
+      expect(phish.json.released).toBe(0);
+      expect(phish.json.results[0].status).toMatch(/requested|refused/);
+      if (phish.json.results[0].status === "requested") expect(phish.json.ticket).toMatch(/^T/);
+      await call("POST", "/api/client-quarantine/release", { cookie: boss, body: { ids: [ID3] } });
+      expect(released[1]).toEqual({ Identity: ID3, ReleaseToAll: true });
+
+      // protected addresses stay hidden from clients too
+      await call("PUT", "/api/admin/inky-ms/protected", { cookie: admin, body: { addresses: ["u1@qa.example"] } });
+      expect((await call("GET", "/api/client-quarantine/messages?days=7", { cookie: user })).json.messages).toEqual([]);
+      await call("PUT", "/api/admin/inky-ms/protected", { cookie: admin, body: { addresses: [] } });
+
+      // switching the client off closes the page at once
+      await call("PUT", `/api/admin/inky-ms/tenants/${KEY}/client`, { cookie: admin, body: { clientId, clientAccess: false } });
+      expect((await call("GET", "/api/client-quarantine/messages", { cookie: user })).status).toBe(404);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

@@ -779,6 +779,16 @@ export const MODULES = [
     ],
   },
   {
+    key: "clientQuarantine",
+    audience: "client",
+    label: { fr: "Quarantaine courriel", en: "Email quarantine" },
+    permissions: [
+      { key: "clientQuarantine.view", label: { fr: "Voir sa quarantaine courriel", en: "See their email quarantine" }, description: { fr: "Voir les messages que Microsoft 365 a mis en quarantaine à son adresse (lecture seule)", en: "See the messages Microsoft 365 held in quarantine for their address (read only)" } },
+      { key: "clientQuarantine.all", label: { fr: "Voir la quarantaine de toute l'entreprise", en: "See the whole company's quarantine" }, description: { fr: "Voir les messages en quarantaine de tous les utilisateurs de l'entreprise, pas seulement les siens", en: "See the quarantined messages of every user in the company, not only their own" } },
+      { key: "clientQuarantine.release", label: { fr: "Libérer des messages", en: "Release messages" }, description: { fr: "Libérer un pourriel ou un message en masse ; l'hameçonnage et les logiciels malveillants deviennent une demande à AKAB", en: "Release spam or bulk mail; phishing and malware become a request to AKAB" } },
+    ],
+  },
+  {
     key: "clientProjects",
     audience: "client",
     label: { fr: "Projets", en: "Projects" },
@@ -825,7 +835,7 @@ export const ACCESS_LAYOUT: { key: string; audience: Audience; label: Localized;
   { key: "accounting", audience: "staff", label: { fr: "Comptabilité", en: "Accounting" }, modules: ["accounting"] },
   { key: "admin", audience: "staff", label: { fr: "Paramètres admin", en: "Admin settings" }, modules: ["admin"] },
   { key: "clientBoard", audience: "client", label: { fr: "Babillard", en: "Message board" }, modules: ["board"] },
-  { key: "clientOperations", audience: "client", label: { fr: "Opérations", en: "Operations" }, modules: ["clientTickets", "clientProjects", "clientDevices", "clientDocs", "clientVault", "clientGoogle", "clientO365"] },
+  { key: "clientOperations", audience: "client", label: { fr: "Opérations", en: "Operations" }, modules: ["clientTickets", "clientProjects", "clientDevices", "clientDocs", "clientVault", "clientGoogle", "clientO365", "clientQuarantine"] },
   { key: "clientAccounting", audience: "client", label: { fr: "Comptabilité", en: "Accounting" }, modules: ["clientInvoices", "clientContracts", "clientQuotes"] },
   { key: "clientSettings", audience: "client", label: { fr: "Paramètres admin", en: "Admin settings" }, modules: ["clientAdmin", "clientIntegrations"] },
 ];

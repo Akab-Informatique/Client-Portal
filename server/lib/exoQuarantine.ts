@@ -18,7 +18,10 @@ const EXO = "https://outlook.office365.com";
 const SYSTEM_MAILBOX = "{bb558c35-97f1-4cb9-8ff7-d53741dc928c}";
 
 export type TenantTest = { ok: boolean; at: string; error?: string; detail?: string };
-export type TenantLink = { tenantId: string; label: string; lastTest?: TenantTest };
+/** `key` of a link: an INKY team id, or `client:<portal client id>` for a client that does not use INKY */
+export type TenantLink = { tenantId: string; label: string; lastTest?: TenantTest; /** the portal client it belongs to */ clientId?: string; /** the client's own people may use the client portal page */ clientAccess?: boolean };
+export const CLIENT_KEY = /^client:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const linkOfClient = (s: ExoSettings, clientId: string) => Object.entries(s.tenants).find(([, t]) => t.clientId === clientId);
 export type ExoSettings = { /** addresses whose mail only people with inky.quarantineAll see */ protectedAddresses: string[]; enabled: boolean; clientId: string; certPem: string; thumbprint: string; expiresAt: string | null; keyPem: string | null; tenants: Record<string, TenantLink> };
 
 export class ExoError extends Error {
@@ -290,11 +293,11 @@ export async function fetchOne(s: ExoSettings, tenantId: string, id: string): Pr
 export type ActionResult = { id: string; ok: boolean; error?: string };
 
 /** Releases to every recipient; each message on its own so one refusal (a policy, an expired message) never stops the others */
-export async function releaseMessages(s: ExoSettings, tenantId: string, ids: string[], o: { reportFalsePositive: boolean }): Promise<ActionResult[]> {
+export async function releaseMessages(s: ExoSettings, tenantId: string, ids: string[], o: { reportFalsePositive: boolean; /** only this recipient (a user releasing their own mail) */ to?: string }): Promise<ActionResult[]> {
   const res: ActionResult[] = [];
   for (const id of ids) {
     try {
-      await invoke(s, tenantId, "Release-QuarantineMessage", { Identity: id, ReleaseToAll: true, ...(o.reportFalsePositive ? { ReportFalsePositive: true } : {}) });
+      await invoke(s, tenantId, "Release-QuarantineMessage", { Identity: id, ...(o.to ? { User: o.to } : { ReleaseToAll: true }), ...(o.reportFalsePositive ? { ReportFalsePositive: true } : {}) });
       res.push({ id, ok: true });
     } catch (e) {
       res.push({ id, ok: false, error: e instanceof ExoError ? (e.detail ?? e.code) : "exo_failed" });

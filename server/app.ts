@@ -38,6 +38,7 @@ import { adminClientIntegrationRoutes, clientIntegrationRoutes } from "./routes/
 import { ownIntegrationRoutes } from "./routes/ownIntegrations.ts";
 import { clientGoogleRoutes } from "./routes/clientGoogle.ts";
 import { clientO365Routes } from "./routes/clientO365.ts";
+import { clientQuarantineRoutes } from "./routes/clientQuarantine.ts";
 import { boardRoutes, messageRoutes } from "./routes/messages.ts";
 import { dashboardRoutes } from "./routes/dashboard.ts";
 import { dashboardsRoutes } from "./routes/dashboards.ts";
@@ -232,6 +233,7 @@ export function createApp() {
   api.route("/admin/own-integrations", ownIntegrationRoutes);
   api.route("/client-google", clientGoogleRoutes);
   api.route("/client-o365", clientO365Routes);
+  api.route("/client-quarantine", clientQuarantineRoutes);
   api.route("/billing/email", billingMailRoutes);
   api.route("/billing", billingRoutes);
   api.route("/billables", billablesRoutes);

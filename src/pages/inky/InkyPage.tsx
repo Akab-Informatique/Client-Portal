@@ -70,13 +70,13 @@ function ThreatBadge({ level }: { level: string | null }) {
 }
 
 /** The client picker: AKAB's own account first, then every client (searchable) */
-function TeamPicker({ teams, value, onChange }: { teams: Teams; value: string; onChange: (id: string) => void }) {
+function TeamPicker({ teams, extra, value, onChange }: { teams: Teams; extra: { key: string; label: string }[]; value: string; onChange: (id: string) => void }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const list = useMemo(() => teams.teams.filter((x) => x.kind === "team" && !x.disabled), [teams]);
   const own = list.find((x) => x.id === teams.own) ?? null;
   const others = list.filter((x) => x.id !== own?.id).sort((a, b) => a.label.localeCompare(b.label));
-  const cur = list.find((x) => x.id === value);
+  const cur = list.find((x) => x.id === value) ?? extra.map((x) => ({ id: x.key, label: x.label, domains: [] as string[] })).find((x) => x.id === value);
   const item = (x: Team) => (
     <CommandItem
       key={x.id}
@@ -114,6 +114,7 @@ function TeamPicker({ teams, value, onChange }: { teams: Teams; value: string; o
             <CommandEmpty>{t("inky.noTeam")}</CommandEmpty>
             {own && <CommandGroup heading={t("inky.mine")}>{item(own)}</CommandGroup>}
             {others.length > 0 && <CommandGroup heading={`${t("inky.clients")} (${others.length})`}>{others.map(item)}</CommandGroup>}
+            {extra.length > 0 && <CommandGroup heading={t("inkyms.page.msOnly")}>{extra.map((x) => item({ id: x.key, kind: "team", parentId: null, label: x.label, disabled: false, domains: [] } as Team))}</CommandGroup>}
           </CommandList>
         </Command>
       </PopoverContent>
@@ -541,7 +542,8 @@ function QuarantineTab({ team, region }: { team: string; region: "us" | "eu" }) 
   const { t } = useTranslation();
   const [source, setSource] = useState<"ms" | "inky" | null>(null);
   const ms = useQuery({ queryKey: ["inky", "ms", team, "status"], queryFn: () => api.get<{ ready: boolean; linked: boolean }>(`/inky/ms/${encodeURIComponent(team)}/status`), retry: false });
-  const current = source ?? (ms.data?.ready && ms.data.linked ? "ms" : "inky");
+  const noInky = team.startsWith("client:");
+  const current = noInky ? "ms" : (source ?? (ms.data?.ready && ms.data.linked ? "ms" : "inky"));
   const chip = (k: "ms" | "inky") => (
     <button key={k} onClick={() => setSource(k)} className={cn("rounded-md px-3 py-1.5 text-sm transition-colors", current === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground")}>
       {t(`inkyms.source.${k}`)}
@@ -549,10 +551,12 @@ function QuarantineTab({ team, region }: { team: string; region: "us" | "eu" }) 
   );
   return (
     <div className="space-y-4">
-      <div className="inline-flex rounded-lg border bg-card/60 p-0.5">
-        {chip("ms")}
-        {chip("inky")}
-      </div>
+      {!noInky && (
+        <div className="inline-flex rounded-lg border bg-card/60 p-0.5">
+          {chip("ms")}
+          {chip("inky")}
+        </div>
+      )}
       {current === "ms" ? <MsQuarantine key={team} team={team} /> : <InkyQuarantine team={team} region={region} />}
     </div>
   );
@@ -875,8 +879,11 @@ export function InkyPage() {
   const status = useQuery({ queryKey: ["inky", "status"], queryFn: () => api.get<Status>("/inky/status") });
   const ready = status.data?.ready === true;
   const teams = useQuery({ queryKey: ["inky", "teams"], queryFn: () => api.get<Teams>("/inky/teams"), enabled: ready, staleTime: 5 * 60_000, retry: false });
+  const linked = useQuery({ queryKey: ["inky", "ms", "linked"], queryFn: () => api.get<{ clients: { key: string; label: string }[] }>("/inky/ms/linked"), enabled: ready, staleTime: 5 * 60_000, retry: false });
+  const extra = linked.data?.clients ?? [];
   const tabParam = params.get("tab") as TabKey | null;
-  const tab: TabKey = tabParam && TAB_KEYS.includes(tabParam) ? tabParam : "overview";
+  const msOnly = (params.get("team") ?? "").startsWith("client:");
+  const tab: TabKey = msOnly ? "quarantine" : tabParam && TAB_KEYS.includes(tabParam) ? tabParam : "overview";
   const team = params.get("team") || teams.data?.own || teams.data?.teams.find((x) => x.kind === "team" && !x.disabled)?.id || "";
   const setParam = (k: string, v: string | null) =>
     setParams(
@@ -899,7 +906,7 @@ export function InkyPage() {
           <h1 className="font-display text-2xl font-semibold">{t("inky.title")}</h1>
           <p className="text-sm text-muted-foreground">{t("inky.subtitle")}</p>
         </div>
-        {ready && teams.data && team && <TeamPicker teams={teams.data} value={team} onChange={(id) => setParam("team", id)} />}
+        {ready && teams.data && team && <TeamPicker teams={teams.data} extra={extra} value={team} onChange={(id) => setParam("team", id)} />}
         {ready && (
           <>
             <Button variant="outline" size="icon" aria-label={t("inky.refresh")} onClick={() => void qc.invalidateQueries({ queryKey: ["inky"] })}>
@@ -930,7 +937,7 @@ export function InkyPage() {
         <>
           <Tabs value={tab} onValueChange={(v) => setParam("tab", v === "overview" ? null : v)}>
             <TabsList>
-              {TAB_KEYS.map((k) => (
+              {TAB_KEYS.filter((k) => !msOnly || k === "quarantine").map((k) => (
                 <TabsTrigger key={k} value={k}>
                   {t(`inky.tabs.${k}`)}
                 </TabsTrigger>
