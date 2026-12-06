@@ -531,9 +531,9 @@ export function useQuickKeys(enabled: boolean, toggleLauncher: () => void, open 
       setPeek(false);
       if (quick) toggleLauncher();
     };
-    // Alt + Space belongs to the operating system's window menu on Windows, so Ctrl + Space and the key left of 1 (` ou §) work too
+    // Alt + Space belongs to the operating system's window menu on Windows, so Ctrl + L (the browser's address bar is overridden), Ctrl + Space and the key left of 1 (` ou §) work too
     const editable = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
-    const trigger = (e: KeyboardEvent) => ((e.altKey || e.ctrlKey) && !e.shiftKey && !e.metaKey && e.code === "Space") || (e.code === "Backquote" && !e.altKey && !e.ctrlKey && !e.metaKey && !editable(e.target));
+    const trigger = (e: KeyboardEvent) => ((e.altKey || e.ctrlKey) && !e.shiftKey && !e.metaKey && e.code === "Space") || (e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && e.code === "KeyL") || (e.code === "Backquote" && !e.altKey && !e.ctrlKey && !e.metaKey && !editable(e.target));
     const down = (e: KeyboardEvent) => {
       if (trigger(e)) {
         e.preventDefault();
@@ -552,7 +552,7 @@ export function useQuickKeys(enabled: boolean, toggleLauncher: () => void, open 
       }
     };
     const up = (e: KeyboardEvent) => {
-      if (e.code === "Space" || e.code === "Backquote" || e.key === "Alt" || e.key === "Control") end();
+      if (e.code === "Space" || e.code === "KeyL" || e.code === "Backquote" || e.key === "Alt" || e.key === "Control") end();
     };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);

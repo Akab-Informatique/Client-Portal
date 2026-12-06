@@ -8,6 +8,19 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-05.14",
+    date: "2026-12-05",
+    sections: [
+      {
+        fr: "Navigation",
+        en: "Navigation",
+        items: [
+          { fr: "Touches rapides du nouveau look : maintenez Ctrl + L (marche dans Vivaldi) pour l'aperçu des apps, un chiffre pour ouvrir, un tap rapide pour la recherche.", en: "New look quick keys: hold Ctrl + L (works in Vivaldi) for the apps overview, a digit to open, a quick tap for the search." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-05.13",
     date: "2026-12-05",
     sections: [
