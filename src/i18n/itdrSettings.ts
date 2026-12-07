@@ -11,6 +11,11 @@ export const fr = {
     reset: "Annuler les changements",
     unsaved: "Changements non enregistrés",
     severity: { critical: "Critique", high: "Élevée", medium: "Moyenne", low: "Faible", info: "Info" },
+    preview: {
+      title: "Mode aperçu",
+      on: "Activé : les alertes s'affichent seulement dans la page ITDR. Aucun billet, aucune fenêtre, aucune cloche, aucun courriel, texto ou message Teams, et aucune action automatique. Désactivez-le quand les détections vous conviennent.",
+      off: "Désactivé : les alertes créent des billets et préviennent l'équipe selon les réglages ci-dessous.",
+    },
     alerting: {
       title: "Alertes",
       enabled: "Créer un billet « Alertes » et avertir l'équipe",
@@ -134,6 +139,11 @@ export const en: typeof fr = {
     reset: "Discard changes",
     unsaved: "Unsaved changes",
     severity: { critical: "Critical", high: "High", medium: "Medium", low: "Low", info: "Info" },
+    preview: {
+      title: "Preview mode",
+      on: "On: alerts only show in the ITDR page. No ticket, no pop-up, no bell, no email, text or Teams message, and no automatic action. Switch it off once you are happy with the detections.",
+      off: "Off: alerts make tickets and warn the team according to the settings below.",
+    },
     alerting: {
       title: "Alerts",
       enabled: "Make an \"Alerts\" ticket and warn the team",

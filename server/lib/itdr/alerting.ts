@@ -55,6 +55,7 @@ function fill(row: { alerting: Record<string, unknown>; playbooks: Record<string
       popupMinSeverity: isSeverity(a.popupMinSeverity) ? a.popupMinSeverity : DEFAULT_ALERTING.popupMinSeverity,
       channels: { ...DEFAULT_ALERTING.channels, ...(a.channels ?? {}) },
       teamsMinSeverity: isSeverity(a.teamsMinSeverity) ? a.teamsMinSeverity : DEFAULT_ALERTING.teamsMinSeverity,
+      previewMode: typeof a.previewMode === "boolean" ? a.previewMode : DEFAULT_ALERTING.previewMode,
       recipients: Array.isArray(a.recipients) ? a.recipients.filter((x): x is string => typeof x === "string") : [],
     },
     playbooks: {
@@ -84,6 +85,10 @@ export async function saveSettings(actorId: string, tenant: string, p: Partial<T
     if (a.enabled !== undefined) {
       if (typeof a.enabled !== "boolean") throw bad();
       next.alerting.enabled = a.enabled;
+    }
+    if (a.previewMode !== undefined) {
+      if (typeof a.previewMode !== "boolean") throw bad();
+      next.alerting.previewMode = a.previewMode;
     }
     for (const k of ["ticketMinSeverity", "popupMinSeverity", "teamsMinSeverity"] as const) {
       if (a[k] !== undefined) {
@@ -276,7 +281,7 @@ export async function handleNewAlert(alertId: string): Promise<void> {
     const [a] = await db().select().from(schema.itdrAlerts).where(eq(schema.itdrAlerts.id, alertId));
     if (!a) return;
     const s = await getSettings(a.tenant);
-    if (!s.alerting.enabled) return;
+    if (!s.alerting.enabled || s.alerting.previewMode) return; // preview mode: recorded in the ITDR page only
     const wantsTicket = atLeast(a.severity, s.alerting.ticketMinSeverity);
     const wantsNotice = wantsTicket || atLeast(a.severity, s.alerting.popupMinSeverity);
     if (!wantsNotice) return;
@@ -347,7 +352,7 @@ export async function popupFor(userId: string): Promise<PopupData> {
   const mine = new Set((await db().select({ id: schema.itdrAlertAcks.alertId }).from(schema.itdrAlertAcks).where(eq(schema.itdrAlertAcks.userId, userId))).map((r) => r.id));
   const shown = rows.filter((r) => {
     const s = settings.get(r.tenant)!;
-    if (!s.alerting.enabled || !atLeast(r.severity, s.alerting.popupMinSeverity)) return false;
+    if (!s.alerting.enabled || s.alerting.previewMode || !atLeast(r.severity, s.alerting.popupMinSeverity)) return false;
     const assignedToMe = r.assignedTo === userId && !r.takenBy;
     if (r.takenBy) return false; // somebody took charge: it is handled, the pop-up closes for everybody
     return assignedToMe || !mine.has(r.id);

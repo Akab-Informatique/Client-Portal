@@ -207,11 +207,21 @@ export function SettingsTab({ tenant }: { tenant: string }) {
         </Button>
       </div>
 
+      <div className={cn("rounded-xl border p-4", alerting.previewMode ? "border-sky-500/40 bg-sky-500/5" : "border-border")}>
+        <div className="flex items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <p className="font-medium">{t("itdrSet.preview.title")}</p>
+            <p className="text-sm text-muted-foreground">{alerting.previewMode ? t("itdrSet.preview.on") : t("itdrSet.preview.off")}</p>
+          </div>
+          <Switch checked={alerting.previewMode} onCheckedChange={(v) => edit((s) => ((s.alerting.previewMode = v), s))} aria-label={t("itdrSet.preview.title")} />
+        </div>
+      </div>
+
       <Card icon={BellRing} title={t("itdrSet.alerting.title")}>
         <Row label={t("itdrSet.alerting.enabled")} help={t("itdrSet.alerting.enabledHelp")}>
           <Switch checked={alerting.enabled} onCheckedChange={(v) => edit((s) => ((s.alerting.enabled = v), s))} aria-label={t("itdrSet.alerting.enabled")} />
         </Row>
-        <div className={cn("space-y-4", !alerting.enabled && "pointer-events-none opacity-50")}>
+        <div className={cn("space-y-4", (!alerting.enabled || alerting.previewMode) && "opacity-50")}>
           <Row label={t("itdrSet.alerting.ticketMin")}>
             <SeveritySelect label={t("itdrSet.alerting.ticketMin")} value={alerting.ticketMinSeverity} onChange={(v) => edit((s) => ((s.alerting.ticketMinSeverity = v), s))} />
           </Row>

@@ -31,6 +31,7 @@ const settingsBody = z.object({
       ticketMinSeverity: sev.optional(),
       popupMinSeverity: sev.optional(),
       teamsMinSeverity: sev.optional(),
+      previewMode: z.boolean().optional(),
       channels: z.object({ email: z.boolean().optional(), sms: z.boolean().optional(), teams: z.boolean().optional() }).optional(),
       recipients: z.array(z.string().uuid()).max(100).optional(),
     })
@@ -42,7 +43,7 @@ const settingsBody = z.object({
       minSeverity: sev.optional(),
       maxPerHour: z.number().int().min(1).max(100).optional(),
       includePrivileged: z.boolean().optional(),
-      rules: z.record(z.enum(DETECTION_KINDS as unknown as [string, ...string[]]), z.array(z.enum(RESPONSE_ACTIONS as unknown as [string, ...string[]])).max(5)).optional(),
+      rules: z.partialRecord(z.enum(DETECTION_KINDS as unknown as [string, ...string[]]), z.array(z.enum(RESPONSE_ACTIONS as unknown as [string, ...string[]])).max(5)).optional(),
     })
     .optional(),
   purgeEnabled: z.boolean().optional(),

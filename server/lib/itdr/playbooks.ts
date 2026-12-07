@@ -37,8 +37,8 @@ async function run(alertId: string): Promise<void> {
   const [alert] = await db().select().from(schema.itdrAlerts).where(eq(schema.itdrAlerts.id, alertId));
   if (!alert) return;
   const tenant = alert.tenant;
-  const { playbooks: pb } = await getSettings(tenant);
-  if (!pb.enabled) return;
+  const { playbooks: pb, alerting } = await getSettings(tenant);
+  if (!pb.enabled || alerting.previewMode) return; // preview mode: nothing is done, nothing is logged
   if (!atLeast(alert.severity, pb.minSeverity)) return;
   const steps = (pb.rules[alert.kind as keyof typeof pb.rules] ?? []).filter((x): x is ResponseAction => typeof x === "string");
   if (steps.length === 0) return;

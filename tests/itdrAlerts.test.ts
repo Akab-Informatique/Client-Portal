@@ -78,6 +78,8 @@ beforeAll(async () => {
   adminId = await id("admin@akab.local");
   techId = await id("tech@akab.local");
   tech2Id = await id("tech2@akab.local");
+  // preview mode is ON by default (nothing leaves the portal); these tests are about the real behaviour
+  await call("PUT", "/api/itdr/tenants/own/settings", { cookie: admin, body: { alerting: { previewMode: false } } });
 });
 
 describe("ITDR alerting: tickets, pop-up, assign and take charge", () => {
@@ -98,9 +100,25 @@ describe("ITDR alerting: tickets, pop-up, assign and take charge", () => {
     const put = await call("PUT", "/api/itdr/tenants/own/settings", { cookie: admin, body: { alerting: { popupMinSeverity: "high", recipients: [techId] }, purgeEnabled: true } });
     expect(put.status).toBe(200);
     expect(put.json).toMatchObject({ alerting: { popupMinSeverity: "high", recipients: [techId] }, purgeEnabled: true });
+    // the screen sends only some detection kinds in the playbook rules (a full record was required by mistake)
+    const partial = await call("PUT", "/api/itdr/tenants/own/settings", { cookie: admin, body: { playbooks: { rules: { impossible_travel: ["revoke_sessions"] } } } });
+    expect(partial.status).toBe(200);
+    expect((partial.json as any).playbooks.rules.impossible_travel).toEqual(["revoke_sessions"]);
     expect((await call("GET", "/api/itdr/tenants/unknown/settings", { cookie: admin })).status).toBe(404);
     // back to the defaults for the rest
     await call("PUT", "/api/itdr/tenants/own/settings", { cookie: admin, body: { alerting: { popupMinSeverity: "critical", recipients: [] }, purgeEnabled: false } });
+  });
+
+  it("preview mode (the default): an alert is only recorded, no ticket, no pop-up, no playbook", async () => {
+    expect(((await call("GET", "/api/itdr/tenants/own/settings", { cookie: admin })).json as any).alerting.previewMode).toBe(false);
+    await call("PUT", "/api/itdr/tenants/own/settings", { cookie: admin, body: { alerting: { previewMode: true } } });
+    const id = await makeAlert("critical");
+    await handleNewAlert(id);
+    expect((await row(id)).ticketId).toBeNull();
+    expect(((await popup(tech)) as any).alerts.find((x: any) => x.id === id)).toBeUndefined();
+    await call("PUT", "/api/itdr/tenants/own/settings", { cookie: admin, body: { alerting: { previewMode: false } } });
+    await handleNewAlert(id); // switched off: the same alert now gets its ticket
+    expect((await row(id)).ticketId).toBeTruthy();
   });
 
   it("makes one ticket per alert in the alerts queue; a low alert makes none", async () => {

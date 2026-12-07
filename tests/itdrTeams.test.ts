@@ -76,6 +76,8 @@ beforeAll(async () => {
   adminId = await id("admin@akab.local");
   techId = await id("tech@akab.local");
   tech2Id = await id("tech2@akab.local");
+  // preview mode is ON by default (nothing leaves the portal); these tests are about the real behaviour
+  await call("PUT", "/api/itdr/tenants/own/settings", { cookie: admin, body: { alerting: { previewMode: false } } });
   await saveTeamsSettings(adminId, { enabled: true, webhookUrl: "https://prod-1.logic.azure.com/workflows/abc" });
   vi.spyOn(globalThis, "fetch").mockImplementation((async (u: any, init: any) => {
     if (String(u).includes("logic.azure.com")) {

@@ -8,6 +8,26 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-07.itdr5",
+    date: "2026-12-07",
+    sections: [
+      {
+        fr: "AKAB ITDR",
+        en: "AKAB ITDR",
+        items: [
+          {
+            fr: "Mode aperçu (activé par défaut) dans Réglages : les alertes s'affichent seulement dans la page ITDR, sans billet, fenêtre, cloche, courriel, texto, Teams ni action automatique. À désactiver quand les détections vous conviennent.",
+            en: "Preview mode (on by default) in Settings: alerts only show in the ITDR page, with no ticket, pop-up, bell, email, text, Teams or automatic action. Switch it off once you are happy with the detections.",
+          },
+          {
+            fr: "Correction : les réglages ITDR s'enregistrent de nouveau (erreur de validation des règles de playbook).",
+            en: "Fix: ITDR settings save again (a validation error on the playbook rules).",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-07.itdr4",
     date: "2026-12-07",
     sections: [

@@ -214,10 +214,12 @@ export type AlertingSettings = {
   channels: { email: boolean; sms: boolean; teams: boolean };
   /** an alert at least this severe is posted to the Teams channel, ONE card with action buttons (default critical: Teams must not become noise) */
   teamsMinSeverity: Severity;
+  /** preview mode: alerts are only recorded in the ITDR page. No ticket, no pop-up, no bell, no email / text / Teams, no playbook (default ON: nothing leaves the portal until it is switched off) */
+  previewMode: boolean;
   /** who is told; empty = every active staff member holding itdr.view */
   recipients: string[];
 };
-export const DEFAULT_ALERTING: AlertingSettings = { enabled: true, ticketMinSeverity: "high", popupMinSeverity: "critical", channels: { email: true, sms: false, teams: true }, teamsMinSeverity: "critical", recipients: [] };
+export const DEFAULT_ALERTING: AlertingSettings = { enabled: true, ticketMinSeverity: "high", popupMinSeverity: "critical", channels: { email: true, sms: false, teams: true }, teamsMinSeverity: "critical", previewMode: true, recipients: [] };
 
 /** Automatic containment */
 export type PlaybookSettings = {
