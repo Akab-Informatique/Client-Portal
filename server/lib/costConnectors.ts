@@ -164,7 +164,7 @@ const itcloud: CostConnector = {
         amountCents: r.amountCents,
         cadence,
         monthlyCents: monthlyOf(r.amountCents, cadence),
-        date: (r.nextInvoiceDate ?? r.registrationDate ?? r.seenAt.toISOString()).slice(0, 10),
+        date: ([r.nextInvoiceDate, r.registrationDate].find((d) => d && /^\d{4}-\d{2}-\d{2}/.test(d) && !d.startsWith("0000")) ?? r.seenAt.toISOString()).slice(0, 10),
         clientHint: r.clientName,
         ...(line ? { auto: { kind: "contract_service" as const, clientId: line.clientId, targetId: line.id } } : {}),
         ...(direct.has(r.itcloudClientId) ? { covered: "direct_billed" } : {}),
