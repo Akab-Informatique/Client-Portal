@@ -37,7 +37,7 @@ export function MondaySyncPanel({ base }: { base: string }) {
               {t("clientIntegrations.admin.mondaySync.last")} : {dateTime(data.lastRunAt)} — {data.lastOk ? t("clientIntegrations.admin.mondaySync.ok") : `${t("clientIntegrations.admin.mondaySync.failed")} (${data.lastError ?? ""})`}
             </span>
           )}
-          {data.lastOk && c.items !== undefined && <span>{t("clientIntegrations.admin.mondaySync.counts", { items: c.items ?? 0, created: c.created ?? 0, skipped: c.skipped ?? 0, errors: c.errors ?? 0 })}</span>}
+          {data.lastOk && c.items !== undefined && <span>{t("clientIntegrations.admin.mondaySync.counts", { items: c.items ?? 0, created: c.created ?? 0, skipped: c.skipped ?? 0, errors: c.errors ?? 0 })} · {t("clientIntegrations.admin.mondaySync.boards", { count: c.boards ?? 0 })}</span>}
           <Button size="sm" variant="outline" disabled={run.isPending} onClick={() => run.mutate()}>
             {run.isPending && <Loader2 className="size-3.5 animate-spin" />} {t("clientIntegrations.admin.mondaySync.run")}
           </Button>

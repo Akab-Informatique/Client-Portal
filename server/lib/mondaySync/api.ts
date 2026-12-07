@@ -46,7 +46,7 @@ const shape = (boardId: string, r: RawItem): MondayItem => ({
 export async function listBoards(token: string): Promise<{ id: string; name: string }[]> {
   const out: { id: string; name: string }[] = [];
   for (let page = 1; page <= 5; page++) {
-    const r = await mondayCall<{ boards: { id: string; name: string; state: string }[] }>(token, `query($p:Int!){ boards(limit:100, page:$p, state:active){ id name state } }`, { p: page });
+    const r = await mondayCall<{ boards: { id: string; name: string; state: string }[] }>(token, `query($p:Int!){ boards(limit:100, page:$p, state:active, order_by:used_at){ id name state } }`, { p: page });
     const list = r.boards ?? [];
     out.push(...list.map((b) => ({ id: String(b.id), name: String(b.name) })));
     if (list.length < 100) break;

@@ -27,7 +27,7 @@ const hashOf = (t: { title: string; status: string; priority: string; assignee: 
     .digest("hex")
     .slice(0, 24);
 
-export type PassCounts = { items: number; created: number; toTicket: number; toMonday: number; skipped: number; errors: number };
+export type PassCounts = { items: number; created: number; toTicket: number; toMonday: number; skipped: number; errors: number; /** boards found by the handler */ boards?: number };
 
 async function clientOf(clientId: string) {
   const [c] = await db().select({ id: schema.clients.id, name: schema.clients.name, companyId: schema.clients.autotaskId }).from(schema.clients).where(eq(schema.clients.id, clientId));
@@ -72,6 +72,7 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
     const want = new Set(handler.boardNames.map(norm));
     for (const b of await listBoards(token)) if (want.has(norm(b.name)) && !boardIds.includes(b.id)) boardIds.push(b.id);
   }
+  counts.boards = boardIds.length;
   let creates = 0;
 
   for (const boardId of boardIds) {
