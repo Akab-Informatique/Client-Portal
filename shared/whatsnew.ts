@@ -8,6 +8,19 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-06.cf5",
+    date: "2026-12-06",
+    sections: [
+      {
+        fr: "Suivi du cash flow : En bref",
+        en: "Cash flow tracking: At a glance",
+        items: [
+          { fr: "Nouvel onglet « En bref », ouvert par défaut : on s'enfonce, on se maintient ou on remonte (moyenne des 3 derniers mois), l'argent en banque, les dettes carte et marge, ce qu'il reste à vendre ce mois-ci, un graphique des 6 derniers mois et un coup d'oeil sur les 12 prochains.", en: "New \"At a glance\" tab, opened by default: sinking, holding or climbing (average of the last 3 months), cash in the bank, card and line debt, what is left to sell this month, a 6-month chart and a look at the next 12 months." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-06.cf4",
     date: "2026-12-06",
     sections: [

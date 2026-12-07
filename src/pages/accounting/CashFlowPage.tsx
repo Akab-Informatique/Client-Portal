@@ -4,6 +4,7 @@ import { useSearchParams } from "react-router-dom";
 import { api } from "@/lib/api";
 import { useCan } from "@/lib/session";
 import { cn } from "@/lib/utils";
+import { CashBrief } from "./CashBrief";
 import { CashActuals } from "./CashActuals";
 import { CashCosts } from "./CashCosts";
 import { CashDetected, DETECTIONS_KEY, type Detection } from "./CashDetected";
@@ -14,16 +15,16 @@ import { PayrollPlan } from "./PayrollPlan";
 import { RecurringPayments } from "./RecurringPayments";
 import { VendorBills } from "./VendorBills";
 
-type Tab = "overview" | "actuals" | "recurring" | "detected" | "costs" | "payroll" | "bills" | "drop" | "settings";
+type Tab = "brief" | "overview" | "actuals" | "recurring" | "detected" | "costs" | "payroll" | "bills" | "drop" | "settings";
 
 /** Comptabilité › Suivi du cash flow: cash now, twelve months ahead, recurring and detected spending, payroll, vendor bills. */
 export function CashFlowPage() {
   const { t } = useTranslation();
   const can = useCan();
   const [params, setParams] = useSearchParams();
-  const tabs: Tab[] = ["overview", "actuals", "recurring", "detected", "costs", ...(can("hr.manage") ? (["payroll"] as const) : []), "bills", "drop", "settings"];
+  const tabs: Tab[] = ["brief", "overview", "actuals", "recurring", "detected", "costs", ...(can("hr.manage") ? (["payroll"] as const) : []), "bills", "drop", "settings"];
   const asked = params.get("tab") as Tab | null;
-  const tab: Tab = asked && tabs.includes(asked) ? asked : "overview";
+  const tab: Tab = asked && tabs.includes(asked) ? asked : "brief";
 
   const overview = useQuery({ queryKey: CASH_KEY, queryFn: () => api.get<CashFlowData>("/cash-flow") });
   const detections = useQuery({ queryKey: DETECTIONS_KEY, queryFn: () => api.get<{ detectedAt: string | null; detections: Detection[] }>("/cash-flow/detections?auto=1") });
@@ -65,6 +66,7 @@ export function CashFlowPage() {
         ))}
       </nav>
 
+      {tab === "brief" && <CashBrief />}
       {tab === "overview" && <CashOverview />}
       {tab === "actuals" && <CashActuals />}
       {tab === "recurring" && <RecurringPayments />}

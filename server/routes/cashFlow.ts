@@ -8,6 +8,7 @@ import { auth, requirePermission, requireStaff, type AppEnv } from "../lib/auth.
 import { audit } from "../lib/audit.ts";
 import { errText, QuickBooksError } from "../lib/quickbooks.ts";
 import { cashFlow, horizonMonths } from "../lib/cashFlow.ts";
+import { cashBrief } from "../lib/cashBrief.ts";
 import { cashNow, resetCashNowCache } from "../lib/cashNow.ts";
 import { forecastSettings, saveForecastSettings } from "../lib/cashForecast.ts";
 import { actuals, importLines, listLines } from "../lib/cashActuals.ts";
@@ -48,6 +49,9 @@ export const cashFlowRoutes = new Hono<AppEnv>()
     }
     return c.json(await cashFlow({ month, forceCash: c.req.query("refresh") === "1" }));
   })
+
+  /** "En bref": the verdict (sinking / steady / rising) and a few big numbers */
+  .get("/brief", async (c) => c.json(await cashBrief()))
 
   .get("/cash-now", async (c) => c.json(await cashNow({ force: c.req.query("refresh") === "1" })))
 

@@ -15958,3 +15958,29 @@ describe("cash flow: payroll duplicates, sales average, renewals, pending contra
     expect(r2.breakEven.contracts.byClient.find((c: any) => c.clientId === cl.id)).toBeUndefined();
   });
 });
+
+describe("cash brief: are we sinking", () => {
+  it("gives a verdict from the last full months of statement lines", async () => {
+    const admin = await signIn("admin@akab.local");
+    const tech = await signIn("tech@akab.local");
+    expect((await tech.get("/api/cash-flow/brief")).status).toBe(403);
+    const acc = await admin.post("/api/cash-flow/accounts", { label: "Brief test", kind: "bank", last4: "4321" });
+    const now = new Date();
+    const ym = (back: number) => {
+      const d = new Date(now.getFullYear(), now.getMonth() - back, 10);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-10`;
+    };
+    const lines: any[] = [];
+    for (let i = 1; i <= 3; i++) {
+      lines.push({ date: ym(i), description: "Dépôt client Interac brief", amountCents: 10_000_000 });
+      lines.push({ date: ym(i), description: "Gros fournisseur brief", amountCents: -15_000_000 });
+      lines.push({ date: ym(i), description: "Virement entre comptes AKAB", amountCents: 99_900_000 });
+    }
+    expect((await admin.post("/api/cash-flow/lines/import", { accountId: acc.json.id, lines })).status).toBe(200);
+    const r = (await admin.get("/api/cash-flow/brief")).json;
+    expect(r.months).toHaveLength(6);
+    expect(r.verdict).toBe("sinking");
+    expect(r.perMonthCents).toBeLessThan(-500_000);
+    expect(r.months[5].inCents).toBeLessThan(99_000_000);
+  });
+});
