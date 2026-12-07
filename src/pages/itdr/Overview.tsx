@@ -2,12 +2,29 @@ import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { AlertTriangle, ChevronRight, Loader2, ShieldCheck } from "lucide-react";
-import { CAPABILITIES, SEVERITIES, type Overview } from "@shared/itdr";
+import { CAPABILITIES, MAIL_PERMISSIONS, REQUIRED_APP_PERMISSIONS, SEVERITIES, type Capability, type Overview } from "@shared/itdr";
 import { Button } from "@/components/ui/button";
 import { api, ApiError } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { SEVERITY_STYLE } from "./shared";
+
+/** Why a capability is red, in words: a missing permission, a missing licence, a refused sign-in, Microsoft not answering, or simply never read yet */
+type Cause = "permission" | "licence" | "signin" | "unreachable" | "never";
+function causeOf(error: string | undefined): Cause {
+  if (error === "not_permitted") return "permission";
+  if (error === "license_required") return "licence";
+  if (error === "unauthorized") return "signin";
+  if (error === "rate_limited" || error === "unreachable") return "unreachable";
+  return "never";
+}
+/** The Graph permissions (and licence) a capability needs */
+function needsOf(c: Capability) {
+  const req = REQUIRED_APP_PERMISSIONS.filter((p) => p.capability === c);
+  const perms = req.length ? req.map((p) => p.permission) : MAIL_PERMISSIONS.filter((p) => p.capability === c).map((p) => p.permission);
+  const licence = req.find((p) => p.needs)?.needs;
+  return { perms: [...new Set(perms)], licence };
+}
 
 function ScoreRing({ score }: { score: number | null }) {
   const r = 54;
@@ -131,11 +148,18 @@ export function OverviewTab({ tenant }: { tenant: string }) {
           </p>
           <p className="mt-1 text-muted-foreground">{t("itdr.capabilities.text")}</p>
           <ul className="mt-2 flex flex-wrap gap-2">
-            {missing.map((c) => (
-              <li key={c} className="rounded-md border border-amber-500/30 px-2 py-1 text-xs" title={o.tenant.capabilities[c]?.error ?? ""}>
-                <span className="font-medium">{t(`itdr.capabilities.${c}`)}</span> <span className="text-muted-foreground">— {t("itdr.capabilities.unavailable")}</span>
-              </li>
-            ))}
+            {missing.map((c) => {
+              const cause = causeOf(o.tenant.capabilities[c]?.error);
+              const n = needsOf(c);
+              return (
+                <li key={c} className="rounded-md border border-amber-500/30 px-2 py-1 text-xs" title={o.tenant.capabilities[c]?.error ?? ""}>
+                  <span className="font-medium">{t(`itdr.capabilities.${c}`)}</span>{" "}
+                  <span className={cause === "licence" ? "text-sky-300" : cause === "permission" ? "text-amber-300" : "text-red-300"}>— {t(`itdr.capabilities.cause.${cause}`)}</span>
+                  {cause === "permission" && <span className="mt-0.5 block font-mono text-[11px] text-muted-foreground">{n.perms.join(", ")}</span>}
+                  {cause === "licence" && <span className="mt-0.5 block text-[11px] text-muted-foreground">{n.licence ?? "Entra ID P1 / P2"}</span>}
+                </li>
+              );
+            })}
           </ul>
           <Button variant="link" size="sm" className="mt-1 h-auto p-0 text-amber-300" onClick={() => go({ tab: "tenants" })}>
             {t("itdr.capabilities.manage")}

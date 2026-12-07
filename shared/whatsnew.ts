@@ -8,6 +8,22 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-07.itdr4",
+    date: "2026-12-07",
+    sections: [
+      {
+        fr: "AKAB ITDR",
+        en: "AKAB ITDR",
+        items: [
+          {
+            fr: "Les données indisponibles disent maintenant pourquoi : permission manquante (avec les noms à ajouter), licence Microsoft manquante, connexion refusée, Microsoft qui ne répond pas, ou pas encore lu.",
+            en: "Unavailable data now says why: missing permission (with the names to add), missing Microsoft licence, sign-in refused, Microsoft not answering, or not read yet.",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-07.itdr3",
     date: "2026-12-07",
     sections: [
