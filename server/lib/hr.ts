@@ -27,7 +27,7 @@ export type Account = "bank" | "vacation" | "sick";
 
 export async function hrProfile(userId: string) {
   const [p] = await db().select().from(schema.hrProfiles).where(eq(schema.hrProfiles.userId, userId));
-  return { hourlyWageCents: p?.hourlyWageCents ?? null, overtimeAfterX100: p?.overtimeAfterX100 ?? OVERTIME_AFTER_DEFAULT_X100 };
+  return { hourlyWageCents: p?.hourlyWageCents ?? null, overtimeAfterX100: p?.overtimeAfterX100 ?? OVERTIME_AFTER_DEFAULT_X100, alertPopup: p?.alertPopup ?? true };
 }
 
 /** Hours (×100) at an hourly wage (cents) → cents */

@@ -12,6 +12,7 @@ import { AlertsTab } from "./Alerts";
 import { IdentitiesTab } from "./Identities";
 import { OverviewTab } from "./Overview";
 import { PostureTab } from "./Posture";
+import { SettingsTab } from "./Settings";
 import { SignInsTab } from "./SignIns";
 import { TenantsTab } from "./Tenants";
 import { TenantSwitcher } from "./TenantSwitcher";
@@ -29,7 +30,7 @@ export function ItdrPage() {
 
   const wanted = sp.get("tenant");
   const tenant = list.find((x) => x.id === wanted)?.id ?? list.find((x) => x.id === OWN_TENANT)?.id ?? list[0]?.id ?? "";
-  const tabs = TABS.filter((x) => x !== "tenants" || rights.manage);
+  const tabs = TABS.filter((x) => (x !== "tenants" || rights.manage) && (x !== "settings" || rights.respond));
   const rawTab = sp.get("tab") as Tab | null;
   const tab: Tab = rawTab && tabs.includes(rawTab) ? rawTab : "overview";
   const cur = list.find((x) => x.id === tenant);
@@ -88,7 +89,7 @@ export function ItdrPage() {
       <div role="tablist" className="-mx-1 flex gap-1 overflow-x-auto border-b px-1">
         {tabs.map((x) => (
           <button key={x} type="button" role="tab" aria-selected={tab === x} onClick={() => setTab(x)} className={cn("shrink-0 border-b-2 px-3 py-2 text-sm transition-colors", tab === x ? "border-[color:var(--gold)] font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}>
-            {t(`itdr.tabs.${x}`)}
+            {x === "settings" ? t("itdrAlert.settingsTab") : t(`itdr.tabs.${x}`)}
           </button>
         ))}
       </div>
@@ -99,6 +100,7 @@ export function ItdrPage() {
       {tenant && tab === "identities" && <IdentitiesTab tenant={tenant} />}
       {tenant && tab === "signins" && <SignInsTab tenant={tenant} />}
       {tenant && tab === "posture" && <PostureTab tenant={tenant} />}
+      {tenant && tab === "settings" && <SettingsTab tenant={tenant} />}
       {tab === "tenants" && <TenantsTab onPick={(id) => go({ tenant: id, tab: "overview" })} />}
     </div>
   );

@@ -29,6 +29,7 @@ import { TodoBar } from "@/pages/pipeline/TodoBar";
 import { PhoneProvider } from "@/lib/phone/context";
 import { CallCard } from "@/pages/phone/CallCard";
 import { BackupAlertPopup } from "@/components/BackupAlertPopup";
+import { ItdrAlertPopup } from "@/components/ItdrAlertPopup";
 import { ViewClientPicker, ViewMenuItems } from "@/components/ViewSwitcher";
 import { NotificationBell } from "@/components/NotificationBell";
 import { QuickAdd } from "@/components/QuickAdd";
@@ -140,6 +141,7 @@ export function StaffLayout() {
     {me.permissions.includes("pipeline.view") && <TodoDock />}
     {me.permissions.includes("phone.use") && <CallCard />}
     {me.permissions.includes("uniview.view") && <BackupAlertPopup />}
+    {me.permissions.includes("itdr.view") && <ItdrAlertPopup />}
     <div className="flex min-h-dvh bg-background">
       <motion.aside
         animate={{ width: collapsed ? 76 : 256 }}

@@ -3,8 +3,8 @@ import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { AlertTriangle, CheckCircle2, Eye, Loader2, RotateCcw, Search, ShieldOff } from "lucide-react";
-import { DETECTION_KINDS, SEVERITIES, type AlertStatus, type AlertView, type AuditEvent, type ResponseAction, type Severity, type SignIn } from "@shared/itdr";
+import { AlertTriangle, CheckCircle2, Eye, Loader2, RotateCcw, Search, ShieldOff, Ticket } from "lucide-react";
+import { DETECTION_KINDS, SEVERITIES, type ActionLogRow, type AlertStatus, type AlertView, type PopupData, type AuditEvent, type ResponseAction, type Severity, type SignIn } from "@shared/itdr";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,6 +14,7 @@ import { api, ApiError } from "@/lib/api";
 import { dateTime, relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ActionButton, SEVERITY_STYLE, useErrorText, useItdrRights } from "./shared";
+import { SentMailSection } from "./SentMail";
 
 const PAGE = 25;
 const STATUSES: (AlertStatus | "all")[] = ["open", "ack", "resolved", "false_positive", "all"];
@@ -78,6 +79,14 @@ function AlertPanel({ tenant, id, onClose }: { tenant: string; id: string | null
 
   const d = q.data;
   const a = d?.alert;
+  // Names of the people behind the ids (the pop-up feed knows the technicians and who acknowledged)
+  const popup = useQuery({ queryKey: ["itdr", "popup"], queryFn: () => api.get<PopupData>("/itdr/popup"), enabled: id !== null, retry: false, staleTime: 30_000 });
+  const names = new Map<string, string>();
+  for (const p of popup.data?.technicians ?? []) names.set(p.id, p.name);
+  for (const pa of popup.data?.alerts ?? []) for (const k of pa.acknowledgedBy) names.set(k.id, k.name);
+  const nameOf = (uid: string) => names.get(uid) ?? uid.slice(0, 8);
+  const log = useQuery({ queryKey: ["itdr", "actions", tenant, id], queryFn: () => api.get<{ items: ActionLogRow[] }>(`/itdr/tenants/${encodeURIComponent(tenant)}/actions?limit=200`), enabled: id !== null, retry: false });
+  const alertLog = (log.data?.items ?? []).filter((x) => x.alertId === id);
   const who = a?.upn ?? a?.userId ?? "";
   const ruleId = typeof a?.detail.ruleId === "string" ? a.detail.ruleId : undefined;
 
@@ -119,6 +128,26 @@ function AlertPanel({ tenant, id, onClose }: { tenant: string; id: string | null
             </div>
             {a.upn && <p className="break-all text-sm font-medium">{a.upn}</p>}
             {a.handledBy && a.handledAt && <p className="text-xs text-muted-foreground">{t("itdr.alerts.panel.handledBy", { who: a.handledBy, when: relativeTime(a.handledAt) })}</p>}
+
+            <section className="space-y-1.5 rounded-lg border p-3 text-sm">
+              <p className="flex flex-wrap items-center gap-2">
+                <Ticket className="size-4 text-muted-foreground" />
+                <span className="text-muted-foreground">{t("itdrAlert.panel.ticket")}</span>
+                {a.ticketId ? (
+                  <a className="font-medium underline underline-offset-2" href={`/tickets?t=${a.ticketId}`}>
+                    {a.ticketNumber ?? a.ticketId}
+                  </a>
+                ) : (
+                  <span className="text-muted-foreground">{t("itdrAlert.panel.noTicket")}</span>
+                )}
+              </p>
+              <p className="text-xs">
+                <span className="text-muted-foreground">{t("itdrAlert.panel.acknowledged")} : </span>
+                {a.acknowledgedBy.length ? a.acknowledgedBy.map(nameOf).join(", ") : t("itdrAlert.panel.nobody")}
+              </p>
+              {a.assignedTo && <p className="text-xs">{t("itdrAlert.panel.assignedTo", { name: nameOf(a.assignedTo) })}</p>}
+              {a.takenBy && <p className="text-xs font-medium text-emerald-300">{t("itdrAlert.panel.takenBy", { name: nameOf(a.takenBy) })}</p>}
+            </section>
 
             <section>
               <h3 className="mb-2 text-sm font-medium">{t("itdr.alerts.panel.evidence")}</h3>
@@ -173,6 +202,25 @@ function AlertPanel({ tenant, id, onClose }: { tenant: string; id: string | null
                 </ul>
               </section>
             )}
+
+            <section>
+              <h3 className="mb-2 text-sm font-medium">{t("itdrAlert.panel.actions")}</h3>
+              {alertLog.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{t("itdrAlert.panel.noActions")}</p>
+              ) : (
+                <ul className="space-y-1.5 text-xs">
+                  {alertLog.map((x) => (
+                    <li key={x.id} className="rounded-md border px-2.5 py-1.5">
+                      <span className="font-medium">{x.action}</span>{" "}
+                      <span className={x.ok ? "text-emerald-300" : "text-red-300"}>{x.ok ? "OK" : x.error ?? "!"}</span>
+                      <span className="text-muted-foreground"> · {t(`itdrAlert.panel.modes.${x.mode}`)} · {x.actor || "—"} · {dateTime(x.at)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            {a.userId && respond && <SentMailSection tenant={tenant} userId={a.userId} />}
 
             {respond && (
               <>

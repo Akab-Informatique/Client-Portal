@@ -1576,6 +1576,13 @@
       "when": 1796665563238,
       "tag": "0224_brief_princess_powerful",
       "breakpoints": true
+    },
+    {
+      "idx": 225,
+      "version": "7",
+      "when": 1796668734694,
+      "tag": "0225_typical_boomerang",
+      "breakpoints": true
     }
   ]
 }

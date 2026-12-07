@@ -14,7 +14,7 @@ import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { CAPABILITIES, OWN_TENANT, REQUIRED_APP_PERMISSIONS, type Capability, type TenantView } from "../../../shared/itdr";
+import { CAPABILITIES, MAIL_PERMISSIONS, OWN_TENANT, REQUIRED_APP_PERMISSIONS, type Capability, type TenantView } from "../../../shared/itdr";
 
 const errText = (e: unknown, t: TFunction) => t("itdrId.tenants.error", { error: e instanceof ApiError ? e.code : "error" });
 
@@ -29,7 +29,7 @@ function CapChips({ tenant }: { tenant: TenantView }) {
       {CAPABILITIES.map((c) => {
         const s = tenant.capabilities[c];
         if (!s) return null;
-        const missing = permsOf(c).map((p) => p.permission).join(", ");
+        const missing = (permsOf(c).length ? permsOf(c).map((p) => p.permission) : MAIL_PERMISSIONS.filter((p) => p.capability === c).map((p) => p.permission)).join(", ");
         return (
           <span
             key={c}
@@ -98,6 +98,18 @@ function LinkDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
                   </ul>
                 </div>
               ))}
+              <div className="rounded-lg border bg-background/60 p-2.5 sm:col-span-2">
+                <p className="text-xs font-medium">{t("itdrSet.guide.mailTitle")}</p>
+                <ul className="mt-1 space-y-0.5">
+                  {MAIL_PERMISSIONS.map((p) => (
+                    <li key={p.permission} className="flex flex-wrap items-center gap-1.5">
+                      <code className="break-all font-mono text-[11px]">{p.permission}</code>
+                      <span className="text-[11px] text-muted-foreground">{t(`itdrId.tenants.cap.${p.capability}`)}</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-1.5 rounded border border-red-500/30 bg-red-500/5 p-1.5 text-[11px] text-red-200">{t("itdrSet.guide.mailPurgeWarn")}</p>
+              </div>
             </div>
             <p className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-2.5 text-xs text-amber-200">{t("itdrId.tenants.dialog.licences")}</p>
           </div>

@@ -11,6 +11,7 @@ import { api, ApiError } from "@/lib/api";
 import { dateTime, relativeTime } from "@/lib/format";
 import { useCan } from "@/lib/session";
 import { cn } from "@/lib/utils";
+import { SentMailSection } from "./SentMail";
 import type { AlertView, DirUser, InboxRule, OAuthGrant, ResponseAction, SignIn } from "../../../shared/itdr";
 
 type Detail = { user: DirUser; signIns: SignIn[]; rules: InboxRule[]; grants: OAuthGrant[]; alerts: AlertView[]; methods: { id: string; type: string; detail: string }[] };
@@ -148,6 +149,12 @@ export function UserDrawer({ tenant, userId, onClose }: { tenant: string; userId
                     <p className="text-sm text-muted-foreground">{t("itdrId.drawer.noRights")}</p>
                   )}
                 </Section>
+
+                {respond && (
+                  <Section title={t("itdrSet.mail.title")}>
+                    <SentMailSection tenant={tenant} userId={u.id} />
+                  </Section>
+                )}
 
                 <Section title={t("itdrId.drawer.methods")}>
                   {d.methods.length === 0 ? (

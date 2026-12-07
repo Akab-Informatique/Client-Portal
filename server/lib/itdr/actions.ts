@@ -21,6 +21,17 @@ export function asHttp(e: unknown): never {
   throw e;
 }
 
+/** Writes one row of what was done (or would have been done in watch mode) in `itdr_action_log`; never throws, never stores a secret */
+export async function logAction(r: { tenant: string; alertId?: string | null; userId?: string | null; upn?: string | null; action: string; mode: "watch" | "act" | "manual"; ok: boolean; error?: string | null; actorId?: string | null; detail?: Record<string, unknown> }): Promise<void> {
+  try {
+    await db()
+      .insert(schema.itdrActionLog)
+      .values({ tenant: r.tenant, alertId: r.alertId ?? null, userId: r.userId ?? null, upn: r.upn ?? null, action: r.action, mode: r.mode, ok: r.ok, error: r.error ?? null, actorId: r.actorId ?? null, detail: r.detail ?? {} });
+  } catch (e) {
+    console.warn("[itdr] action log write failed", e);
+  }
+}
+
 /** Edits the snapshot of a tenant in place (cheap, so the screen shows the new state before the next collect) */
 async function patchSnapshot(tenant: string, fn: (s: { users: DirUser[]; rules: InboxRule[] }) => { users?: DirUser[]; rules?: InboxRule[] }) {
   try {
@@ -56,8 +67,10 @@ export async function runAction(a: { actorId: string; actorEmail: string; tenant
     ok = true;
   } catch (e) {
     await audit(a.actorId, "itdr.action", a.tenant, { user: a.userId, action: a.action, ok: false, force: !!a.force });
+    await logAction({ tenant: a.tenant, userId: a.userId, upn: upn || null, action: a.action, mode: "manual", ok: false, error: (e as { code?: string })?.code ?? "failed", actorId: a.actorId, detail: { force: !!a.force, ...(a.ruleId ? { ruleId: a.ruleId } : {}) } });
     asHttp(e);
   }
+  await logAction({ tenant: a.tenant, userId: a.userId, upn: upn || null, action: a.action, mode: "manual", ok: true, actorId: a.actorId, detail: { force: !!a.force, ...(a.ruleId ? { ruleId: a.ruleId } : {}) } });
   await audit(a.actorId, "itdr.action", a.tenant, { user: a.userId, action: a.action, ok, force: !!a.force, ...(a.ruleId ? { ruleId: a.ruleId } : {}) });
 
   if (a.action === "disable_account" || a.action === "enable_account") {

@@ -403,11 +403,32 @@ export async function gProbe(c: TenantCreds): Promise<Partial<Record<Capability,
   } catch (e) {
     out.mail_rules = state(e);
   }
+  // sent-mail forensics: read a sent-items folder of one of a few users (no mailbox = 404, not a permission problem)
+  try {
+    const j = await raw(c, "GET", "/users?$top=3&$select=id");
+    const ids = ((j?.value as any[]) ?? []).map((u) => s(u.id)).filter(isGuid);
+    let res: CapabilityState = { ok: true };
+    for (const id of ids) {
+      try {
+        await raw(c, "GET", `/users/${id}/mailFolders/sentitems/messages?$top=1&$select=id`);
+        res = { ok: true };
+        break;
+      } catch (e) {
+        if (e instanceof M365Error && e.code === "not_found") continue;
+        res = state(e);
+        break;
+      }
+    }
+    out.mail_forensics = res;
+  } catch (e) {
+    out.mail_forensics = state(e);
+  }
   // actions are never tried (they would change something): the app roles in the token say what is granted
   const roles = new Set(tokenRoles(token));
   const needed = ["User.ReadWrite.All", "User.RevokeSessions.All"];
   const missing = needed.filter((r) => !roles.has(r));
   out.actions = missing.length === 0 ? { ok: true } : { ok: false, error: `missing:${missing.join(",")}` };
+  out.mail_purge = roles.has("Mail.ReadWrite") ? { ok: true } : { ok: false, error: "missing:Mail.ReadWrite" };
   for (const k of CAPABILITIES) if (!out[k]) out[k] = { ok: false, error: "unknown" };
   return out;
 }

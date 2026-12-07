@@ -19,6 +19,8 @@ type HrFileData = {
   sickHours: number;
   negative: ("bank" | "vacation" | "sick")[];
   canEdit: boolean;
+  /** pop-up warning of ITDR security alerts (default on) */
+  alertPopup?: boolean;
 };
 type LedgerRow = { id: string; account: "bank" | "vacation" | "sick"; kind: string; cents: number | null; hours: number | null; weekStart: string | null; note: string | null; by: string | null; at: string };
 type Account = "bank" | "vacation" | "sick";
@@ -56,6 +58,15 @@ export function HrFile({ userId }: { userId: string }) {
       toast.success(t("common.saved"));
       setWage(null);
       setOvertime(null);
+      refresh();
+    },
+    onError: fail,
+  });
+
+  const popupSwitch = useMutation({
+    mutationFn: (alertPopup: boolean) => api.put(`/hr/${userId}/profile`, { alertPopup }),
+    onSuccess: () => {
+      toast.success(t("common.saved"));
       refresh();
     },
     onError: fail,
@@ -127,6 +138,26 @@ export function HrFile({ userId }: { userId: string }) {
           </div>
         )}
       </section>
+
+      {data.canEdit && (
+        <section className="flex items-start justify-between gap-4 rounded-xl border p-3">
+          <div className="min-w-0">
+            <p id={`alertpopup-${userId}`} className="text-sm font-semibold">{t("itdrAlert.hr.popup")}</p>
+            <p className="text-[11px] text-muted-foreground">{t("itdrAlert.hr.popupHelp")}</p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={data.alertPopup !== false}
+            aria-labelledby={`alertpopup-${userId}`}
+            disabled={popupSwitch.isPending}
+            onClick={() => popupSwitch.mutate(data.alertPopup === false)}
+            className={cn("relative mt-0.5 h-6 w-11 shrink-0 rounded-full border transition-colors disabled:opacity-50", data.alertPopup !== false ? "border-emerald-500/60 bg-emerald-500/70" : "bg-muted")}
+          >
+            <span className={cn("absolute top-0.5 size-[18px] rounded-full bg-white shadow transition-all", data.alertPopup !== false ? "left-[1.4rem]" : "left-0.5")} />
+          </button>
+        </section>
+      )}
 
       {data.canEdit && (
         <section className="space-y-3 rounded-xl border p-3">

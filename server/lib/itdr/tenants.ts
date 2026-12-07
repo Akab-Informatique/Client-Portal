@@ -57,7 +57,7 @@ async function ownView(): Promise<TenantView> {
   const meta = await ownMeta();
   const a = await alertCounts(OWN_TENANT);
   const sc = await scoreOf(OWN_TENANT);
-  const allOk: Caps = Object.fromEntries((["users", "signins", "audit", "risk", "methods", "mail_rules", "policies", "apps", "roles", "actions"] as Capability[]).map((k) => [k, { ok: true }]));
+  const allOk: Caps = Object.fromEntries((["users", "signins", "audit", "risk", "methods", "mail_rules", "policies", "apps", "roles", "actions", "mail_forensics", "mail_purge"] as Capability[]).map((k) => [k, { ok: true }]));
   const settings = await o365Settings();
   return {
     id: OWN_TENANT,

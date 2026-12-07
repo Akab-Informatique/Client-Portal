@@ -2086,6 +2086,8 @@ export const hrProfiles = pgTable("hr_profiles", {
   hourlyWageCents: integer("hourly_wage_cents"),
   /** Hours a week after which paid hours are overtime (×100; 40 h by default): left out of the holiday pay base */
   overtimeAfterX100: integer("overtime_after_x100").notNull().default(4000),
+  /** Does this technician get the pop-up warning of critical ITDR (identity threat) alerts? Set by an administrator only (RH tab) */
+  alertPopup: boolean("alert_popup").notNull().default(true),
   updatedAt: updated(),
 });
 
@@ -4484,6 +4486,15 @@ export const itdrAlerts = pgTable(
     note: text("note"),
     handledBy: uuid("handled_by").references(() => users.id, { onDelete: "set null" }),
     handledAt: timestamp("handled_at", { withTimezone: true }),
+    /** the alert ticket (queue Alertes) made for it */
+    ticketId: integer("ticket_id"),
+    ticketNumber: text("ticket_number"),
+    /** an administrator gave it to a technician (proposed); the technician confirms by taking charge */
+    assignedTo: uuid("assigned_to").references(() => users.id, { onDelete: "set null" }),
+    assignedBy: uuid("assigned_by").references(() => users.id, { onDelete: "set null" }),
+    assignedAt: timestamp("assigned_at", { withTimezone: true }),
+    takenBy: uuid("taken_by").references(() => users.id, { onDelete: "set null" }),
+    takenAt: timestamp("taken_at", { withTimezone: true }),
   },
   (t) => [uniqueIndex("itdr_alerts_fp_uq").on(t.tenant, t.fingerprint), index("itdr_alerts_status_idx").on(t.tenant, t.status, t.lastSeenAt)],
 );
@@ -4503,4 +4514,50 @@ export const itdrSnapshots = pgTable(
     /** cursor of the collector: last sign-in / audit time read */
     cursor: jsonb("cursor").$type<Record<string, string>>().notNull().default({}),
   },
+);
+
+/** A technician said "seen" to an ITDR alert pop-up (the pop-up leaves their screen; the ticket says who knew) */
+export const itdrAlertAcks = pgTable(
+  "itdr_alert_acks",
+  {
+    alertId: uuid("alert_id")
+      .notNull()
+      .references(() => itdrAlerts.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.alertId, t.userId] })],
+);
+
+/** Per tenant: how alerts are announced, the automatic playbooks and whether sent mail may be purged (shapes: TenantSettings in shared/itdr.ts) */
+export const itdrTenantSettings = pgTable("itdr_tenant_settings", {
+  tenant: text("tenant").primaryKey(),
+  alerting: jsonb("alerting").$type<Record<string, unknown>>().notNull().default({}),
+  playbooks: jsonb("playbooks").$type<Record<string, unknown>>().notNull().default({}),
+  purgeEnabled: boolean("purge_enabled").notNull().default(false),
+  updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** What the playbooks and the response buttons did (or would have done in watch mode) */
+export const itdrActionLog = pgTable(
+  "itdr_action_log",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenant: text("tenant").notNull(),
+    alertId: uuid("alert_id").references(() => itdrAlerts.id, { onDelete: "set null" }),
+    userId: text("user_id"),
+    upn: text("upn"),
+    action: text("action").notNull(),
+    /** watch (only logged) | act (playbook did it) | manual (a person clicked) */
+    mode: text("mode").notNull(),
+    ok: boolean("ok").notNull(),
+    error: text("error"),
+    detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
+    actorId: uuid("actor_id").references(() => users.id, { onDelete: "set null" }),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("itdr_action_log_idx").on(t.tenant, t.at)],
 );

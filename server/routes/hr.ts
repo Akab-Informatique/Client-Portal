@@ -30,6 +30,7 @@ async function fileView(userId: string) {
     userId,
     hourlyWageCents: wage,
     overtimeAfterHours: profile.overtimeAfterX100 / 100,
+    alertPopup: profile.alertPopup,
     bankCents: bal.bankCents,
     /** The bank in hours at today's wage (for a picture; the money is what is kept) */
     bankHours: wage ? hoursOf(bal.bankCents, wage) / 100 : null,
@@ -73,15 +74,16 @@ export const hrRoutes = new Hono<AppEnv>()
   .put("/:userId/profile", requirePermission("hr.manage"), async (c) => {
     const a = auth(c);
     const id = await fileOf(a, c.req.param("userId"));
-    const p = await body(c, z.object({ hourlyWage: z.number().min(0).max(10_000).nullable().optional(), overtimeAfterHours: z.number().min(1).max(168).optional() }));
+    const p = await body(c, z.object({ hourlyWage: z.number().min(0).max(10_000).nullable().optional(), overtimeAfterHours: z.number().min(1).max(168).optional(), alertPopup: z.boolean().optional() }));
     const cur = await hrProfile(id);
+    const popup = p.alertPopup === undefined ? cur.alertPopup : p.alertPopup;
     const wage = p.hourlyWage === undefined ? cur.hourlyWageCents : p.hourlyWage === null || p.hourlyWage === 0 ? null : Math.round(p.hourlyWage * 100);
     const overtime = p.overtimeAfterHours === undefined ? cur.overtimeAfterX100 : Math.round(p.overtimeAfterHours * 100);
     await db()
       .insert(schema.hrProfiles)
-      .values({ userId: id, hourlyWageCents: wage, overtimeAfterX100: overtime })
-      .onConflictDoUpdate({ target: schema.hrProfiles.userId, set: { hourlyWageCents: wage, overtimeAfterX100: overtime, updatedAt: new Date() } });
-    await audit(a.user.id, "hr.profile_changed", id, { wage: wage != null, overtimeAfter: overtime / 100 });
+      .values({ userId: id, hourlyWageCents: wage, overtimeAfterX100: overtime, alertPopup: popup })
+      .onConflictDoUpdate({ target: schema.hrProfiles.userId, set: { hourlyWageCents: wage, overtimeAfterX100: overtime, alertPopup: popup, updatedAt: new Date() } });
+    await audit(a.user.id, "hr.profile_changed", id, { wage: wage != null, overtimeAfter: overtime / 100, alertPopup: popup });
     return c.json(await fileView(id));
   })
   /**

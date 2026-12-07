@@ -10,6 +10,7 @@ import { db, schema } from "../db/index.ts";
 import { isGuid } from "../lib/m365Tenant.ts";
 import { addTenant, credsOf, listTenants, probeTenant, removeTenant, tenantView, updateTenant } from "../lib/itdr/tenants.ts";
 import { collectOnce } from "../lib/itdr/collect.ts";
+import { ticketNote } from "../lib/itdr/alerting.ts";
 import { gUserMethods } from "../lib/itdr/graph.ts";
 import { asHttp, runAction } from "../lib/itdr/actions.ts";
 import {
@@ -67,7 +68,7 @@ async function snapshot(tenant: string) {
   };
 }
 
-const alertView = (r: typeof schema.itdrAlerts.$inferSelect): AlertView => ({
+const alertView = (r: typeof schema.itdrAlerts.$inferSelect, acks: string[] = []): AlertView => ({
   id: r.id,
   tenantId: r.tenant,
   kind: r.kind as DetectionKind,
@@ -83,7 +84,21 @@ const alertView = (r: typeof schema.itdrAlerts.$inferSelect): AlertView => ({
   note: r.note,
   handledBy: r.handledBy,
   handledAt: r.handledAt?.toISOString() ?? null,
+  ticketId: r.ticketId ?? null,
+  ticketNumber: r.ticketNumber ?? null,
+  assignedTo: r.assignedTo ?? null,
+  takenBy: r.takenBy ?? null,
+  acknowledgedBy: acks,
 });
+
+/** alert id -> ids of the technicians who pressed "seen" */
+async function acksOf(ids: string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (!ids.length) return out;
+  const rows = await db().select().from(schema.itdrAlertAcks).where(inArray(schema.itdrAlertAcks.alertId, ids));
+  for (const r of rows) out.set(r.alertId, [...(out.get(r.alertId) ?? []), r.userId]);
+  return out;
+}
 
 const signInView = (r: typeof schema.itdrSignins.$inferSelect): SignIn => ({ ...(r.data as unknown as SignIn), id: r.id, at: r.at.toISOString(), userId: r.userId, upn: r.upn, ok: r.ok, country: r.country, ip: r.ip });
 
@@ -229,7 +244,7 @@ export const itdrRoutes = new Hono<AppEnv>()
       .filter((a) => a.status === "open")
       .sort((a, b) => b.lastSeenAt.getTime() - a.lastSeenAt.getTime())
       .slice(0, 8)
-      .map(alertView);
+      .map((x) => alertView(x));
     const users = snap.users;
     const overview: Overview = {
       tenant: t,
@@ -280,7 +295,8 @@ export const itdrRoutes = new Hono<AppEnv>()
     const where = and(...conds);
     const total = (await db().select({ n: sql<number>`count(*)::int` }).from(schema.itdrAlerts).where(where))[0]?.n ?? 0;
     const items = await db().select().from(schema.itdrAlerts).where(where).orderBy(sql`case ${schema.itdrAlerts.severity} when 'critical' then 0 when 'high' then 1 when 'medium' then 2 when 'low' then 3 else 4 end`, desc(schema.itdrAlerts.lastSeenAt)).limit(limit).offset(offset);
-    return c.json({ items: items.map(alertView), total });
+    const acks = await acksOf(items.map((i) => i.id));
+    return c.json({ items: items.map((i) => alertView(i, acks.get(i.id) ?? [])), total });
   })
   .get("/tenants/:t/alerts/:id", async (c) => {
     const t = await tenantOf(c);
@@ -300,7 +316,7 @@ export const itdrRoutes = new Hono<AppEnv>()
       signIns = rel.map(signInView);
     }
     const kind = row.kind as DetectionKind;
-    return c.json({ alert: alertView(row), signIns, events: [], recommended: row.userId ? (RECOMMENDED[kind] ?? []) : [] });
+    return c.json({ alert: alertView(row, (await acksOf([row.id])).get(row.id) ?? []), signIns, events: [], recommended: row.userId ? (RECOMMENDED[kind] ?? []) : [] });
   })
   .patch("/tenants/:t/alerts/:id", requirePermission("itdr.respond"), async (c) => {
     const t = await tenantOf(c);
@@ -317,7 +333,10 @@ export const itdrRoutes = new Hono<AppEnv>()
     if (p.note !== undefined) set.note = p.note || null;
     const [upd] = await db().update(schema.itdrAlerts).set(set).where(eq(schema.itdrAlerts.id, id)).returning();
     await audit(a.user.id, "itdr.alert_updated", t.id, { alert: id, kind: row.kind, from: row.status, status: p.status ?? row.status, noteChanged: p.note !== undefined });
-    return c.json(alertView(upd));
+    if (p.status !== undefined && p.status !== row.status && (p.status === "resolved" || p.status === "false_positive")) {
+      await ticketNote(id, `Alerte ${p.status === "resolved" ? "résolue" : "classée comme faux positif"} dans ITDR par ${a.user.name}. Le billet reste ouvert pour vérification.`);
+    }
+    return c.json(alertView(upd, (await acksOf([upd.id])).get(upd.id) ?? []));
   })
 
   // ---------- users ----------
@@ -350,7 +369,7 @@ export const itdrRoutes = new Hono<AppEnv>()
     const user = snap.users.find((u) => u.id.toLowerCase() === id.toLowerCase());
     if (!user) throw new HTTPException(404, { message: "not_found" });
     const signIns = (await db().select().from(schema.itdrSignins).where(and(eq(schema.itdrSignins.tenant, t.id), eq(schema.itdrSignins.userId, user.id))).orderBy(desc(schema.itdrSignins.at)).limit(50)).map(signInView);
-    const alerts = (await db().select().from(schema.itdrAlerts).where(and(eq(schema.itdrAlerts.tenant, t.id), eq(schema.itdrAlerts.userId, user.id))).orderBy(desc(schema.itdrAlerts.lastSeenAt)).limit(50)).map(alertView);
+    const alerts = (await db().select().from(schema.itdrAlerts).where(and(eq(schema.itdrAlerts.tenant, t.id), eq(schema.itdrAlerts.userId, user.id))).orderBy(desc(schema.itdrAlerts.lastSeenAt)).limit(50)).map((x) => alertView(x));
     const rules = snap.rules.filter((r) => r.userId.toLowerCase() === user.id.toLowerCase());
     const grants = snap.grants.filter((g) => [user.upn.toLowerCase(), user.id.toLowerCase()].includes(g.user.toLowerCase()));
     let methods: { id: string; type: string; detail: string }[] = user.methods.map((m) => ({ id: m, type: m, detail: "" }));

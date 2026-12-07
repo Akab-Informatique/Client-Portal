@@ -90,8 +90,8 @@ export type OAuthGrant = { id: string; app: string; appId: string; user: string;
 export type CaPolicy = { id: string; name: string; state: "enabled" | "disabled" | "enabledForReportingButNotEnforced"; blocksLegacy: boolean; requiresMfa: boolean; appliesToAll: boolean };
 
 /** What a probe found about Graph permissions: which data this tenant lets us read (so the screen can say what is missing) */
-export type Capability = "users" | "signins" | "audit" | "risk" | "methods" | "mail_rules" | "policies" | "apps" | "roles" | "actions";
-export const CAPABILITIES: Capability[] = ["users", "signins", "audit", "risk", "methods", "mail_rules", "policies", "apps", "roles", "actions"];
+export type Capability = "users" | "signins" | "audit" | "risk" | "methods" | "mail_rules" | "policies" | "apps" | "roles" | "actions" | "mail_forensics" | "mail_purge";
+export const CAPABILITIES: Capability[] = ["users", "signins", "audit", "risk", "methods", "mail_rules", "policies", "apps", "roles", "actions", "mail_forensics", "mail_purge"];
 export type CapabilityState = { ok: boolean; error?: string };
 
 export type AlertView = {
@@ -110,6 +110,15 @@ export type AlertView = {
   note: string | null;
   handledBy: string | null;
   handledAt: string | null;
+  /** the alert ticket (queue Alertes) */
+  ticketId: number | null;
+  ticketNumber: string | null;
+  /** an administrator gave it to this technician (user id) */
+  assignedTo: string | null;
+  /** the technician who took charge (user id) */
+  takenBy: string | null;
+  /** technicians who pressed "Pris connaissance" (user ids) */
+  acknowledgedBy: string[];
 };
 
 export type PostureCheck = {
@@ -190,3 +199,91 @@ export const PRIVILEGED_ROLES = [
 
 /** Legacy protocols (no MFA possible) as Graph names them in clientAppUsed */
 export const LEGACY_CLIENTS = ["IMAP4", "POP3", "SMTP", "Authenticated SMTP", "Exchange ActiveSync", "Exchange Web Services", "Offline Address Book", "Other clients", "MAPI Over HTTP", "Outlook Anywhere (RPC over HTTP)", "AutoDiscover", "Exchange Online PowerShell", "Reporting Web Services"];
+
+// ── Phase 2: alerting, alert tickets, pop-ups, playbooks, sent-mail forensics ─────────────────────────────────────
+
+/** How alerts are announced for a tenant */
+export type AlertingSettings = {
+  /** make an alert ticket (queue Alertes) and warn people */
+  enabled: boolean;
+  /** an alert at least this severe makes the ticket (default high) */
+  ticketMinSeverity: Severity;
+  /** an alert at least this severe makes the pop-up on every technician screen (default critical) */
+  popupMinSeverity: Severity;
+  /** extra channels beside the portal bell (always) */
+  channels: { email: boolean; sms: boolean; teams: boolean };
+  /** who is told; empty = every active staff member holding itdr.view */
+  recipients: string[];
+};
+export const DEFAULT_ALERTING: AlertingSettings = { enabled: true, ticketMinSeverity: "high", popupMinSeverity: "critical", channels: { email: true, sms: false, teams: false }, recipients: [] };
+
+/** Automatic containment */
+export type PlaybookSettings = {
+  enabled: boolean;
+  /** watch = only write what it WOULD do; act = do it */
+  mode: "watch" | "act";
+  /** only alerts at least this severe trigger a playbook (default critical) */
+  minSeverity: Severity;
+  /** at most this many automatic account actions per hour for the tenant (default 5) */
+  maxPerHour: number;
+  /** never touch accounts holding a privileged role unless true */
+  includePrivileged: boolean;
+  /** actions to run, in order, per detection kind */
+  rules: Partial<Record<DetectionKind, ResponseAction[]>>;
+};
+export const DEFAULT_PLAYBOOK_RULES: Partial<Record<DetectionKind, ResponseAction[]>> = {
+  inbox_rule_forward: ["delete_inbox_rule", "revoke_sessions"],
+  impossible_travel: ["revoke_sessions"],
+  risky_signin: ["revoke_sessions"],
+  risky_user: ["revoke_sessions"],
+  mfa_method_added: ["revoke_sessions"],
+};
+export const DEFAULT_PLAYBOOKS: PlaybookSettings = { enabled: false, mode: "watch", minSeverity: "critical", maxPerHour: 5, includePrivileged: false, rules: DEFAULT_PLAYBOOK_RULES };
+
+export type TenantSettings = { alerting: AlertingSettings; playbooks: PlaybookSettings; /** let a person delete the copies of a sent message in the tenant mailboxes (needs Mail.ReadWrite) */ purgeEnabled: boolean };
+
+/** What the pop-up shows */
+export type PopupAlert = {
+  id: string;
+  tenantId: string;
+  tenantName: string;
+  kind: DetectionKind;
+  severity: Severity;
+  title: string;
+  upn: string | null;
+  firstSeenAt: string;
+  ticketId: number | null;
+  ticketNumber: string | null;
+  /** an administrator gave it to ME: show the emergency pop-up with the take-charge button */
+  assignedToMe: boolean;
+  assignedByName: string | null;
+  /** who already knows */
+  acknowledgedBy: { id: string; name: string; at: string }[];
+  /** somebody took charge */
+  takenByName: string | null;
+};
+export type PopupData = { alerts: PopupAlert[]; technicians: { id: string; name: string }[]; me: string | null; canAssign: boolean };
+
+/** A message the account sent (metadata only, never the body) */
+export type SentMessage = {
+  id: string;
+  internetMessageId: string;
+  sentAt: string;
+  subject: string;
+  to: string[];
+  cc: string[];
+  bcc: string[];
+  /** recipients outside the tenant verified domains */
+  external: string[];
+  internal: string[];
+  hasAttachments: boolean;
+};
+export type PurgeResult = { requested: number; recipientsChecked: number; deleted: number; notFound: number; failed: number; external: string[]; items: { recipient: string; subject: string; result: "deleted" | "not_found" | "failed" | "skipped"; error?: string }[] };
+
+export type ActionLogRow = { id: string; at: string; action: string; mode: "watch" | "act" | "manual"; ok: boolean; error: string | null; upn: string | null; alertId: string | null; actor: string | null; detail: Record<string, unknown> };
+
+/** Extra Microsoft permissions for the mail features (capabilities mail_forensics and mail_purge) */
+export const MAIL_PERMISSIONS: { capability: "mail_forensics" | "mail_purge"; permission: string }[] = [
+  { capability: "mail_forensics", permission: "Mail.Read" },
+  { capability: "mail_purge", permission: "Mail.ReadWrite" },
+];

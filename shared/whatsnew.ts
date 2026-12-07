@@ -8,6 +8,26 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-07.itdr2",
+    date: "2026-12-07",
+    sections: [
+      {
+        fr: "AKAB ITDR",
+        en: "AKAB ITDR",
+        items: [
+          {
+            fr: "Une alerte de sécurité critique ou élevée crée un billet dans la file Alertes et une fenêtre rouge s'affiche chez tous les techniciens : « Pris connaissance » (le billet note qui est au courant). Un administrateur peut l'assigner : le technicien reçoit une fenêtre d'urgence et « Je prends en charge » le met comme technicien du billet. Le technicien qui doit la recevoir se règle dans le dossier RH.",
+            en: "A critical or high security alert makes a ticket in the Alerts queue and a red pop-up shows on every technician's screen: \"Acknowledge\" (the ticket notes who knows). An administrator can assign it: the technician gets an urgent pop-up and \"I take it\" makes them the ticket's technician. Who gets the pop-up is set in the HR file.",
+          },
+          {
+            fr: "Nouvel onglet Réglages : canaux d'alerte, confinement automatique (mode Surveiller d'abord, puis Agir : fermer les sessions, supprimer une règle de boîte…), journal des actions, et retrait des courriels envoyés par un compte compromis dans les boîtes du locataire (à activer, permission Mail.ReadWrite).",
+            en: "New Settings tab: alert channels, automatic containment (Watch mode first, then Act: revoke sessions, delete an inbox rule…), the action log, and removal of the emails a compromised account sent from the tenant's mailboxes (opt-in, Mail.ReadWrite permission).",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-07.itdr",
     date: "2026-12-07",
     sections: [

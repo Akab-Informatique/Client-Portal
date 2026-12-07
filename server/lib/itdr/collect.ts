@@ -1,4 +1,6 @@
 import { and, desc, eq, gte, lt, sql } from "drizzle-orm";
+import { handleNewAlert } from "./alerting.ts";
+import { runPlaybooks } from "./playbooks.ts";
 import { db, schema } from "../../db/index.ts";
 import { M365Error } from "../m365Tenant.ts";
 import { PRIVILEGED_ROLES, type AuditEvent, type CaPolicy, type Capability, type CapabilityState, type DirUser, type InboxRule, type OAuthGrant, type Severity, type SignIn } from "../../../shared/itdr.ts";
@@ -78,7 +80,7 @@ async function loadSignIns(tenant: string): Promise<SignIn[]> {
   return rows.reverse().map((r) => r.data as unknown as SignIn);
 }
 
-async function upsertAlerts(tenant: string, findings: Finding[], now: Date): Promise<void> {
+async function upsertAlerts(tenant: string, findings: Finding[], now: Date, firstRun = false): Promise<void> {
   const seenFp = new Set<string>();
   for (const f of findings) {
     if (seenFp.has(f.fingerprint)) continue;
@@ -88,10 +90,13 @@ async function upsertAlerts(tenant: string, findings: Finding[], now: Date): Pro
       .from(schema.itdrAlerts)
       .where(and(eq(schema.itdrAlerts.tenant, tenant), eq(schema.itdrAlerts.fingerprint, f.fingerprint)));
     if (!cur) {
-      await db()
+      const [made] = await db()
         .insert(schema.itdrAlerts)
         .values({ tenant, kind: f.kind, severity: f.severity, status: "open", title: f.title, userId: f.userId, upn: f.upn, detail: f.detail, fingerprint: f.fingerprint, count: 1, firstSeenAt: now, lastSeenAt: now })
-        .onConflictDoNothing();
+        .onConflictDoNothing()
+        .returning({ id: schema.itdrAlerts.id });
+      // the very first reading of a tenant finds what was already there: only the critical ones are announced (no flood of tickets and emails)
+      if (made && (!firstRun || f.severity === "critical")) await announce(made.id);
       continue;
     }
     if (cur.status === "false_positive") continue; // never reopened
@@ -104,6 +109,7 @@ async function upsertAlerts(tenant: string, findings: Finding[], now: Date): Pro
         .update(schema.itdrAlerts)
         .set({ status: "open", severity: f.severity, title: f.title, detail: f.detail, count: cur.count + 1, lastSeenAt: now, handledBy: null, handledAt: null })
         .where(eq(schema.itdrAlerts.id, cur.id));
+      await announce(cur.id);
       continue;
     }
     await db()
@@ -171,7 +177,7 @@ export async function collectTenant(id: string): Promise<void> {
     const signIns = await loadSignIns(id);
     const findings = detectAll({ now, users, signIns, audit, rules, grants, policies });
     const posture = computePosture({ users, signIns, rules, grants, policies, capabilities: caps, now });
-    await upsertAlerts(id, findings, now);
+    await upsertAlerts(id, findings, now, !snap);
 
     const nextCursor: Record<string, string> = { ...cursor };
     if (newest) nextCursor.signins = newest;
@@ -199,6 +205,12 @@ export async function collectTenant(id: string): Promise<void> {
       /* nothing more to do */
     }
   }
+}
+
+/** A new (or reopened) alert: its ticket, its warnings, then the automatic playbooks. Never throws. */
+async function announce(alertId: string): Promise<void> {
+  await handleNewAlert(alertId).catch((e) => console.warn("[itdr] alert announce:", e instanceof Error ? e.message : e));
+  await runPlaybooks(alertId).catch((e) => console.warn("[itdr] playbooks:", e instanceof Error ? e.message : e));
 }
 
 let running = false;

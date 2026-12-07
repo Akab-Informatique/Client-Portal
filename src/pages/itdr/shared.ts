@@ -31,7 +31,7 @@ export const ACTION_ICONS: Record<ResponseAction, LucideIcon> = {
 /** Destructive-looking actions get the red button */
 export const DANGEROUS_ACTIONS: ResponseAction[] = ["disable_account", "force_password_change", "confirm_compromised", "delete_inbox_rule"];
 
-export const TABS = ["overview", "alerts", "identities", "signins", "posture", "tenants"] as const;
+export const TABS = ["overview", "alerts", "identities", "signins", "posture", "tenants", "settings"] as const;
 export type Tab = (typeof TABS)[number];
 
 /** The tenants the person may watch (AKAB first, then linked clients) */
