@@ -6,7 +6,7 @@ import { rateLimit } from "../lib/http.ts";
 import { body } from "../lib/validate.ts";
 import { isGuid } from "../lib/m365Tenant.ts";
 import { tenantView } from "../lib/itdr/tenants.ts";
-import { ackAlert, assignAlert, getSettings, popupFor, saveSettings, takeAlert } from "../lib/itdr/alerting.ts";
+import { actionFor, ackAlert, assignAlert, getSettings, popupFor, saveSettings, takeAlert } from "../lib/itdr/alerting.ts";
 import { DETECTION_KINDS, OWN_TENANT, RESPONSE_ACTIONS, SEVERITIES } from "../../shared/itdr.ts";
 
 /** ITDR alert pop-up (seen / assign / take charge) and the per-tenant alerting settings. Staff only; each route has its own right. */
@@ -30,6 +30,7 @@ const settingsBody = z.object({
       enabled: z.boolean().optional(),
       ticketMinSeverity: sev.optional(),
       popupMinSeverity: sev.optional(),
+      teamsMinSeverity: sev.optional(),
       channels: z.object({ email: z.boolean().optional(), sms: z.boolean().optional(), teams: z.boolean().optional() }).optional(),
       recipients: z.array(z.string().uuid()).max(100).optional(),
     })
@@ -51,6 +52,10 @@ export const itdrAlertRoutes = new Hono<AppEnv>()
   .get("/popup", requirePermission("itdr.view"), async (c) => {
     limit(c, "popup", 600, 3_600_000);
     return c.json(await popupFor(auth(c).user.id));
+  })
+  .get("/action/:alertId", requirePermission("itdr.view"), async (c) => {
+    limit(c, "action", 300);
+    return c.json(await actionFor(auth(c).user.id, c.req.param("alertId")));
   })
   .post("/popup/:id/ack", requirePermission("itdr.view"), async (c) => {
     limit(c, "popupwrite", 120);

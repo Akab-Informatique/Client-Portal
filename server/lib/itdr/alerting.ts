@@ -5,7 +5,7 @@ import { db, schema } from "../../db/index.ts";
 import { audit } from "../audit.ts";
 import { permissionsOf, type AuthContext } from "../auth.ts";
 import { ownCompany } from "../mailIntake.ts";
-import { notify, usersWith } from "../notify.ts";
+import { usersWith } from "../notify.ts";
 import { notifyTechs } from "../techNotify.ts";
 import { ticketSource } from "../ticketSource.ts";
 import { isGuid } from "../m365Tenant.ts";
@@ -54,6 +54,7 @@ function fill(row: { alerting: Record<string, unknown>; playbooks: Record<string
       ticketMinSeverity: isSeverity(a.ticketMinSeverity) ? a.ticketMinSeverity : DEFAULT_ALERTING.ticketMinSeverity,
       popupMinSeverity: isSeverity(a.popupMinSeverity) ? a.popupMinSeverity : DEFAULT_ALERTING.popupMinSeverity,
       channels: { ...DEFAULT_ALERTING.channels, ...(a.channels ?? {}) },
+      teamsMinSeverity: isSeverity(a.teamsMinSeverity) ? a.teamsMinSeverity : DEFAULT_ALERTING.teamsMinSeverity,
       recipients: Array.isArray(a.recipients) ? a.recipients.filter((x): x is string => typeof x === "string") : [],
     },
     playbooks: {
@@ -84,7 +85,7 @@ export async function saveSettings(actorId: string, tenant: string, p: Partial<T
       if (typeof a.enabled !== "boolean") throw bad();
       next.alerting.enabled = a.enabled;
     }
-    for (const k of ["ticketMinSeverity", "popupMinSeverity"] as const) {
+    for (const k of ["ticketMinSeverity", "popupMinSeverity", "teamsMinSeverity"] as const) {
       if (a[k] !== undefined) {
         if (!isSeverity(a[k])) throw bad();
         next.alerting[k] = a[k];
@@ -178,6 +179,7 @@ export async function ticketNote(alertId: string, text: string): Promise<void> {
 
 const todayQc = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Toronto" }).format(new Date());
 const alertLink = (a: AlertRow) => `/it/itdr?tenant=${encodeURIComponent(a.tenant)}&tab=alerts&alert=${a.id}`;
+const actionLink = (alertId: string, d: "ack" | "take" | "assign") => `/alert-action?alert=${alertId}&do=${d}`;
 const absolute = (path: string) => (config.publicUrl ? `${config.publicUrl.replace(/\/+$/, "")}${path}` : path);
 
 const ACTION_FR: Record<string, string> = {
@@ -196,7 +198,7 @@ const short = (v: unknown): string => {
   return String(v ?? "").slice(0, 200);
 };
 
-async function recommendedFor(kind: string): Promise<string[]> {
+export async function recommendedFor(kind: string): Promise<string[]> {
   try {
     const { RECOMMENDED } = await import("../../routes/itdr.ts");
     return (RECOMMENDED[kind as DetectionKind] ?? []).map((x) => ACTION_FR[x] ?? x);
@@ -294,7 +296,12 @@ export async function handleNewAlert(alertId: string): Promise<void> {
         await audit(null, "itdr.alert_ticket", String(ticket.id), { alert: a.id, kind: a.kind, severity: a.severity, tenant: a.tenant });
       }
     }
-    // the bell always, the other channels as set
+    // Teams: ONE card in the channel for the alert (never one post per technician), only from teamsMinSeverity up
+    if (s.alerting.channels.teams && atLeast(a.severity, s.alerting.teamsMinSeverity)) {
+      const { postAlertCard } = await import("./teamsAlert.ts");
+      await postAlertCard(a.id);
+    }
+    // the bell always, the other channels as set (Teams is the card above, not one message each)
     const ids = await recipientsOf(s);
     if (ids.length) {
       const message = `[ITDR] ${a.severity} — ${a.title}${a.upn ? ` (${a.upn})` : ""}`;
@@ -303,7 +310,7 @@ export async function handleNewAlert(alertId: string): Promise<void> {
         { id: "", name: AUTHOR },
         ids,
         message,
-        { ...s.alerting.channels, bell: true },
+        { ...s.alerting.channels, teams: false, bell: true },
       );
     }
   } catch (e) {
@@ -374,6 +381,36 @@ export async function popupFor(userId: string): Promise<PopupData> {
   return { alerts, technicians, me: userId, canAssign };
 }
 
+/** One alert for the action page the Teams card links to (any status; 404 unknown). The page only shows; the buttons call the pop-up routes. */
+export async function actionFor(userId: string, alertId: string): Promise<{ alert: PopupAlert; technicians: { id: string; name: string }[]; canAssign: boolean; me: string; status: "open" | "taken" | "resolved" }> {
+  const r = await alertOf(alertId);
+  const [u] = await db().select().from(schema.users).where(eq(schema.users.id, userId));
+  const canAssign = u ? (await permissionsOf(u)).includes("itdr.respond") : false;
+  const ids = [r.assignedBy, r.takenBy].filter((x): x is string => Boolean(x));
+  const acks = await db().select().from(schema.itdrAlertAcks).where(eq(schema.itdrAlertAcks.alertId, r.id));
+  const people = [...new Set([...acks.map((x) => x.userId), ...ids])];
+  const names = new Map((people.length ? await db().select({ id: schema.users.id, name: schema.users.name }).from(schema.users).where(inArray(schema.users.id, people)) : []).map((x) => [x.id, x.name]));
+  const alert: PopupAlert = {
+    id: r.id,
+    tenantId: r.tenant,
+    tenantName: (await tenantView(r.tenant).catch(() => null))?.name ?? r.tenant,
+    kind: r.kind as DetectionKind,
+    severity: r.severity as Severity,
+    title: r.title,
+    upn: r.upn,
+    firstSeenAt: r.firstSeenAt.toISOString(),
+    ticketId: r.ticketId,
+    ticketNumber: r.ticketNumber,
+    assignedToMe: r.assignedTo === userId && !r.takenBy,
+    assignedByName: r.assignedBy ? (names.get(r.assignedBy) ?? null) : null,
+    acknowledgedBy: acks.map((x) => ({ id: x.userId, name: names.get(x.userId) ?? "", at: x.at.toISOString() })),
+    takenByName: r.takenBy ? (names.get(r.takenBy) ?? null) : null,
+  };
+  const technicians = canAssign ? await (await ticketSource({ all: true })).technicians().catch(() => []) : [];
+  const status = r.takenBy ? "taken" : r.status === "resolved" || r.status === "false_positive" ? "resolved" : "open";
+  return { alert, technicians, canAssign, me: userId, status };
+}
+
 async function alertOf(alertId: string): Promise<AlertRow> {
   if (!isGuid(alertId)) throw new HTTPException(404, { message: "not_found" });
   const [a] = await db().select().from(schema.itdrAlerts).where(eq(schema.itdrAlerts.id, alertId));
@@ -405,8 +442,24 @@ export async function assignAlert(actor: AuthContext, alertId: string, personId:
   await db().update(schema.itdrAlerts).set({ assignedTo: personId, assignedBy: actor.user.id, assignedAt: new Date() }).where(eq(schema.itdrAlerts.id, alertId));
   await ticketNote(alertId, `Alerte assignée à ${p.name} par ${actor.user.name}. En attente de prise en charge.`);
   await audit(actor.user.id, "itdr.alert_assigned", alertId, { personId, kind: a.kind });
-  // the bell reaches the person even when their pop-up is switched off
-  await notify([personId], { type: "ticket.notify", data: { number: a.ticketNumber ?? "ITDR", title: a.title, from: actor.user.name, company: "ITDR", message: "Urgence : on vous a assigné cette alerte de sécurité. Prenez-la en charge." }, link: a.ticketId ? `/tickets?t=${a.ticketId}` : alertLink(a) }).catch(() => undefined);
+  // told AT ONCE (never blocks the assignment): the bell even when their pop-up is off, an email, a text when their profile asks
+  // for it, and a message in their own Teams chat written with the assigner's sign-in. Teams channel: one short line.
+  try {
+    const [pref] = await db().select({ n: schema.userPreferences.notifyDefaults }).from(schema.userPreferences).where(eq(schema.userPreferences.userId, personId));
+    const number = a.ticketNumber ?? "ITDR";
+    const message = `Urgence : l'alerte ${number} vous est assignée par ${actor.user.name}. Prenez-la en charge : ${absolute(actionLink(a.id, "take"))}`;
+    await notifyTechs(
+      { id: a.ticketId ?? 0, number, title: a.title, company: { name: "ITDR" }, link: actionLink(a.id, "take"), headFull: `Urgence : l'alerte ${number} (${a.title}) vous est assignée par ${actor.user.name}`, bellMessage: "Urgence : on vous a assigné cette alerte de sécurité. Prenez-la en charge." },
+      { id: actor.user.id, name: actor.user.name },
+      [personId],
+      message,
+      { email: pref?.n?.email ?? true, sms: pref?.n?.sms ?? false, teams: false, bell: true, chat: true },
+    );
+  } catch (e) {
+    console.warn("[itdr] assign notice:", e instanceof Error ? e.message : e);
+  }
+  const { postAlertUpdate } = await import("./teamsAlert.ts");
+  await postAlertUpdate(alertId, `assignée à ${p.name} par ${actor.user.name}`);
 }
 
 /** Take charge: acknowledges the alert and makes the person the ticket's technician; the pop-up of the others becomes informational */
@@ -438,5 +491,7 @@ export async function takeAlert(actor: AuthContext, alertId: string): Promise<{ 
     await addTicketNote(a.ticketId, `Pris en charge par ${actor.user.name}.`);
   }
   await audit(actor.user.id, "itdr.alert_taken", alertId, { kind: a.kind, assigned: a.assignedTo === actor.user.id });
+  const { postAlertUpdate } = await import("./teamsAlert.ts");
+  await postAlertUpdate(alertId, `prise en charge par ${actor.user.name}`);
   return { ticketId: a.ticketId };
 }

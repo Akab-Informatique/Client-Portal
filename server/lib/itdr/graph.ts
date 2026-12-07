@@ -59,12 +59,13 @@ async function raw(c: TenantCreds, method: string, urlOrPath: string, body?: unk
 }
 
 /** Every item of a collection, following nextLink (server side only), up to `max` items */
-async function pages(c: TenantCreds, path: string, max = 5000, maxPages = 60): Promise<any[]> {
+async function pages(c: TenantCreds, path: string, max = 5000, maxPages = 60, onPage?: (count: number) => void): Promise<any[]> {
   const out: any[] = [];
   let next: string | null = path;
   for (let i = 0; next && i < maxPages && out.length < max; i++) {
     const j: any = await raw(c, "GET", next);
     out.push(...((j?.value as any[]) ?? []));
+    if (onPage) onPage(out.length);
     const nl: unknown = j?.["@odata.nextLink"];
     next = typeof nl === "string" && nl.startsWith(HOST) ? nl : null;
   }
@@ -169,9 +170,9 @@ export async function gUsers(c: TenantCreds, notes?: Partial<Record<Capability, 
 }
 
 // ── Sign-ins ──
-export async function gSignIns(c: TenantCreds, sinceIso: string, max = 20_000): Promise<SignIn[]> {
+export async function gSignIns(c: TenantCreds, sinceIso: string, max = 20_000, opts?: { maxPages?: number; onPage?: (count: number) => void }): Promise<SignIn[]> {
   const since = sinceOf(sinceIso);
-  const list = await pages(c, `/auditLogs/signIns?$filter=${encodeURIComponent(`createdDateTime ge ${since}`)}&$top=500`, max, 80);
+  const list = await pages(c, `/auditLogs/signIns?$filter=${encodeURIComponent(`createdDateTime ge ${since}`)}&$top=500`, max, opts?.maxPages ?? 80, opts?.onPage);
   return list.map((r): SignIn => {
     const loc = r.location ?? {};
     const dd = r.deviceDetail ?? {};
@@ -201,9 +202,9 @@ export async function gSignIns(c: TenantCreds, sinceIso: string, max = 20_000): 
 }
 
 // ── Directory audit ──
-export async function gAudit(c: TenantCreds, sinceIso: string): Promise<AuditEvent[]> {
+export async function gAudit(c: TenantCreds, sinceIso: string, opts?: { max?: number; maxPages?: number; onPage?: (count: number) => void }): Promise<AuditEvent[]> {
   const since = sinceOf(sinceIso);
-  const list = await pages(c, `/auditLogs/directoryAudits?$filter=${encodeURIComponent(`activityDateTime ge ${since}`)}&$top=200`, 5000, 40);
+  const list = await pages(c, `/auditLogs/directoryAudits?$filter=${encodeURIComponent(`activityDateTime ge ${since}`)}&$top=200`, opts?.max ?? 5000, opts?.maxPages ?? 40, opts?.onPage);
   return list.map((r): AuditEvent => {
     const actor = r.initiatedBy?.user?.userPrincipalName ?? r.initiatedBy?.app?.displayName ?? r.initiatedBy?.user?.displayName ?? "";
     const t = (r.targetResources as any[])?.[0] ?? {};

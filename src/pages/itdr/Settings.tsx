@@ -218,6 +218,9 @@ export function SettingsTab({ tenant }: { tenant: string }) {
           <Row label={t("itdrSet.alerting.popupMin")} help={t("itdrSet.alerting.popupHelp")}>
             <SeveritySelect label={t("itdrSet.alerting.popupMin")} value={alerting.popupMinSeverity} onChange={(v) => edit((s) => ((s.alerting.popupMinSeverity = v), s))} />
           </Row>
+          <Row label={t("itdrSet.alerting.teamsMin")} help={t("itdrSet.alerting.teamsHelp")}>
+            <SeveritySelect label={t("itdrSet.alerting.teamsMin")} value={alerting.teamsMinSeverity ?? "critical"} onChange={(v) => edit((s) => ((s.alerting.teamsMinSeverity = v), s))} />
+          </Row>
           <Row label={t("itdrSet.alerting.channels")}>
             <div className="flex flex-wrap gap-1.5">
               {([["email", Mail], ["sms", Smartphone], ["teams", MessagesSquare]] as const).map(([k, Icon]) => (

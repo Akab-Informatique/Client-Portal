@@ -8,6 +8,30 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-07.itdr3",
+    date: "2026-12-07",
+    sections: [
+      {
+        fr: "AKAB ITDR",
+        en: "AKAB ITDR",
+        items: [
+          {
+            fr: "Teams : une seule carte par alerte critique (gravité réglable), avec les boutons Pris connaissance, Je m'en occupe, Assigner et Ouvrir le billet ; une ligne quand quelqu'un la prend. L'assignation avertit tout de suite le technicien (cloche, courriel, texto, message Teams).",
+            en: "Teams: one card per critical alert (severity adjustable), with Acknowledge, I'm on it, Assign and Open ticket buttons; one line when somebody takes it. Assigning notifies the technician right away (bell, email, text, Teams message).",
+          },
+          {
+            fr: "Avertissement Teams (un seul message regroupé) pour les billets neufs sans suite depuis plus de 3 heures ouvrables, une seule fois par billet (Admin › Billets).",
+            en: "Teams warning (one grouped message) for new tickets untouched for more than 3 business hours, once per ticket (Admin › Tickets).",
+          },
+          {
+            fr: "Nouveaux onglets ITDR : Analyse (les comptes suspects en ce moment) et Rétro-analyse (relire 1 à 30 jours de journaux et d'audit pour voir ce que la collecte aurait manqué, avec création d'alertes).",
+            en: "New ITDR tabs: Analysis (which accounts look suspicious right now) and Retro-scan (re-read 1 to 30 days of logs and audit to see what live collection missed, with alert creation).",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-07.itdr2",
     date: "2026-12-07",
     sections: [

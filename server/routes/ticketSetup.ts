@@ -9,6 +9,10 @@ import { body } from "../lib/validate.ts";
 import { forgetSources, forgetStatuses, sources, withStatusConfig } from "../lib/queues.ts";
 import { ticketSource, type TicketSource } from "../lib/ticketSource.ts";
 import { run } from "./tickets.ts";
+import { config } from "../config.ts";
+import { rateLimit } from "../lib/http.ts";
+import { teamsReady } from "../lib/teams.ts";
+import { collectStale, postStaleDigest, saveStaleSettings, staleSettings } from "../lib/staleTickets.ts";
 
 /**
  * Admin › Billets (admin.tickets): where tickets come from (phone, text, email,
@@ -47,6 +51,34 @@ export const ticketSetupRoutes = new Hono<AppEnv>()
     };
     await audit(a.user.id, "watch.reset_all", "all", counts);
     return c.json({ ok: true, ...counts });
+  })
+
+  // ── Teams warning: new tickets nobody touched (settings in integrations provider teams.stale) ──
+  .get("/teams-warnings", async (c) => {
+    const settings = await staleSettings();
+    const items = await collectStale(new Date(), settings).catch(() => []);
+    const { lastPostAt: _l, ...shown } = settings;
+    return c.json({ settings: shown, teamsReady: await teamsReady().catch(() => false), publicUrl: Boolean(config.publicUrl), pendingNow: items.length });
+  })
+  .put("/teams-warnings", async (c) => {
+    const p = await body(c, z.object({ enabled: z.boolean().optional(), hours: z.number().int().min(1).max(48).optional(), businessHoursOnly: z.boolean().optional(), repeatEveryHours: z.number().int().min(0).max(72).optional(), includeItdr: z.boolean().optional() }));
+    const next = await saveStaleSettings(auth(c).user.id, p);
+    await audit(auth(c).user.id, "teams.stale_settings", "teams.stale", { ...p });
+    const { lastPostAt: _l, ...shown } = next;
+    return c.json({ settings: shown });
+  })
+  .post("/teams-warnings/test", async (c) => {
+    if (!rateLimit(`stale-test:${auth(c).user.id}`, 3, 60_000).ok) throw new HTTPException(429, { message: "rate_limited" });
+    if (!(await teamsReady().catch(() => false))) throw new HTTPException(409, { message: "teams_not_ready" });
+    const settings = await staleSettings();
+    const items = await collectStale(new Date(), settings).catch(() => []);
+    try {
+      await postStaleDigest(items, settings, { test: true });
+    } catch {
+      throw new HTTPException(502, { message: "teams_failed" });
+    }
+    await audit(auth(c).user.id, "teams.stale_test", "teams.stale", { tickets: items.length });
+    return c.json({ ok: true, tickets: items.length });
   })
 
   // ── Sources ──

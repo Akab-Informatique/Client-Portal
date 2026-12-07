@@ -10,6 +10,7 @@ import { useConfirm } from "@/components/ConfirmDialog";
 import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { SectionHeader } from "./sections";
+import { TeamsWarnings } from "./TeamsWarnings";
 
 const fail = (t: (k: string, o?: Record<string, unknown>) => string) => (e: unknown) => toast.error(e instanceof ApiError ? t(`ticketSetup.errors.${e.code}`, { defaultValue: t("common.error") }) : t("common.error"));
 
@@ -32,6 +33,7 @@ export function TicketSetupSection() {
       <SourcesCard />
       <StatusesCard />
       <WatchResetCard />
+      <TeamsWarnings />
     </div>
   );
 }

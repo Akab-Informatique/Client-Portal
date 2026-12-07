@@ -12,8 +12,10 @@ import { AlertsTab } from "./Alerts";
 import { IdentitiesTab } from "./Identities";
 import { OverviewTab } from "./Overview";
 import { PostureTab } from "./Posture";
+import { RetroTab } from "./Retro";
 import { SettingsTab } from "./Settings";
 import { SignInsTab } from "./SignIns";
+import { SuspectsTab } from "./Suspects";
 import { TenantsTab } from "./Tenants";
 import { TenantSwitcher } from "./TenantSwitcher";
 import { OWN_TENANT, TABS, useErrorText, useItdrRights, useTenants, type Tab } from "./shared";
@@ -30,7 +32,7 @@ export function ItdrPage() {
 
   const wanted = sp.get("tenant");
   const tenant = list.find((x) => x.id === wanted)?.id ?? list.find((x) => x.id === OWN_TENANT)?.id ?? list[0]?.id ?? "";
-  const tabs = TABS.filter((x) => (x !== "tenants" || rights.manage) && (x !== "settings" || rights.respond));
+  const tabs = TABS.filter((x) => (x !== "tenants" || rights.manage) && (x !== "settings" || rights.respond) && (x !== "retro" || rights.respond));
   const rawTab = sp.get("tab") as Tab | null;
   const tab: Tab = rawTab && tabs.includes(rawTab) ? rawTab : "overview";
   const cur = list.find((x) => x.id === tenant);
@@ -100,6 +102,8 @@ export function ItdrPage() {
       {tenant && tab === "identities" && <IdentitiesTab tenant={tenant} />}
       {tenant && tab === "signins" && <SignInsTab tenant={tenant} />}
       {tenant && tab === "posture" && <PostureTab tenant={tenant} />}
+      {tenant && tab === "suspects" && <SuspectsTab tenant={tenant} />}
+      {tenant && tab === "retro" && <RetroTab tenant={tenant} />}
       {tenant && tab === "settings" && <SettingsTab tenant={tenant} />}
       {tab === "tenants" && <TenantsTab onPick={(id) => go({ tenant: id, tab: "overview" })} />}
     </div>

@@ -4561,3 +4561,35 @@ export const itdrActionLog = pgTable(
   },
   (t) => [index("itdr_action_log_idx").on(t.tenant, t.at)],
 );
+
+/** A new ticket nobody touched for hours was flagged in the Teams channel (one row per ticket, so the warning is never repeated by accident) */
+export const staleTicketWarnings = pgTable("stale_ticket_warnings", {
+  ticketId: integer("ticket_id").primaryKey(),
+  warnedAt: timestamp("warned_at", { withTimezone: true }).notNull().defaultNow(),
+  count: integer("count").notNull().default(1),
+});
+
+/** A retro scan: re-reading the last N days of sign-ins and audit of a tenant with every detection, to find what the live collector missed */
+export const itdrRetroScans = pgTable(
+  "itdr_retro_scans",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenant: text("tenant").notNull(),
+    /** from / to day (YYYY-MM-DD, UTC) and the number of days asked */
+    fromDay: text("from_day").notNull(),
+    toDay: text("to_day").notNull(),
+    days: integer("days").notNull(),
+    /** running | done | failed */
+    status: text("status").notNull().default("running"),
+    /** 0..100 */
+    progress: integer("progress").notNull().default(0),
+    step: text("step"),
+    error: text("error"),
+    /** RetroResult (shared/itdr.ts) once done */
+    result: jsonb("result").$type<Record<string, unknown>>(),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [index("itdr_retro_tenant_idx").on(t.tenant, t.startedAt)],
+);

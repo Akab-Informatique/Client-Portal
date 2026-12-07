@@ -1,4 +1,5 @@
 import { ApprovePage } from "@/pages/ApprovePage";
+import { AlertActionPage } from "@/pages/AlertActionPage";
 import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -171,6 +172,7 @@ function StaffApp() {
         <Route path="hr" element={<Guard permission="hr.manage"><HrPage /></Guard>} />
         <Route path="outlook" element={<Guard permission="outlook.view"><OutlookPage /></Guard>} />
         <Route path="meetings" element={<Guard permission="meetings.view"><MeetingsPage /></Guard>} />
+        <Route path="alert-action" element={<Guard permission="itdr.view"><AlertActionPage /></Guard>} />
         <Route path="it/itdr" element={<Guard permission="itdr.view"><ItdrPage /></Guard>} />
         <Route path="it/unifi" element={<Guard permission="unifi.view"><UnifiPage /></Guard>} />
         <Route path="ai/graphify" element={<Guard permission="graphify.view"><GraphifyPage /></Guard>} />

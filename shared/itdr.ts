@@ -212,10 +212,12 @@ export type AlertingSettings = {
   popupMinSeverity: Severity;
   /** extra channels beside the portal bell (always) */
   channels: { email: boolean; sms: boolean; teams: boolean };
+  /** an alert at least this severe is posted to the Teams channel, ONE card with action buttons (default critical: Teams must not become noise) */
+  teamsMinSeverity: Severity;
   /** who is told; empty = every active staff member holding itdr.view */
   recipients: string[];
 };
-export const DEFAULT_ALERTING: AlertingSettings = { enabled: true, ticketMinSeverity: "high", popupMinSeverity: "critical", channels: { email: true, sms: false, teams: false }, recipients: [] };
+export const DEFAULT_ALERTING: AlertingSettings = { enabled: true, ticketMinSeverity: "high", popupMinSeverity: "critical", channels: { email: true, sms: false, teams: true }, teamsMinSeverity: "critical", recipients: [] };
 
 /** Automatic containment */
 export type PlaybookSettings = {
@@ -287,3 +289,57 @@ export const MAIL_PERMISSIONS: { capability: "mail_forensics" | "mail_purge"; pe
   { capability: "mail_forensics", permission: "Mail.Read" },
   { capability: "mail_purge", permission: "Mail.ReadWrite" },
 ];
+
+// ── Retro scan and current-suspects analysis ──────────────────────────────────────────────────────────────────────
+
+/** A finding of a retro scan: what a detection says about the past, and whether the live collector had already raised it */
+export type RetroFinding = {
+  kind: DetectionKind;
+  severity: Severity;
+  title: string;
+  userId: string | null;
+  upn: string | null;
+  detail: Record<string, unknown>;
+  fingerprint: string;
+  /** the day (YYYY-MM-DD) the evidence is from (first sign-in / audit event of the finding) */
+  day: string;
+  /** an alert with this fingerprint already exists: the live collector did not miss it */
+  alreadyAlerted: boolean;
+  /** id of the existing alert (when alreadyAlerted) */
+  alertId: string | null;
+  /** promoted into a real alert from the retro scan */
+  promoted: boolean;
+};
+export type RetroResult = {
+  /** what was read: counts and the real period covered (Graph keeps 30 days; the first / last event actually found) */
+  read: { signIns: number; auditEvents: number; users: number; rules: number; grants: number; firstEventAt: string | null; lastEventAt: string | null };
+  /** capabilities that could not be read (so the scan is partial) */
+  unavailable: Capability[];
+  /** findings, most severe first */
+  findings: RetroFinding[];
+  /** how many are NEW (missed) per severity */
+  missed: Record<Severity, number>;
+  /** per day, oldest first: sign-ins, failures, findings */
+  perDay: { day: string; signIns: number; failed: number; findings: number }[];
+  /** users ranked by what the scan found about them (max 15) */
+  topUsers: { userId: string; upn: string; findings: number; worst: Severity }[];
+};
+export type RetroScanView = { id: string; tenant: string; fromDay: string; toDay: string; days: number; status: "running" | "done" | "failed"; progress: number; step: string | null; error: string | null; startedAt: string; finishedAt: string | null; startedBy: string | null; result: RetroResult | null };
+
+/** One signal that makes an account look suspicious right now */
+export type SuspectSignal = { key: string; weight: number; text: string };
+export type Suspect = {
+  userId: string;
+  upn: string;
+  name: string;
+  /** 0..100 */
+  score: number;
+  level: "critical" | "high" | "medium" | "low";
+  signals: SuspectSignal[];
+  openAlerts: number;
+  roles: string[];
+  lastSignInAt: string | null;
+  /** the first action worth doing */
+  recommended: ResponseAction[];
+};
+export type SuspectsView = { generatedAt: string; tenant: string; total: number; analysed: number; items: Suspect[]; /** users with nothing suspicious */ clean: number; unavailable: Capability[] };

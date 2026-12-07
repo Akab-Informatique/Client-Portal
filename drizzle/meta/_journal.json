@@ -1583,6 +1583,20 @@
       "when": 1796668734694,
       "tag": "0225_typical_boomerang",
       "breakpoints": true
+    },
+    {
+      "idx": 226,
+      "version": "7",
+      "when": 1796672492891,
+      "tag": "0226_swift_phantom_reporter",
+      "breakpoints": true
+    },
+    {
+      "idx": 227,
+      "version": "7",
+      "when": 1796672554916,
+      "tag": "0227_daffy_lizard",
+      "breakpoints": true
     }
   ]
 }
