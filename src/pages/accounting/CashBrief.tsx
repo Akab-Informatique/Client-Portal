@@ -51,7 +51,7 @@ export function CashBrief() {
 
       {th && (
         <section>
-          <p className="font-display text-xl font-semibold sm:text-2xl">{need ? t("cashBrief.sell", { amount: money(th.leftToSellCents, lang), hours: th.hoursLeft }) : t("cashBrief.covered")}</p>
+          <p className="font-display text-xl font-semibold sm:text-2xl">{need ? t("cashBrief.sell", { amount: money(th.leftToSellCents, lang), hours: th.hoursLeft.toLocaleString(locale, { maximumFractionDigits: 1 }) }) : t("cashBrief.covered")}</p>
           <p className={note}>{need ? t("cashBrief.sellWhy", { rate: th.hourlyRate }) : t("cashBrief.coveredWhy")}</p>
         </section>
       )}
@@ -61,13 +61,14 @@ export function CashBrief() {
         <p className={cn(note, "mb-4")}>{t("cashBrief.legend")}</p>
         <div className="grid grid-cols-6 gap-2 sm:gap-4">
           {d.months.map((m) => {
-            const h = Math.max(4, Math.round((Math.abs(m.netCents) / max) * 80));
+            const h = Math.max(3, Math.round((Math.abs(m.netCents) / max) * 64));
             const up = m.netCents >= 0;
             return (
               <div key={m.month} className="flex flex-col items-center">
-                <div className="flex h-[88px] w-full items-end">
-                  <div className={cn("w-full rounded-t-md", up ? "bg-emerald-500" : "bg-red-500")} style={{ height: h }} />
-                </div>
+                {/* zero line in the middle: green goes up from it, red goes down */}
+                <div className="flex h-[64px] w-full items-end">{up && <div className="w-full rounded-t-md bg-emerald-500" style={{ height: h }} />}</div>
+                <div className="h-px w-full bg-foreground/40" />
+                <div className="flex h-[64px] w-full items-start">{!up && <div className="w-full rounded-b-md bg-red-500" style={{ height: h }} />}</div>
                 <p className={cn("mt-1 text-center text-xs font-semibold tabular-nums", up ? "text-emerald-400" : "text-red-400")}>{money(m.netCents, lang)}</p>
                 <p className="text-xs text-muted-foreground">{monthName(m.month)}</p>
               </div>
