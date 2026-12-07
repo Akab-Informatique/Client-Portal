@@ -1,4 +1,4 @@
-import { and, eq, gt, isNotNull, like } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNotNull, isNull, like, lt, ne } from "drizzle-orm";
 import { db, schema } from "../db/index.ts";
 import { contractCharges, linesForCharges, type ChargeLine } from "../../shared/contractCharges.ts";
 import { withTopupCharges } from "../../shared/bank.ts";
@@ -7,6 +7,8 @@ import { addDay, baseEvents, forecastSettings, type FlowCategory, type ForecastE
 import { cashNow, type CashNow } from "./cashNow.ts";
 import { topupHoursOf } from "./contracts.ts";
 import { isCardKind, normName, projectDetection, sameVendor } from "./recurringDetect.ts";
+import { payrollNameMatcher } from "./payroll.ts";
+import { billingSettings } from "./billing.ts";
 import { nonRecurringCard, otherSpending } from "./cashStatements.ts";
 import { actuals } from "./cashActuals.ts";
 import { billsSummary } from "./vendorBills.ts";
@@ -51,11 +53,12 @@ const rankOfCategory = (c: string | null | undefined) => (c === "payroll" || c =
  * same vendor (10 days) already counts it; a statements detection that looks like payroll is left out when payroll plans
  * exist (payroll is already in the forecast). Card charges are projected from `cardFrom` so the card payment can add up the month.
  */
-async function detectedEvents(today: string, horizon: string, hasPayroll: boolean, cardFrom: string): Promise<ForecastEvent[]> {
+async function detectedEvents(today: string, horizon: string, hasPayroll: boolean, cardFrom: string, isStaff: (n: string) => boolean = () => false): Promise<{ events: ForecastEvent[]; duplicates: number }> {
+  let duplicates = 0;
   const d = db();
   const all = await d.select().from(schema.cashflowDetections);
   const pending = all.filter((r) => r.status === "pending");
-  if (!pending.length) return [];
+  if (!pending.length) return { events: [], duplicates };
   const names = (await d.select({ name: schema.recurringPayments.name }).from(schema.recurringPayments)).map((r) => r.name);
   const normNames = new Set(names.map(normName));
   const qb = all.filter((r) => r.source !== "statements" && r.status !== "ignored");
@@ -63,10 +66,13 @@ async function detectedEvents(today: string, horizon: string, hasPayroll: boolea
   const out: ForecastEvent[] = [];
   for (const det of pending) {
     const stmt = det.source === "statements";
+    if (hasPayroll && (det.category === "payroll" || det.looksPayroll || isStaff(det.vendorName))) {
+      duplicates++;
+      continue;
+    }
     if (normNames.has(normName(det.vendorName))) continue;
     if (stmt) {
       if (det.personal) continue;
-      if (det.looksPayroll && hasPayroll) continue;
       if (names.some((n) => sameVendor(n, det.vendorName)) || qb.some((q) => sameVendor(q.vendorName, det.vendorName))) continue;
     }
     const card = stmt && isCardKind(det.accountKind ?? "");
@@ -77,7 +83,7 @@ async function detectedEvents(today: string, horizon: string, hasPayroll: boolea
       out.push({ kind: "out", date, cents: det.amountCents, label: det.vendorName, ref: `d:${det.id}`, late: false, category: "detected", estimated: true, rank: rankOfCategory(det.category), ...(card ? { card: true, paidFrom: det.accountLabel ?? "Carte" } : stmt ? { paidFrom: det.accountLabel ?? undefined } : {}) });
     }
   }
-  return out;
+  return { events: out, duplicates };
 }
 
 /**
@@ -122,7 +128,8 @@ async function cardPayments(months: { month: string }[], today: string, dueDay: 
 }
 
 /** What the active contracts will charge on dates after today (before taxes), as money expected on the charge day plus the clients' usual delay. */
-async function contractEvents(s: ForecastSettings, today: string, horizon: string): Promise<{ events: ForecastEvent[]; variableLines: number }> {
+type ContractClientRow = { clientId: string; name: string; monthlyCents: number; yearlyCents: number };
+async function contractEvents(s: ForecastSettings, today: string, horizon: string): Promise<{ events: ForecastEvent[]; variableLines: number; byClient: ContractClientRow[] }> {
   const d = db();
   const rows = (
     await d
@@ -131,7 +138,7 @@ async function contractEvents(s: ForecastSettings, today: string, horizon: strin
       .innerJoin(schema.clients, eq(schema.clients.id, schema.clientContracts.clientId))
       .where(and(eq(schema.clientContracts.active, true), eq(schema.clients.active, true), isNotNull(schema.clientContracts.startDate), isNotNull(schema.clientContracts.endDate)))
   ).filter((r) => !r.k.bankPrepaid);
-  if (!rows.length) return { events: [], variableLines: 0 };
+  if (!rows.length) return { events: [], variableLines: 0, byClient: [] };
   const allLines = await d.select().from(schema.contractServices);
   // lines whose amount is typed each month (or that carry a placeholder price, Azure) are not forecast
   const varIds = new Set((await d.select({ id: schema.services.id }).from(schema.services).where(eq(schema.services.variableAmount, true))).map((r) => r.id));
@@ -140,11 +147,16 @@ async function contractEvents(s: ForecastSettings, today: string, horizon: strin
   const lines = allLines.filter((l) => !isVariable(l));
   const variableLines = allLines.length - lines.length;
   // charge dates already in Approbation (or invoiced) are not expected a second time
+  // only an item on an invoice (counted as an invoice) or set aside hides its charge date; a pending or approved one is still money to come
   const made = new Set<string>();
-  for (const r of await d.select({ sourceId: schema.billingItems.sourceId }).from(schema.billingItems).where(like(schema.billingItems.sourceId, "contract:%"))) {
+  const open = new Set<string>();
+  for (const r of await d.select({ sourceId: schema.billingItems.sourceId, status: schema.billingItems.status }).from(schema.billingItems).where(like(schema.billingItems.sourceId, "contract:%"))) {
     const m = /^contract:([^:]+):[^:]+:(\d{4}-\d{2}-\d{2})/.exec(r.sourceId ?? "");
-    if (m) made.add(`${m[1]}:${m[2]}`);
+    if (!m) continue;
+    if (r.status === "pending" || r.status === "approved") open.add(`${m[1]}:${m[2]}`);
+    else made.add(`${m[1]}:${m[2]}`);
   }
+  const clientRows = new Map<string, ContractClientRow>();
   const topups = await topupHoursOf(rows.map((r) => r.k));
   const out: ForecastEvent[] = [];
   for (const { k, client } of rows) {
@@ -152,17 +164,64 @@ async function contractEvents(s: ForecastSettings, today: string, horizon: strin
     const services: ChargeLine[] = lines
       .filter((l) => l.contractId === k.id)
       .map((l) => ({ id: l.id, name: l.name, kind: l.kind === "recurring_yearly" ? "recurring_yearly" : "recurring", priceCents: l.priceCents, quantity: l.quantity, addedOn: l.addedOn, endedOn: l.endedOn, rebateBps: l.rebateBps }));
-    let ch = contractCharges({ startDate: k.startDate, endDate: k.endDate, endedOn: k.endedOn, billingPeriod: period }, linesForCharges({ name: k.name, startDate: k.startDate, billingPeriod: period, bundlePriceCents: k.bundlePriceCents, bundleQuantity: k.bundleQuantity, rebateBps: k.rebateBps }, services));
+    // an active contract that was not stopped is assumed renewed: its charges go on past the term end, same lines and prices
+    const renewed = !k.endedOn && !!k.endDate && k.endDate < horizon;
+    let ch = contractCharges({ startDate: k.startDate, endDate: renewed ? addDay(horizon, 400) : k.endDate, endedOn: k.endedOn, billingPeriod: period }, linesForCharges({ name: k.name, startDate: k.startDate, billingPeriod: period, bundlePriceCents: k.bundlePriceCents, bundleQuantity: k.bundleQuantity, rebateBps: k.rebateBps }, services));
     const topup = topups.get(k.id);
     if (topup && k.bankRateCents != null) ch = withTopupCharges(ch, topup, netCents(k.bankRateCents, k.rebateBps));
+    // the sure money of a running contract, per month and per year (steady state, renewal assumed)
+    if (!k.endedOn) {
+      const row = clientRows.get(k.clientId) ?? { clientId: k.clientId, name: client, monthlyCents: 0, yearlyCents: 0 };
+      if (period === "yearly") row.yearlyCents += ch.perPeriodCents;
+      else {
+        row.monthlyCents += ch.perPeriodCents;
+        row.yearlyCents += ch.yearlyExtraCents;
+      }
+      clientRows.set(k.clientId, row);
+    }
     for (const e of ch.entries) {
-      if (e.date <= today || e.amountCents <= 0 || (k.billedThrough && e.date <= k.billedThrough) || made.has(`${k.id}:${e.date}`)) continue;
-      const date = addDay(e.date, s.payDelayDays);
+      const key = `${k.id}:${e.date}`;
+      if (e.amountCents <= 0 || (k.billedThrough && e.date <= k.billedThrough) || made.has(key)) continue;
+      if (e.date <= today && !open.has(key)) continue;
+      const date = e.date <= today ? today : addDay(e.date, s.payDelayDays);
       if (date > horizon) continue;
       out.push({ kind: "in", date, cents: e.amountCents, label: `${client} · ${k.name}`, ref: `k:${k.id}`, late: false, category: "contracts", estimated: true });
     }
   }
-  return { events: out, variableLines };
+  const byClient = [...clientRows.values()].sort((a, b) => b.monthlyCents + b.yearlyCents / 12 - (a.monthlyCents + a.yearlyCents / 12));
+  return { events: out, variableLines, byClient };
+}
+
+/**
+ * Money in from work outside the recurring contract lines (projects, hardware, deposits, hours banks, labour): the average, over
+ * the last 12 full months, of each portal invoice's total times the share of its lines that are not contract lines (a line is a
+ * contract line when its billing item is `contract:...`). Invoices copied from QuickBooks carry no such link and are left out.
+ */
+export async function salesAverage(today: string) {
+  const d = db();
+  const y = Number(today.slice(0, 4));
+  const m = Number(today.slice(5, 7));
+  const end = `${y}-${pad(m)}-01`;
+  const start = `${y - 1}-${pad(m)}-01`;
+  const invs = await d.select({ id: schema.clientInvoices.id, total: schema.clientInvoices.totalCents, on: schema.clientInvoices.issuedOn }).from(schema.clientInvoices).where(and(eq(schema.clientInvoices.voided, false), ne(schema.clientInvoices.source, "quickbooks"), gte(schema.clientInvoices.issuedOn, start), lt(schema.clientInvoices.issuedOn, end)));
+  if (!invs.length) return { monthlyCents: 0, monthsCounted: 0 };
+  const lines = await d.select({ invoiceId: schema.invoiceLines.invoiceId, amount: schema.invoiceLines.amountCents, source: schema.billingItems.sourceId }).from(schema.invoiceLines).leftJoin(schema.billingItems, eq(schema.billingItems.id, schema.invoiceLines.billingItemId)).where(inArray(schema.invoiceLines.invoiceId, invs.map((i) => i.id)));
+  const by = new Map<string, { all: number; other: number }>();
+  for (const l of lines) {
+    const x = by.get(l.invoiceId) ?? { all: 0, other: 0 };
+    x.all += Math.abs(l.amount);
+    if (!(l.source ?? "").startsWith("contract:")) x.other += Math.abs(l.amount);
+    by.set(l.invoiceId, x);
+  }
+  let total = 0;
+  let first = invs[0].on;
+  for (const i of invs) {
+    const x = by.get(i.id);
+    total += !x || x.all <= 0 ? i.total : (i.total * x.other) / x.all;
+    if (i.on < first) first = i.on;
+  }
+  const n = Math.min(12, Math.max(1, y * 12 + m - 1 - (Number(first.slice(0, 4)) * 12 + Number(first.slice(5, 7)) - 1)));
+  return { monthlyCents: Math.max(0, Math.round(total / n)), monthsCounted: n };
 }
 
 export type MonthCard = {
@@ -200,9 +259,45 @@ export function creditOutlook(
   return { owedCents: withBal.length ? owedCents : null, limitCents: withBal.length ? limitCents : null, availableCents, status, repay: { monthlyCents, monthsToRepay } };
 }
 
+/**
+ * Break-even, month by month: the contracts are the sure money; what is left to sell (time, projects) to pay the month's
+ * expenses is the gap. Uses what the forecast already computed (nothing counted twice): the expenses are the month's money out,
+ * the contracts the month's contract inflow, the sales average the 12-month average of non-contract invoicing.
+ */
+export async function breakEven(o: { today: string; months: MonthCard[]; contractEvents: ForecastEvent[]; byClient: ContractClientRow[]; salesMonthlyCents: number }) {
+  const rate = (await billingSettings()).rates.hourly;
+  const rateCents = Math.max(1, Math.round(rate * 100));
+  const d = db();
+  const monthly = o.byClient.reduce((x, r) => x + r.monthlyCents, 0);
+  const yearly = o.byClient.reduce((x, r) => x + r.yearlyCents, 0);
+  const rows = o.months.map((m, i) => {
+    const contractsCents = o.contractEvents.filter((e) => e.date.slice(0, 7) === m.month).reduce((x, e) => x + e.cents, 0);
+    const expensesCents = m.outCents;
+    const gapCents = Math.max(0, expensesCents - contractsCents);
+    const marginCents = contractsCents + o.salesMonthlyCents - expensesCents;
+    const status: "covered" | "ok" | "short" = contractsCents >= expensesCents ? "covered" : marginCents >= 0 ? "ok" : "short";
+    return { month: m.month, partial: i === 0, expensesCents, contractsCents, gapCents, hoursNeeded: Math.round((gapCents / rateCents) * 10) / 10, salesAvgCents: o.salesMonthlyCents, marginCents, status };
+  });
+  // this month: what already went out (real spending) and what is still to come, against what is already invoiced and the contracts still to come
+  const first = `${o.today.slice(0, 7)}-01`;
+  const spent = (await d.select({ c: schema.cashLines.amountCents }).from(schema.cashLines).where(and(isNull(schema.cashLines.flag), lt(schema.cashLines.amountCents, 0), gte(schema.cashLines.date, first), lt(schema.cashLines.date, o.today)))).reduce((x, r) => x - r.c, 0);
+  const invoiced = (await d.select({ t: schema.clientInvoices.totalCents }).from(schema.clientInvoices).where(and(eq(schema.clientInvoices.voided, false), gte(schema.clientInvoices.issuedOn, first)))).reduce((x, r) => x + r.t, 0);
+  const toCome = o.months[0]?.outCents ?? 0;
+  const contractsToCome = rows[0]?.contractsCents ?? 0;
+  const expenses = spent + toCome;
+  const leftToSellCents = Math.max(0, expenses - invoiced - contractsToCome);
+  const status: "covered" | "ok" | "short" = leftToSellCents === 0 ? "covered" : invoiced + contractsToCome + o.salesMonthlyCents >= expenses ? "ok" : "short";
+  return {
+    hourlyRate: rate,
+    contracts: { monthlyCents: monthly, yearlyCents: yearly, perMonthCents: Math.round(monthly + yearly / 12), byClient: o.byClient },
+    months: rows,
+    thisMonth: { month: o.months[0]?.month ?? first.slice(0, 7), status, spentCents: spent, toComeCents: toCome, expensesCents: expenses, invoicedCents: invoiced, contractsToComeCents: contractsToCome, leftToSellCents, hoursLeft: Math.round((leftToSellCents / rateCents) * 10) / 10 },
+  };
+}
+
 export type FlowDay ={ date: string; inCents: number; outCents: number; balanceCents: number; past: boolean; events: ForecastEvent[] };
 
-const CATS: FlowCategory[] = ["bills", "recurring", "detected", "payroll", "invoices", "contracts", "card", "average"];
+const CATS: FlowCategory[] = ["bills", "recurring", "detected", "payroll", "invoices", "contracts", "card", "average", "sales_avg"];
 
 export async function cashFlow(opts: { month?: string; today?: string; forceCash?: boolean } = {}) {
   const today = opts.today ?? todayQc();
@@ -213,12 +308,16 @@ export async function cashFlow(opts: { month?: string; today?: string; forceCash
   // the card cycle that is paid this month is last month's: card charges are projected from the first day of last month
   const cardFrom = `${prevMonth(months[0].month)}-01`;
   const base = await baseEvents(s, today, horizon, cardFrom);
-  const detected = await detectedEvents(today, horizon, base.payroll.cents > 0, cardFrom);
+  const isStaff = base.payroll.cents > 0 ? payrollNameMatcher(base.payroll.names) : () => false;
+  const det = await detectedEvents(today, horizon, base.payroll.cents > 0, cardFrom, isStaff);
+  const detected = det.events;
+  const salesAvg = await salesAverage(today);
+  const salesEvents: ForecastEvent[] = salesAvg.monthlyCents > 0 ? months.slice(1).map((m) => ({ kind: "in" as const, date: `${m.month}-15`, cents: salesAvg.monthlyCents, label: "Revenus hors contrat (moyenne)", ref: `sales:${m.month}`, late: false, category: "sales_avg" as const, estimated: true })) : [];
   const cardEvents = [...base.events, ...detected].filter((e) => e.card && e.date <= horizon);
   const cardPay = await cardPayments(months, today, s.cardDueDay, cardEvents);
   const bankOther = await bankOtherEvents(months, today, base.payroll.cents > 0);
   const contracts = await contractEvents(s, today, horizon);
-  const all: ForecastEvent[] = [...base.events, ...detected, ...cardPay.events, ...bankOther.events, ...contracts.events];
+  const all: ForecastEvent[] = [...base.events, ...detected, ...cardPay.events, ...bankOther.events, ...contracts.events, ...salesEvents];
   // order inside a day: money in first, then payroll / DAS, fixed payments, vendors, the card, the credit line
   const inside = all.filter((e) => e.date <= horizon && (e.date >= today || e.card)).sort((a, b) => a.date.localeCompare(b.date) || (a.kind === "in" ? -1 : 1) - (b.kind === "in" ? -1 : 1) || (a.rank ?? 3) - (b.rank ?? 3));
 
@@ -294,12 +393,14 @@ export async function cashFlow(opts: { month?: string; today?: string; forceCash
     endCents: balance,
     lowest,
     shortfall,
-    payroll: base.payroll,
+    payroll: { cents: base.payroll.cents, people: base.payroll.people, estimated: base.payroll.estimated },
+    salesAvg,
+    breakEven: await breakEven({ today, months: cards, contractEvents: contracts.events, byClient: contracts.byClient, salesMonthlyCents: salesAvg.monthlyCents }),
     cards: cardAccounts,
     cardPayment: { dueDay: s.cardDueDay, next: nextCard ? { date: nextCard.date, cents: nextCard.cents, ...nextCard.detail } : null, avgNonRecurringCents: cardPay.other.avgCents, avgBankOtherCents: bankOther.other.avgCents, byCategory: cardPay.other.byCategory },
     /** what the statements say went out each month, against what this forecast has going out (the full months after the first) */
     statements: { actualAvgOutCents: real.avgRealOutCents, monthsCounted: real.monthsCounted, forecastAvgOutCents: Math.round(cards.slice(1).reduce((x, m) => x + m.outCents, 0) / Math.max(1, cards.length - 1)) },
-    leftOut: { noAmount: base.noAmount, noDay: base.noDay, noDueIn: base.noDueIn, noDueOut: base.noDueOut, variableContractLines: contracts.variableLines, beyondIn: sum("in", true), beyondOut: sum("out", true) },
+    leftOut: { noAmount: base.noAmount, noDay: base.noDay, noDueIn: base.noDueIn, noDueOut: base.noDueOut, variableContractLines: contracts.variableLines, payrollDuplicates: base.payrollDuplicates + det.duplicates, beyondIn: sum("in", true), beyondOut: sum("out", true) },
     ...(opts.month ? { month: opts.month, days: dayRows } : {}),
   };
 }

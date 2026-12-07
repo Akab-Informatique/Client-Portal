@@ -8,6 +8,21 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-06.cf4",
+    date: "2026-12-06",
+    sections: [
+      {
+        fr: "Suivi du cash flow : seuil de rentabilité",
+        en: "Cash flow tracking: break-even",
+        items: [
+          { fr: "Nouvelle carte en haut de la Vue d'ensemble : les dépenses du mois, l'argent sûr des contrats (mensuels + annuels ÷ 12), ce qu'il reste à vendre en temps ou en projets pour arriver (en $ et en heures) et la moyenne vendue d'habitude ; un tableau des 12 mois et les contrats par client.", en: "New card at the top of the overview: the month's expenses, the sure money of contracts (monthly + yearly ÷ 12), what is left to sell in time or projects to break even (in $ and hours) and the usual sales average; a 12-month table and contracts by client." },
+          { fr: "La prévision suppose qu'un contrat actif non arrêté se renouvelle, compte les charges de contrats déjà dans Approbation mais pas encore facturées, ajoute la moyenne des ventes hors contrat, calcule ses moyennes sur 12 mois et ne compte plus la paie deux fois.", en: "The forecast assumes an active contract not stopped renews, counts contract charges already in Approbation but not invoiced yet, adds the average of non-contract sales, uses 12-month averages and no longer counts payroll twice." },
+          { fr: "Correction : désactiver un paiement récurrent ne change plus sa fréquence.", en: "Fix: turning a recurring payment off no longer changes its frequency." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-06.cf3",
     date: "2026-12-06",
     sections: [

@@ -56,16 +56,17 @@ export async function refreshStatementDetections(actorId: string | null) {
 
 /**
  * What the card (or the bank account) costs each month beyond its recurring and vendor-month charges: the average, over the
- * last 6 full months (counting the months the account has lines in), of the money-out lines that no detection covers
+ * last 12 full months (from its first month with lines, so quiet months inside count as zero), of the money-out lines that no detection covers
  * (pending or confirmed, statements; a QuickBooks detection or a recurring payment of the same vendor too). On the bank side,
  * payroll lines are left out when payroll plans exist (payroll is already in the forecast). By category.
  */
+export const OTHER_MONTHS = 12;
 export async function otherSpending(kind: "card" | "bank", today = todayQc(), hasPayroll = false) {
   const y = Number(today.slice(0, 4));
   const m = Number(today.slice(5, 7));
   const end = `${y}-${String(m).padStart(2, "0")}-01`;
-  const startM = m > 6 ? m - 6 : m + 6;
-  const start = `${m > 6 ? y : y - 1}-${String(startM).padStart(2, "0")}-01`;
+  const startM = m; // twelve full months back = the same month of last year
+  const start = `${y - 1}-${String(startM).padStart(2, "0")}-01`;
   const rows = await db()
     .select({ l: schema.cashLines, kind: schema.cashAccounts.kind })
     .from(schema.cashLines)
@@ -89,7 +90,9 @@ export async function otherSpending(kind: "card" | "bank", today = todayQc(), ha
     total += -l.amountCents;
     byCategory[l.category] = (byCategory[l.category] ?? 0) + -l.amountCents;
   }
-  const n = Math.max(1, months.size);
+  // the months from the first one with lines to the last full month (quiet ones inside count as zero), twelve at most
+  const first = [...months].sort()[0];
+  const n = first ? Math.min(OTHER_MONTHS, Math.max(1, (y * 12 + m - 1) - (Number(first.slice(0, 4)) * 12 + Number(first.slice(5, 7)) - 1))) : 1;
   return { avgCents: Math.round(total / n), byCategory: Object.fromEntries(Object.entries(byCategory).map(([c, v]) => [c, Math.round(v / n)])), months: months.size, from: start, to: addDays(end, -1) };
 }
 

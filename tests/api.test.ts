@@ -15297,8 +15297,8 @@ describe("cash forecast from statements: recurring charges, the card payment, no
     // the bank's other spending (nothing detected covers it): the average of the last 6 full months, one estimated line a month
     const avg = evs.filter((e) => e.category === "average");
     expect(avg).toHaveLength(1);
-    expect(avg[0]).toMatchObject({ label: "Autres dépenses du compte (moyenne)", cents: 10000, estimated: true });
-    expect(card1.byCategory.average).toBe(10000);
+    expect(avg[0]).toMatchObject({ label: "Autres dépenses du compte (moyenne)", cents: Math.round(60000 / 7), estimated: true }); // 12-month window, from the first month with lines (7 back)
+    expect(card1.byCategory.average).toBe(Math.round(60000 / 7));
     // without a payroll plan the payroll-looking charge is projected; with one it is not (payroll is already counted)
     const payrollName = st.find((d) => d.looksPayroll)!.vendorName;
     for (const u of await db().select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.kind, "staff"))) await db().insert(schema.payrollPlans).values({ userId: u.id, active: false }).onConflictDoUpdate({ target: schema.payrollPlans.userId, set: { active: false, weeklyCents: null } });
@@ -15904,5 +15904,57 @@ describe("cash flow: credit outlook and contract lines with a placeholder price"
     const days = (await admin.get(`/api/cash-flow?month=${month}`)).json.days as any[];
     const ev = days.flatMap((d) => d.events).filter((e: any) => e.ref === `k:${k.id}`);
     expect(ev.reduce((x: number, e: any) => x + e.cents, 0)).toBe(123_400);
+  });
+});
+
+describe("cash flow: payroll duplicates, sales average, renewals, pending contract lines, break-even", () => {
+  it("a PATCH on a recurring payment only changes the fields sent", async () => {
+    resetRateLimit("login:ip:unknown");
+    const admin = await signIn("admin@akab.local");
+    const [row] = await db().insert(schema.recurringPayments).values({ name: "Zz Hebdo", frequency: "weekly", weekday: 3, amountCents: 1000 } as any).returning();
+    const r = await admin.patch(`/api/vendor-payments/recurring/${row.id}`, { active: false });
+    expect(r.status).toBe(200);
+    expect(r.json.frequency).toBe("weekly");
+    expect(r.json.active).toBe(false);
+  });
+
+  it("payroll duplicates, renewals, pending contract lines, sales average and break-even", async () => {
+    resetRateLimit("login:ip:unknown");
+    const admin = await signIn("admin@akab.local");
+    await db().delete(schema.recurringPayments);
+    // payroll plan for a staff member, and a recurring payment named after them (first name alone)
+    const [u] = await db().select().from(schema.users).where(eq(schema.users.email, "admin@akab.local"));
+    await db().insert(schema.payrollPlans).values({ userId: u.id, weeklyCents: 100_000, active: true }).onConflictDoUpdate({ target: schema.payrollPlans.userId, set: { weeklyCents: 100_000, active: true } });
+    await db().insert(schema.recurringPayments).values({ name: u.name.split(" ")[0], frequency: "monthly", dayOfMonth: 5, amountCents: 50_000 } as any);
+    // an active contract whose term ended last year and was not stopped: renewed; plus a pending line of this month
+    const [cl] = await db().insert(schema.clients).values({ name: "Zz Renew inc." }).returning();
+    const [k] = await db().insert(schema.clientContracts).values({ clientId: cl.id, name: "Zz Renew", billingMode: "monthly", typeKey: "recurring", startDate: "2025-01-01", endDate: "2025-12-31", billingPeriod: "monthly" }).returning();
+    const [line] = await db().insert(schema.contractServices).values({ contractId: k.id, kind: "recurring", addedOn: "2025-01-01", name: "Zz Ligne", priceCents: 200_000 }).returning();
+    // sales: a non-contract invoice two months ago
+    const today = (await admin.get("/api/cash-flow")).json.today as string;
+    const first = `${today.slice(0, 7)}-01`;
+    await db().insert(schema.billingItems).values({ clientId: cl.id, kind: "contract", source: "portal", sourceId: `contract:${k.id}:${line.id}:${first}`, date: first, status: "pending", amountCents: 200_000 } as any);
+    const d = new Date(`${today}T12:00:00Z`);
+    d.setUTCMonth(d.getUTCMonth() - 2);
+    await db().insert(schema.clientInvoices).values({ clientId: cl.id, number: "ZZ-SALES", issuedOn: d.toISOString().slice(0, 10), dueOn: d.toISOString().slice(0, 10), totalCents: 600_000, taxCents: 0, source: "portal" });
+    const r = (await admin.get("/api/cash-flow")).json;
+    expect(r.leftOut.payrollDuplicates).toBeGreaterThanOrEqual(1);
+    expect(r.salesAvg.monthlyCents).toBeGreaterThan(0);
+    // renewed: charges far past the term end; the pending one of this month counts (today)
+    const monthsWith = (r.breakEven.months as any[]).filter((m) => m.contractsCents >= 200_000);
+    expect(monthsWith.length).toBeGreaterThanOrEqual(11);
+    expect(r.breakEven.months[0].contractsCents).toBeGreaterThanOrEqual(200_000);
+    const be = r.breakEven;
+    expect(be.hourlyRate).toBeGreaterThan(0);
+    expect(be.contracts.byClient.find((c: any) => c.clientId === cl.id).monthlyCents).toBe(200_000);
+    const m1 = be.months[1];
+    expect(m1.gapCents).toBe(Math.max(0, m1.expensesCents - m1.contractsCents));
+    expect(m1.marginCents).toBe(m1.contractsCents + m1.salesAvgCents - m1.expensesCents);
+    expect(["covered", "ok", "short"]).toContain(m1.status);
+    expect(be.thisMonth.leftToSellCents).toBeGreaterThanOrEqual(0);
+    // a stopped contract is not renewed
+    await db().update(schema.clientContracts).set({ endedOn: "2025-12-31" }).where(eq(schema.clientContracts.id, k.id));
+    const r2 = (await admin.get("/api/cash-flow")).json;
+    expect(r2.breakEven.contracts.byClient.find((c: any) => c.clientId === cl.id)).toBeUndefined();
   });
 });

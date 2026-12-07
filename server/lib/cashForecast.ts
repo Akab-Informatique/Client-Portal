@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "../db/index.ts";
-import { plannedWeekly } from "./payroll.ts";
+import { payrollNameMatcher, plannedWeekly } from "./payroll.ts";
 import { occurrences, type Frequency } from "./recurringPayments.ts";
 import { applyCredits, openCredits } from "./vendorBills.ts";
 import { normName } from "./recurringDetect.ts";
@@ -53,7 +53,7 @@ export async function saveForecastSettings(actorId: string | null, p: Partial<Fo
 const todayQc = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
 export const addDay = (iso: string, n: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
-export type FlowCategory = "bills" | "recurring" | "detected" | "payroll" | "invoices" | "contracts" | "card" | "average";
+export type FlowCategory = "bills" | "recurring" | "detected" | "payroll" | "invoices" | "contracts" | "card" | "average" | "sales_avg";
 export type ForecastEvent = { kind: "in" | "out"; date: string; cents: number; label: string; ref: string | null; late: boolean; category?: FlowCategory; /** Worked out from the history or the contracts, not a bill or invoice on hand */ estimated?: boolean;
   /** Charged to the credit card: shown with a "carte" tag, never summed (the card payment from the bank is the cash event) */ card?: boolean;
   /** Where it is paid from, for the label of a statements detection */ paidFrom?: string;
@@ -125,7 +125,14 @@ export async function baseEvents(s: ForecastSettings, today: string, horizon: st
   // money out: the recurring payments (rent, insurance, subscriptions, payroll…) on the days they fall, from today on
   let noAmount = 0;
   let noDay = 0;
+  let payrollDuplicates = 0;
+  const payroll = await plannedWeekly(today);
+  const isStaff = payroll.cents > 0 ? payrollNameMatcher(payroll.names) : () => false;
   for (const r of await d.select().from(schema.recurringPayments).where(and(eq(schema.recurringPayments.active, true), eq(schema.recurringPayments.inQuickbooks, false)))) {
+    if (isStaff(r.name)) {
+      payrollDuplicates++;
+      continue;
+    }
     const onCard = r.paidFrom === "card" || r.paidFrom === "credit_line";
     const days = occurrences({ frequency: r.frequency as Frequency, dayOfMonth: r.dayOfMonth, weekday: r.weekday, month: r.month }, onCard && cardFrom ? cardFrom : today, horizon);
     if (r.amountCents === null || r.amountCents <= 0) {
@@ -137,13 +144,12 @@ export async function baseEvents(s: ForecastSettings, today: string, horizon: st
   }
 
   // money out: payroll, the planned weekly amounts of all the employees together, on payday every week
-  const payroll = await plannedWeekly(today);
   if (payroll.cents > 0) {
     for (const date of occurrences({ frequency: "weekly", dayOfMonth: null, weekday: s.payrollWeekday, month: null }, today, horizon)) {
       events.push({ kind: "out", date, cents: payroll.cents, label: String(payroll.people), ref: "payroll", late: false, category: "payroll", rank: 1, ...(payroll.estimated ? { estimated: true } : {}) });
     }
   }
-  return { events, noAmount, noDay, noDueIn, noDueOut, payroll };
+  return { events, noAmount, noDay, noDueIn, noDueOut, payroll, payrollDuplicates };
 }
 
 /** The events of the horizon, day by day, the running balance and the verdict (first day the money runs out). */
@@ -172,7 +178,7 @@ export async function cashForecast(days: number, today = todayQc()) {
     today,
     days,
     settings: s,
-    payroll,
+    payroll: { cents: payroll.cents, people: payroll.people, estimated: payroll.estimated },
     startCents: s.balanceCents,
     inCents: sum("in"),
     outCents: sum("out"),

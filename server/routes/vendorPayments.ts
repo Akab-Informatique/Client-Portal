@@ -125,7 +125,7 @@ export const vendorPaymentRoutes = new Hono<AppEnv>()
 
   .patch("/recurring/:id", requirePermission("accounting.manage"), async (c) => {
     const id = zUuid.parse(c.req.param("id"));
-    const p = await body(c, zRecurring.partial());
+    const p = await body(c, zRecurring.extend({ frequency: zRecurring.shape.frequency.removeDefault() }).partial());
     const [row] = await db().update(schema.recurringPayments).set({ ...p, updatedAt: new Date() }).where(eq(schema.recurringPayments.id, id)).returning();
     if (!row) throw new HTTPException(404, { message: "not_found" });
     await audit(auth(c).user.id, "recurring_payment.updated", id, { fields: Object.keys(p) });

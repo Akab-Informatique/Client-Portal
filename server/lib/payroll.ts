@@ -88,7 +88,20 @@ export async function payrollTable(today: string): Promise<PayrollRow[]> {
  * What the forecast expects to pay each payday: every active staff member (not turned off in the plan) at the amount
  * fixed by hand, else their timesheet average, else the QuickBooks average. `estimated` when any of it is an average.
  */
-export async function plannedWeekly(today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" })): Promise<{ cents: number; people: number; estimated: boolean }> {
+export async function plannedWeekly(today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" })): Promise<{ cents: number; people: number; estimated: boolean; names: string[] }> {
   const rows = (await payrollTable(today)).filter((r) => r.active && r.expectedCents > 0);
-  return { cents: rows.reduce((x, r) => x + r.expectedCents, 0), people: rows.length, estimated: rows.some((r) => r.source !== "fixed") };
+  return { cents: rows.reduce((x, r) => x + r.expectedCents, 0), people: rows.length, estimated: rows.some((r) => r.source !== "fixed"), names: rows.map((r) => r.name) };
+}
+
+/** Does a payment name stand for one of these people (full name, first name alone, or first name + last initial; accents and case ignored)? */
+export function payrollNameMatcher(names: string[]): (name: string) => boolean {
+  const keys = new Set<string>();
+  for (const full of names) {
+    const parts = normName(full).split(" ").filter(Boolean);
+    if (!parts.length) continue;
+    keys.add(parts.join(" "));
+    keys.add(parts[0]);
+    if (parts.length > 1) keys.add(`${parts[0]} ${parts[parts.length - 1][0]}`);
+  }
+  return (name) => keys.has(normName(name));
 }

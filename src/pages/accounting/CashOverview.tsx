@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { money } from "@/pages/crm/shared";
 import { shortDate } from "@/pages/tickets/shared";
 
-type Category = "bills" | "recurring" | "detected" | "payroll" | "invoices" | "contracts" | "card" | "average";
+type Category = "bills" | "recurring" | "detected" | "payroll" | "invoices" | "contracts" | "card" | "average" | "sales_avg";
 type Ev = { kind: "in" | "out"; date: string; cents: number; label: string; ref: string | null; late: boolean; category?: Category; estimated?: boolean; card?: boolean; paidFrom?: string; detail?: { recurringCents: number; otherCents: number; byCategory: Record<string, number> } };
 type CardAcc = { id: string; label: string; kind: string; limitCents: number | null; balanceCents: number | null; balanceOn: string | null; pctUsed: number | null; afterNextPaymentCents: number | null };
 type Account = { id: string; name: string; balanceCents: number };
@@ -33,14 +33,73 @@ export type CashFlowData = {
   pendingDetections: number;
   cards: CardAcc[];
   cardPayment: { dueDay: number; next: { date: string; cents: number; recurringCents?: number; otherCents?: number } | null; avgNonRecurringCents: number };
+  salesAvg?: { monthlyCents: number; monthsCounted: number };
+  breakEven?: BreakEven;
   statements: { actualAvgOutCents: number; monthsCounted: number; forecastAvgOutCents: number };
   leftOut: { noAmount: number; noDay: number; noDueIn: number; noDueOut: number; beyondIn: number; beyondOut: number };
   month?: string;
   days?: FlowDay[];
 };
 
+type BreakEven = {
+  hourlyRate: number;
+  contracts: { monthlyCents: number; yearlyCents: number; perMonthCents: number; byClient: { clientId: string; name: string; monthlyCents: number; yearlyCents: number }[] };
+  months: { month: string; partial: boolean; expensesCents: number; contractsCents: number; gapCents: number; hoursNeeded: number; salesAvgCents: number; marginCents: number; status: "covered" | "ok" | "short" }[];
+  thisMonth: { month: string; status: "covered" | "ok" | "short"; spentCents: number; toComeCents: number; expensesCents: number; invoicedCents: number; contractsToComeCents: number; leftToSellCents: number; hoursLeft: number };
+};
+
+function BreakEvenCard({ b, avg, lang }: { b: BreakEven; avg: number; lang: string }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const th = b.thisMonth;
+  const tone = th.status === "covered" ? "border-emerald-500/40 bg-emerald-500/10" : th.status === "ok" ? "border-amber-500/40 bg-amber-500/10" : "border-red-500/40 bg-red-500/10";
+  return (
+    <section className={cn("rounded-2xl border p-4", tone)}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 className="font-display text-lg font-semibold">{t("cashFlow.be.title")}</h2>
+        <span className="text-sm font-medium">{t(`cashFlow.be.verdict.${th.status}`)}</span>
+      </div>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div><p className="text-xs text-muted-foreground">{t("cashFlow.be.expenses")}</p><p className="text-xl font-semibold">{money(th.expensesCents, lang)}</p></div>
+        <div><p className="text-xs text-muted-foreground">{t("cashFlow.be.contracts")}</p><p className="text-xl font-semibold">{money(b.contracts.perMonthCents, lang)}</p></div>
+        <div><p className="text-xs text-muted-foreground">{t("cashFlow.be.toSell")}</p><p className="text-xl font-semibold">{money(th.leftToSellCents, lang)}</p><p className="text-xs text-muted-foreground">{t("cashFlow.be.hours", { hours: th.hoursLeft, rate: b.hourlyRate })}</p></div>
+        <div><p className="text-xs text-muted-foreground">{t("cashFlow.be.avg")}</p><p className="text-xl font-semibold">{money(avg, lang)}</p></div>
+      </div>
+      <div className="mt-4 overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="text-xs text-muted-foreground"><tr>{["month", "exp", "con", "gap", "hrs", "avg", "margin"].map((k) => <th key={k} className={cn("px-2 py-1", k === "month" ? "text-left" : "text-right")}>{t(`cashFlow.be.col.${k}`)}</th>)}</tr></thead>
+          <tbody>
+            {b.months.map((r) => (
+              <tr key={r.month} className="border-t border-border/40">
+                <td className="px-2 py-1">{r.month}</td>
+                <td className="px-2 py-1 text-right">{money(r.expensesCents, lang)}</td>
+                <td className="px-2 py-1 text-right">{money(r.contractsCents, lang)}</td>
+                <td className="px-2 py-1 text-right">{money(r.gapCents, lang)}</td>
+                <td className="px-2 py-1 text-right">{r.hoursNeeded}</td>
+                <td className="px-2 py-1 text-right">{money(r.salesAvgCents, lang)}</td>
+                <td className={cn("px-2 py-1 text-right font-medium", r.status === "short" ? "text-red-400" : r.status === "ok" ? "text-amber-300" : "text-emerald-400")}>{money(r.marginCents, lang)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <button type="button" className="mt-3 text-sm underline" onClick={() => setOpen(!open)}>{t("cashFlow.be.byClient")} ({b.contracts.byClient.length})</button>
+      {open && (
+        <table className="mt-2 w-full text-sm">
+          <thead className="text-xs text-muted-foreground"><tr><th className="px-2 py-1 text-left">{t("cashFlow.be.client")}</th><th className="px-2 py-1 text-right">{t("cashFlow.be.monthly")}</th><th className="px-2 py-1 text-right">{t("cashFlow.be.yearly")}</th><th className="px-2 py-1 text-right">{t("cashFlow.be.sum")}</th></tr></thead>
+          <tbody>
+            {b.contracts.byClient.map((c) => (
+              <tr key={c.clientId} className="border-t border-border/40"><td className="px-2 py-1">{c.name}</td><td className="px-2 py-1 text-right">{money(c.monthlyCents, lang)}</td><td className="px-2 py-1 text-right">{money(c.yearlyCents, lang)}</td><td className="px-2 py-1 text-right">{money(Math.round(c.monthlyCents + c.yearlyCents / 12), lang)}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </section>
+  );
+}
+
 export const CASH_KEY = ["cash-flow", "overview"];
-const CATS: Category[] = ["bills", "recurring", "detected", "payroll", "invoices", "contracts", "card", "average"];
+const CATS: Category[] = ["bills", "recurring", "detected", "payroll", "invoices", "contracts", "card", "average", "sales_avg"];
 const pad = (n: number) => String(n).padStart(2, "0");
 
 const useLocale = () => {
@@ -102,6 +161,7 @@ export function CashOverview() {
 
   return (
     <div className="space-y-6">
+      {d.breakEven && <BreakEvenCard b={d.breakEven} avg={d.salesAvg?.monthlyCents ?? 0} lang={lang} />}
       <div className="grid items-stretch gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
         <section className="glass flex flex-col gap-3 rounded-2xl border p-5">
           <div className="flex items-start justify-between gap-3">
@@ -190,6 +250,9 @@ export function CashOverview() {
         </section>
       )}
 
+      {d.salesAvg && d.salesAvg.monthlyCents > 0 && (
+        <p className="rounded-2xl border p-3 text-sm text-muted-foreground">{t("cashFlow.salesAvgLine", { amount: money(d.salesAvg.monthlyCents, lang), months: d.salesAvg.monthsCounted })}</p>
+      )}
       {d.statements.monthsCounted > 0 && (
         <p className={cn("rounded-2xl border p-3 text-sm", d.statements.actualAvgOutCents - d.statements.forecastAvgOutCents > 200_000 ? "border-amber-500/40 bg-amber-500/10 text-amber-200" : "text-muted-foreground")}>
           {t("cashFlow.statementsLine", { actual: money(d.statements.actualAvgOutCents, lang), months: d.statements.monthsCounted, forecast: money(d.statements.forecastAvgOutCents, lang) })}
