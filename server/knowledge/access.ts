@@ -93,6 +93,7 @@ export const SECTION_ACCESS: Record<string, string[]> = {
   "Sidebar favourites (latest)": ["assistant.use"],
   // API keys are for administrators only
   "API keys for outside tools (Grok…) (latest)": ["admin.integrations"],
+  "AKAB ITDR (Mes outils TI › AKAB ITDR) (latest)": ["itdr.view", "admin.integrations"],
   "Mes outils TI › Console UniFi (latest)": ["unifi.view", "admin.integrations"],
   "Uniview — Datto Backup portal (Mes outils TI › Uniview) (latest)": ["uniview.view", "admin.integrations"],
   "HexaLink AI (latest)": ["graphify.view"],

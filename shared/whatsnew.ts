@@ -8,6 +8,22 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-07.itdr",
+    date: "2026-12-07",
+    sections: [
+      {
+        fr: "Consoles TI",
+        en: "IT consoles",
+        items: [
+          {
+            fr: "Nouvelle console AKAB ITDR : surveillance des identités Microsoft 365 (connexions, MFA, règles de boîte, consentements d'applications, politiques d'accès conditionnel) avec alertes, score de posture et actions de réponse (fermer les sessions, désactiver, réinitialiser). Notre locataire d'abord, puis ceux des clients que l'on peut lier et choisir.",
+            en: "New AKAB ITDR console: Microsoft 365 identity monitoring (sign-ins, MFA, inbox rules, app consents, Conditional Access) with alerts, a posture score and response actions (revoke sessions, disable, reset). Our tenant first, then the clients' tenants, which can be linked and picked.",
+          },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-06.cf5",
     date: "2026-12-06",
     sections: [

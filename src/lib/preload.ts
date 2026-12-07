@@ -23,6 +23,7 @@ export const pageLoaders = {
   projects: () => import("@/pages/projects/ProjectsPage"),
   outlook: () => import("@/pages/outlook/OutlookPage"),
   vault: () => import("@/pages/vault/VaultPage"),
+  itdr: () => import("@/pages/itdr/ItdrPage"),
   unifi: () => import("@/pages/unifi/UnifiPage"),
   graphify: () => import("@/pages/graphify/GraphifyPage"),
   inky: () => import("@/pages/inky/InkyPage"),

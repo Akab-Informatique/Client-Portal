@@ -1,0 +1,192 @@
+/**
+ * AKAB ITDR (Identity Threat Detection and Response) — the contract shared by the collector, the detections, the API and the screens.
+ * Everything here is plain data: no secret, no token. A "tenant" is a Microsoft 365 / Entra tenant being watched: AKAB's own (`own`),
+ * then the clients' (`linked`, each with ITS OWN app registration, sealed on the server and never sent back).
+ */
+
+export const OWN_TENANT = "own";
+
+export type Severity = "critical" | "high" | "medium" | "low" | "info";
+export const SEVERITIES: Severity[] = ["critical", "high", "medium", "low", "info"];
+export type AlertStatus = "open" | "ack" | "resolved" | "false_positive";
+
+/** What a detection looks for (the key is stable: it is stored and has its own FR/EN text under `itdr.kinds.<key>`) */
+export const DETECTION_KINDS = [
+  "impossible_travel", // two sign-ins too far apart for the time between them
+  "new_country", // a first sign-in from a country the user never used in the window
+  "password_spray", // many failed sign-ins on many accounts from one address
+  "brute_force", // many failed sign-ins on one account
+  "legacy_auth", // a successful sign-in through a protocol that cannot do MFA
+  "mfa_method_added", // an authentication method was added / changed
+  "mfa_disabled_admin", // a privileged account with no strong MFA
+  "admin_role_assigned", // someone entered a privileged directory role
+  "inbox_rule_forward", // an inbox rule forwards / redirects / deletes (classic business-email-compromise)
+  "oauth_risky_consent", // an app got broad delegated permissions
+  "conditional_access_changed", // a CA policy was created / disabled / deleted
+  "risky_user", // Microsoft's own risk flag on a user (Entra ID Protection)
+  "risky_signin", // Microsoft's own risk detection on a sign-in
+  "user_created_admin", // a new account that took a privileged role within days
+  "token_anomaly", // sign-in from an anonymizer / anomalous token, reported by Microsoft
+] as const;
+export type DetectionKind = (typeof DETECTION_KINDS)[number];
+
+/** What a response action does (all go through POST /api/itdr/tenants/:t/users/:id/actions/:action and are audited) */
+export const RESPONSE_ACTIONS = [
+  "revoke_sessions", // sign the user out everywhere (revokeSignInSessions)
+  "disable_account", // accountEnabled = false
+  "enable_account", // accountEnabled = true
+  "force_password_change", // reset to a temporary password, change at next sign-in (shown once, never stored)
+  "confirm_compromised", // tell Entra ID Protection the user is compromised
+  "dismiss_risk", // tell Entra ID Protection the risk is dismissed
+  "delete_inbox_rule", // remove one inbox rule (body: ruleId)
+] as const;
+export type ResponseAction = (typeof RESPONSE_ACTIONS)[number];
+
+/** A sign-in, trimmed to what the screens and the detections need (kept 30 days) */
+export type SignIn = {
+  id: string; // the Graph sign-in id
+  at: string; // ISO
+  userId: string;
+  upn: string;
+  app: string;
+  ip: string;
+  country: string; // ISO 2 letters, "" when unknown
+  city: string;
+  lat: number | null;
+  lon: number | null;
+  ok: boolean;
+  errorCode: number;
+  failure: string; // short reason, "" on success
+  client: string; // clientAppUsed ("Browser", "IMAP4", "Exchange ActiveSync"…)
+  mfa: boolean | null; // did the sign-in satisfy MFA (null = unknown)
+  riskLevel: string; // none | low | medium | high
+  device: string; // "Windows 11 · Chrome"
+  compliant: boolean | null;
+};
+
+export type DirUser = {
+  id: string;
+  upn: string;
+  name: string;
+  enabled: boolean;
+  createdAt: string;
+  lastSignInAt: string | null;
+  isGuest: boolean;
+  /** directory roles held (names), privileged ones only matter */
+  roles: string[];
+  /** MFA strong method registered (authenticator, FIDO2, Windows Hello, phone…) */
+  mfaRegistered: boolean | null;
+  methods: string[];
+  riskLevel: "none" | "low" | "medium" | "high" | "unknown";
+  riskState: string;
+};
+
+export type AuditEvent = { id: string; at: string; activity: string; category: string; actor: string; target: string; targetType: string; result: string; detail: Record<string, unknown> };
+
+export type InboxRule = { id: string; userId: string; upn: string; name: string; enabled: boolean; forwardTo: string[]; redirectTo: string[]; deletes: boolean; markRead: boolean; moveTo: string };
+
+export type OAuthGrant = { id: string; app: string; appId: string; user: string; scopes: string[]; consentType: "AllPrincipals" | "Principal"; publisherVerified: boolean | null };
+
+export type CaPolicy = { id: string; name: string; state: "enabled" | "disabled" | "enabledForReportingButNotEnforced"; blocksLegacy: boolean; requiresMfa: boolean; appliesToAll: boolean };
+
+/** What a probe found about Graph permissions: which data this tenant lets us read (so the screen can say what is missing) */
+export type Capability = "users" | "signins" | "audit" | "risk" | "methods" | "mail_rules" | "policies" | "apps" | "roles" | "actions";
+export const CAPABILITIES: Capability[] = ["users", "signins", "audit", "risk", "methods", "mail_rules", "policies", "apps", "roles", "actions"];
+export type CapabilityState = { ok: boolean; error?: string };
+
+export type AlertView = {
+  id: string;
+  tenantId: string;
+  kind: DetectionKind;
+  severity: Severity;
+  status: AlertStatus;
+  title: string; // already worded by the server in French (the screen also has `itdr.kinds.<kind>` for the label)
+  userId: string | null;
+  upn: string | null;
+  detail: Record<string, unknown>; // evidence: ips, countries, rule, app, times…
+  firstSeenAt: string;
+  lastSeenAt: string;
+  count: number;
+  note: string | null;
+  handledBy: string | null;
+  handledAt: string | null;
+};
+
+export type PostureCheck = {
+  key: string; // stable, text under `itdr.posture.<key>`
+  status: "pass" | "warn" | "fail" | "unknown";
+  /** 0..100 weight of this check in the score */
+  weight: number;
+  /** numbers shown beside the check, e.g. { admins: 4, withoutMfa: 1 } */
+  facts: Record<string, number | string>;
+};
+
+export type TenantView = {
+  id: string; // OWN_TENANT or a uuid
+  name: string;
+  kind: "own" | "linked";
+  clientId: string | null;
+  clientName: string | null;
+  tenantId: string | null; // Entra directory id (not secret)
+  domain: string | null;
+  enabled: boolean;
+  ready: boolean;
+  capabilities: Partial<Record<Capability, CapabilityState>>;
+  lastCollectAt: string | null;
+  lastError: string | null;
+  openAlerts: number;
+  criticalAlerts: number;
+  score: number | null;
+};
+
+export type Overview = {
+  tenant: TenantView;
+  score: number | null;
+  checks: PostureCheck[];
+  counts: { users: number; enabled: number; guests: number; admins: number; mfaRegistered: number; riskyUsers: number; signIns24h: number; failed24h: number; legacy24h: number };
+  alertsBySeverity: Record<Severity, number>;
+  /** per day, last 14 days (oldest first) */
+  trend: { day: string; signIns: number; failed: number; alerts: number }[];
+  countries: { country: string; signIns: number; failed: number }[];
+  latestAlerts: AlertView[];
+};
+
+/** A Microsoft permission an ITDR app registration needs (shown on the "link a tenant" screen, never hard-coded in the UI) */
+export const REQUIRED_APP_PERMISSIONS: { capability: Capability; permission: string; needs?: string }[] = [
+  { capability: "users", permission: "User.Read.All" },
+  { capability: "users", permission: "Directory.Read.All" },
+  { capability: "roles", permission: "RoleManagement.Read.Directory" },
+  { capability: "signins", permission: "AuditLog.Read.All", needs: "Entra ID P1" },
+  { capability: "audit", permission: "AuditLog.Read.All" },
+  { capability: "risk", permission: "IdentityRiskyUser.Read.All", needs: "Entra ID P2" },
+  { capability: "risk", permission: "IdentityRiskEvent.Read.All", needs: "Entra ID P2" },
+  { capability: "methods", permission: "UserAuthenticationMethod.Read.All" },
+  { capability: "methods", permission: "Reports.Read.All" },
+  { capability: "mail_rules", permission: "MailboxSettings.Read" },
+  { capability: "policies", permission: "Policy.Read.All" },
+  { capability: "apps", permission: "Application.Read.All" },
+  { capability: "actions", permission: "User.ReadWrite.All" },
+  { capability: "actions", permission: "User.RevokeSessions.All" },
+  { capability: "actions", permission: "IdentityRiskyUser.ReadWrite.All", needs: "Entra ID P2" },
+  { capability: "actions", permission: "MailboxSettings.ReadWrite" },
+];
+
+/** Privileged directory roles: an account holding one is watched more closely */
+export const PRIVILEGED_ROLES = [
+  "Global Administrator",
+  "Privileged Role Administrator",
+  "Privileged Authentication Administrator",
+  "Security Administrator",
+  "Exchange Administrator",
+  "SharePoint Administrator",
+  "User Administrator",
+  "Application Administrator",
+  "Cloud Application Administrator",
+  "Conditional Access Administrator",
+  "Authentication Administrator",
+  "Helpdesk Administrator",
+  "Billing Administrator",
+];
+
+/** Legacy protocols (no MFA possible) as Graph names them in clientAppUsed */
+export const LEGACY_CLIENTS = ["IMAP4", "POP3", "SMTP", "Authenticated SMTP", "Exchange ActiveSync", "Exchange Web Services", "Offline Address Book", "Other clients", "MAPI Over HTTP", "Outlook Anywhere (RPC over HTTP)", "AutoDiscover", "Exchange Online PowerShell", "Reporting Web Services"];

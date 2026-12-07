@@ -74,6 +74,7 @@ export const STAFF_MODULES: NavModule[] = [
   { key: "reports", path: "/reports", labelKey: "nav.reports", icon: BarChart3, section: "management", permission: "reports.view" },
   { key: "meetings", path: "/meetings", labelKey: "nav.meetings", icon: CalendarCheck, section: "team", permission: "meetings.view" },
   { key: "breakroom", path: "/breakroom", labelKey: "nav.breakroom", icon: Coffee, section: "team", permission: "breakroom.use" },
+  { key: "itdr", path: "/it/itdr", labelKey: "nav.itdr", icon: ShieldAlert, section: "ittools", permission: "itdr.view" },
   { key: "unifi", path: "/it/unifi", labelKey: "nav.unifi", icon: Network, section: "ittools", permission: "unifi.view" },
   { key: "uniview", path: "/it/uniview", labelKey: "nav.uniview", icon: DatabaseBackup, section: "ittools", permission: "uniview.view" },
   { key: "inky", path: "/it/inky", labelKey: "nav.inky", icon: MailWarning, section: "ittools", permission: "inky.view" },

@@ -1,4 +1,4 @@
-import { randomInt } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 
 /**
  * A company's own Microsoft 365 tenant, reached with ITS Entra app registration (client credentials: tenant ID, application ID, secret).
@@ -20,7 +20,7 @@ const tokens = new Map<string, { token: string; until: number }>();
 
 export async function m365Token(c: M365Creds): Promise<string> {
   if (!TENANT.test(c.tenantId ?? "")) throw new M365Error("bad_tenant", 400);
-  const cacheKey = `${c.tenantId}|${c.clientId}`;
+  const cacheKey = `${c.tenantId}|${c.clientId}|${createHash("sha256").update(c.clientSecret ?? "").digest("hex").slice(0, 16)}`;
   const hit = tokens.get(cacheKey);
   if (hit && hit.until > Date.now()) return hit.token;
   const res = await fetch(`https://login.microsoftonline.com/${encodeURIComponent(c.tenantId!)}/oauth2/v2.0/token`, {

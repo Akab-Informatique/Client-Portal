@@ -59,6 +59,7 @@ import { kbRoutes } from "./routes/kb.ts";
 import { searchRoutes } from "./routes/search.ts";
 import { dattoAdminRoutes, rmmDeviceRoutes } from "./routes/rmmDatto.ts";
 import { unifiAdminRoutes, unifiRoutes } from "./routes/unifi.ts";
+import { itdrRoutes } from "./routes/itdr.ts";
 import { vendorInvoiceRoutes } from "./routes/vendorInvoices.ts";
 import { graphifyRoutes } from "./routes/graphify.ts";
 import { inkyAdminRoutes, inkyRoutes } from "./routes/inky.ts";
@@ -183,6 +184,7 @@ export function createApp() {
   api.route("/admin/unifi", unifiAdminRoutes);
   api.route("/vendor-invoices", vendorInvoiceRoutes);
   api.route("/unifi", unifiRoutes);
+  api.route("/itdr", itdrRoutes);
   api.route("/admin/inky", inkyAdminRoutes);
   api.route("/admin/inky-ms", inkyQuarantineAdminRoutes);
   api.route("/inky/ms", inkyQuarantineRoutes);

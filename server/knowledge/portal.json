@@ -1408,6 +1408,27 @@
    ]
   },
   {
+   "id": "akab-itdr-mes-outils-ti-akab-itdr-latest-1",
+   "title": "AKAB ITDR (Mes outils TI › AKAB ITDR) (latest)",
+   "heading": "AKAB ITDR (Mes outils TI › AKAB ITDR) (latest)",
+   "text": "Our own Identity Threat Detection and Response console for Microsoft 365 / Entra (`/it/itdr`; rights `itdr.view` — technicians —, `itdr.respond` (handle alerts, act on accounts) and `itdr.manage` (link / remove tenants) — administrators). Plan and API contract: `docs/itdr-plan.md`; types `shared/itdr.ts`; tables `itdr_tenants`, `itdr_signins` (30 days), `itdr_alerts`, `itdr_snapshots` (migration `0224`); server `server/lib/itdr/` (`graph.ts` Graph reads and actions, `tenants.ts`, `collect.ts`, `detect.ts`, `posture.ts`, `actions.ts`, `demo.ts`), routes `server/routes/itdr.ts` at `/api/itdr`; UI `src/pages/itdr/`; texts `src/i18n/itdr.ts` + `itdrIdentity.ts`; tests `tests/itdr.test.ts`, `tests/itdrDetect.test.ts`.\n- **Tenants**: AKAB's own (`own`, the organisation access of Admin › Intégrations › Microsoft 365) first; clients' tenants are **linked** with THEIR OWN app registration (tenant id, application id, secret sealed, never sent back; `itdr_tenants`) and picked in the header switcher to see their dashboard and manage their accounts. Outside production with no real tenant, sample data (`demoData`) shows the page filled.\n- **Collector** (`itdrTick` every 15 min and 45 s after start, one tenant at a time): reads users + roles + MFA registration + risk, sign-ins (7 days the first run, then incremental), directory audit, inbox rules (privileged and risky users, plus a rotating sample), OAuth grants, Conditional Access policies; each source **fails soft** (`capabilities` says what a tenant can give: sign-in logs need Entra ID P1, risk P2); runs the detections and the posture; one alert per fingerprint (seen again = count + 1; `false_positive` never reopened).\n- **Detections** (own rules, pure functions in `detect.ts`): impossible travel, new country, password spray, brute force, legacy protocol sign-in, MFA method added, privileged account without MFA, privileged role assigned, malicious inbox rule (external forward = critical), risky OAuth consent, Conditional Access changed, Entra risky user / sign-in, new account made admin, token anomaly. **Posture** score 0–100 from 11 weighted checks; a check whose data is unavailable is \"unknown\" and left out of the score.\n- **Response** (`itdr.respond`, `POST /api/itdr/tenants/:t/users/:id/actions/:action`, `confirm: true`, 60 an hour, audited `itdr.action`): revoke sessions, disable / enable, force password change (temporary password shown once, never stored or audited), confirm compromised / dismiss risk, delete an inbox rule. Refuses the signed-in person's own account (`self_action`) and break-glass-looking accounts unless `force`.\n- **Link a client tenant**: in the client's Entra create an app registration, add the application permissions listed in the Locataires tab (`REQUIRED_APP_PERMISSIONS`), grant admin consent, create a secret. **Not tried against a real tenant**: the Graph calls were built from the documented shapes and tested with mocks / demo data only; check the first real collection (capabilities tell what is missing).",
+   "requires": [
+    "itdr.view",
+    "admin.integrations"
+   ],
+   "restrictTo": [
+    [
+     "admin.integrations"
+    ],
+    [
+     "admin.integrations"
+    ],
+    [
+     "admin.integrations"
+    ]
+   ]
+  },
+  {
    "id": "newsletter-gestion-infolettre-latest-1",
    "title": "Newsletter (Gestion › Infolettre) (latest)",
    "heading": "Newsletter (Gestion › Infolettre) (latest)",

@@ -436,6 +436,7 @@ const en: Dict = {
     myItTools: "IT consoles",
     ai: "AI",
     graphify: "HexaLink AI",
+    itdr: "AKAB ITDR",
     unifi: "UniFi console",
     uniview: "Uniview",
     inky: "INKY",

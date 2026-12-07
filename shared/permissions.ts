@@ -217,6 +217,16 @@ export const MODULES = [
     ],
   },
   {
+    key: "itdr",
+    audience: "staff",
+    label: { fr: "AKAB ITDR", en: "AKAB ITDR" },
+    permissions: [
+      { key: "itdr.view", label: { fr: "Voir AKAB ITDR", en: "See AKAB ITDR" }, description: { fr: "Lire les alertes, identités, connexions et la posture de sécurité des locataires Microsoft 365 surveillés (le nôtre et ceux des clients liés)", en: "Read the alerts, identities, sign-ins and security posture of the watched Microsoft 365 tenants (ours and the linked clients')" } },
+      { key: "itdr.respond", label: { fr: "Répondre aux menaces (ITDR)", en: "Respond to threats (ITDR)" }, description: { fr: "Traiter les alertes et agir sur un compte : fermer les sessions, désactiver, réinitialiser le mot de passe, confirmer ou rejeter le risque, supprimer une règle de boîte", en: "Handle alerts and act on an account: revoke sessions, disable, reset the password, confirm or dismiss the risk, delete an inbox rule" } },
+      { key: "itdr.manage", label: { fr: "Gérer les locataires ITDR", en: "Manage ITDR tenants" }, description: { fr: "Lier, tester, activer et retirer le locataire Microsoft 365 d'un client (inscription d'application et secret)", en: "Link, test, enable and remove a client's Microsoft 365 tenant (app registration and secret)" } },
+    ],
+  },
+  {
     key: "graphify",
     audience: "staff",
     label: { fr: "HexaLink AI", en: "HexaLink AI" },
@@ -836,7 +846,7 @@ export type ModuleKey = (typeof MODULES)[number]["key"];
 export const ACCESS_LAYOUT: { key: string; audience: Audience; label: Localized; modules: ModuleKey[] }[] = [
   { key: "team", audience: "staff", label: { fr: "Équipe", en: "Team" }, modules: ["dashboard", "meetings", "breakroom", "tv"] },
   { key: "tools", audience: "staff", label: { fr: "Utilitaires", en: "Utilities" }, modules: ["outlook", "timesheets", "chat", "sops", "kb", "assistant"] },
-  { key: "ittools", audience: "staff", label: { fr: "Consoles TI", en: "IT consoles" }, modules: ["unifi", "uniview", "inky", "vault"] },
+  { key: "ittools", audience: "staff", label: { fr: "Consoles TI", en: "IT consoles" }, modules: ["itdr", "unifi", "uniview", "inky", "vault"] },
   { key: "ai", audience: "staff", label: { fr: "IA", en: "AI" }, modules: ["graphify"] },
   { key: "command", audience: "staff", label: { fr: "Centre de commande", en: "Command center" }, modules: ["messages", "tickets", "pipeline", "projects", "proj", "sms", "phone"] },
   { key: "management", audience: "staff", label: { fr: "Gestion", en: "Management" }, modules: ["crm", "clientview", "store", "services", "reports", "hr"] },
@@ -874,7 +884,7 @@ export const MASTER_ROLE = "administrator";
  * the portal (roles and rights, secrets of the integrations and mail server,
  * anyone's mailbox or calendar).
  */
-export const MASTER_ONLY: readonly PermissionKey[] = ["admin.roles", "admin.integrations", "admin.email", "admin.o365", "outlook.anyMailbox", "admin.staff", "admin.clients", "clientview.use"];
+export const MASTER_ONLY: readonly PermissionKey[] = ["admin.roles", "admin.integrations", "admin.email", "admin.o365", "outlook.anyMailbox", "admin.staff", "admin.clients", "clientview.use", "itdr.manage"];
 
 /** Predefined roles, created on first start. System roles cannot be deleted. */
 export const SYSTEM_ROLES: Array<{
@@ -912,6 +922,7 @@ export const SYSTEM_ROLES: Array<{
     permissions: [
       "dashboard.view",
       "tv.view",
+      "itdr.view",
       "unifi.view",
       "uniview.view",
       "inky.view",

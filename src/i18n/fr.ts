@@ -434,6 +434,7 @@ const fr = {
     myItTools: "Consoles TI",
     ai: "IA",
     graphify: "HexaLink AI",
+    itdr: "AKAB ITDR",
     unifi: "Console UniFi",
     uniview: "Uniview",
     inky: "INKY",

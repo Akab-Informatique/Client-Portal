@@ -1569,6 +1569,13 @@
       "when": 1796600300000,
       "tag": "0223_flimsy_ogun",
       "breakpoints": true
+    },
+    {
+      "idx": 224,
+      "version": "7",
+      "when": 1796665563238,
+      "tag": "0224_brief_princess_powerful",
+      "breakpoints": true
     }
   ]
 }

@@ -12,6 +12,7 @@ import { quickbooksTick } from "./lib/quickbooks.ts";
 import { itcloudTick } from "./lib/itcloud.ts";
 import { obsidianTick } from "./lib/obsidianVault.ts";
 import { univiewTick } from "./lib/univiewAuto.ts";
+import { itdrTick } from "./lib/itdr/collect.ts";
 import { dattoTick } from "./lib/dattoRmm.ts";
 import { godaddyTick } from "./lib/godaddy.ts";
 import { runInvoiceInbox } from "./lib/vendorInvoices.ts";
@@ -53,6 +54,8 @@ setInterval(() => void quickbooksTick(), 15 * 60_000).unref();
 // HexaLink: the graph rebuilt from the Obsidian vault (LiveSync CouchDB)
 setInterval(() => void obsidianTick().catch((e) => console.warn("[obsidian] tick:", e instanceof Error ? e.message : e)), 5 * 60_000).unref();
 setInterval(() => void univiewTick().catch((e) => console.warn("[uniview] tick:", e instanceof Error ? e.message : e)), 30 * 60_000).unref();
+setInterval(() => void itdrTick().catch((e) => console.warn("[itdr] tick:", e instanceof Error ? e.message : e)), 15 * 60_000).unref();
+setTimeout(() => void itdrTick().catch((e) => console.warn("[itdr] first run:", e instanceof Error ? e.message : e)), 45_000).unref();
 setInterval(() => void itcloudTick().catch((e) => console.warn("[itcloud] tick:", e instanceof Error ? e.message : e)), 15 * 60_000).unref();
 // Datto RMM: the devices of the matched sites, read only
 setInterval(() => void godaddyTick().catch((e) => console.warn("[godaddy] tick:", e instanceof Error ? e.message : e)), 30 * 60_000).unref();

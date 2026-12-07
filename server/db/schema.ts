@@ -4421,3 +4421,86 @@ export const graphifyGraphs = pgTable("graphify_graphs", {
   uploadedBy: uuid("uploaded_by").references(() => users.id, { onDelete: "set null" }),
   uploadedAt: timestamp("uploaded_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+// ── AKAB ITDR (identity threat detection and response; shared/itdr.ts) ──────────────────────────────────────────
+/** A linked Microsoft 365 tenant watched by ITDR (the own tenant, AKAB's, is virtual: it uses the organisation access of Admin › Intégrations › Microsoft 365) */
+export const itdrTenants = pgTable(
+  "itdr_tenants",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    clientId: uuid("client_id").references(() => clients.id, { onDelete: "set null" }),
+    /** Entra directory (tenant) id and the application (client) id of the app registration made for ITDR in that tenant */
+    tenantId: text("tenant_id").notNull(),
+    appId: text("app_id").notNull(),
+    /** the app's secret, sealed with APP_SECRET, never sent back */
+    secret: text("secret").notNull(),
+    domain: text("domain"),
+    enabled: boolean("enabled").notNull().default(true),
+    capabilities: jsonb("capabilities").$type<Record<string, { ok: boolean; error?: string }>>().notNull().default({}),
+    lastCollectAt: timestamp("last_collect_at", { withTimezone: true }),
+    lastError: text("last_error"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: created(),
+  },
+  (t) => [uniqueIndex("itdr_tenants_tenant_uq").on(t.tenantId)],
+);
+
+/** Sign-ins kept 30 days (tenant = "own" or an itdr_tenants id) */
+export const itdrSignins = pgTable(
+  "itdr_signins",
+  {
+    tenant: text("tenant").notNull(),
+    id: text("id").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull(),
+    userId: text("user_id").notNull(),
+    upn: text("upn").notNull(),
+    data: jsonb("data").$type<Record<string, unknown>>().notNull(),
+    ok: boolean("ok").notNull(),
+    country: text("country").notNull().default(""),
+    ip: text("ip").notNull().default(""),
+  },
+  (t) => [primaryKey({ columns: [t.tenant, t.id] }), index("itdr_signins_user_idx").on(t.tenant, t.userId, t.at), index("itdr_signins_at_idx").on(t.tenant, t.at)],
+);
+
+/** Alerts raised by the detections (one per fingerprint while it lasts; seen again = count + 1, last seen moves) */
+export const itdrAlerts = pgTable(
+  "itdr_alerts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    tenant: text("tenant").notNull(),
+    kind: text("kind").notNull(),
+    severity: text("severity").notNull(),
+    /** open | ack | resolved | false_positive */
+    status: text("status").notNull().default("open"),
+    title: text("title").notNull(),
+    userId: text("user_id"),
+    upn: text("upn"),
+    detail: jsonb("detail").$type<Record<string, unknown>>().notNull().default({}),
+    fingerprint: text("fingerprint").notNull(),
+    count: integer("count").notNull().default(1),
+    firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+    note: text("note"),
+    handledBy: uuid("handled_by").references(() => users.id, { onDelete: "set null" }),
+    handledAt: timestamp("handled_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("itdr_alerts_fp_uq").on(t.tenant, t.fingerprint), index("itdr_alerts_status_idx").on(t.tenant, t.status, t.lastSeenAt)],
+);
+
+/** The last full picture of a tenant (users, roles, posture, rules, apps, policies) and the daily history for the trend */
+export const itdrSnapshots = pgTable(
+  "itdr_snapshots",
+  {
+    tenant: text("tenant").primaryKey(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    users: jsonb("users").$type<unknown[]>().notNull().default([]),
+    rules: jsonb("rules").$type<unknown[]>().notNull().default([]),
+    grants: jsonb("grants").$type<unknown[]>().notNull().default([]),
+    policies: jsonb("policies").$type<unknown[]>().notNull().default([]),
+    checks: jsonb("checks").$type<unknown[]>().notNull().default([]),
+    score: integer("score"),
+    /** cursor of the collector: last sign-in / audit time read */
+    cursor: jsonb("cursor").$type<Record<string, string>>().notNull().default({}),
+  },
+);
