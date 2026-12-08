@@ -128,8 +128,7 @@ export function HexaPulsePage() {
           <Activity className="size-5" />
         </span>
         <div className="min-w-0 flex-1">
-          <h1 className="font-display text-2xl font-semibold">{t("hexapulse.title")}</h1>
-          <p className="text-sm text-muted-foreground">{t("hexapulse.subtitle")}</p>
+          <h1 title={t("hexapulse.subtitle")} className="font-display text-2xl font-semibold">{t("hexapulse.title")}</h1>
         </div>
         <Select value={client} onValueChange={(v) => setParam("client", v)}>
           <SelectTrigger className="w-64" aria-label={t("hexapulse.client")}>
@@ -166,7 +165,7 @@ export function HexaPulsePage() {
           </div>
           <span className={cn("ml-auto size-2.5 rounded-full", data?.datto.connected ? "bg-emerald-400" : "bg-muted-foreground/50")} />
         </div>
-        <div className="glass flex items-center gap-3 rounded-2xl border px-4 py-3">
+        <div title={t("hexapulse.agentSoon")} className="glass flex items-center gap-3 rounded-2xl border px-4 py-3">
           <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-[image:var(--grad-gold)] text-sm font-bold text-[#1a1204]">H</span>
           <div className="min-w-0">
             <p className="text-sm font-medium">{t("hexapulse.status.agent")}</p>
@@ -254,7 +253,6 @@ export function HexaPulsePage() {
               })}
             </>
           )}
-          {data && data.agents === 0 && <p className="text-center text-xs text-muted-foreground">{t("hexapulse.agentSoon")}</p>}
         </>
       )}
 
