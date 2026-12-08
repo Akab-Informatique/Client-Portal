@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, Check, Copy, ExternalLink, Hourglass, Laptop, Loader2, MonitorPlay, MonitorSmartphone, Plus, RefreshCw, Search, Server, Trash2 } from "lucide-react";
+import { Activity, ArrowRightLeft, Check, Copy, ExternalLink, Hourglass, KeyRound, ShieldCheck, Laptop, Loader2, MonitorPlay, MonitorSmartphone, Plus, RefreshCw, Search, Server, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -270,6 +270,7 @@ function Detail({ d, onGone }: { d: Device; onGone: () => void }) {
   const { t } = useTranslation();
   const can = useCan();
   const qc = useQueryClient();
+  const [moving, setMoving] = useState(false);
   const remove = useMutation({
     mutationFn: () => api.del(`/hexapulse/agents/${d.agent?.id}`),
     onSuccess: () => {
@@ -332,6 +333,11 @@ function Detail({ d, onGone }: { d: Device; onGone: () => void }) {
             </Button>
           )}
           {d.agent && can("hexapulse.manage") && (
+            <Button size="sm" variant="outline" onClick={() => setMoving(true)}>
+              <ArrowRightLeft className="size-4" /> {t("hexapulse.move.button")}
+            </Button>
+          )}
+          {d.agent && can("hexapulse.manage") && (
             <Button size="sm" variant="ghost" className="text-red-300 hover:text-red-200" disabled={remove.isPending} onClick={() => window.confirm(t("hexapulse.remove.confirm", { name: d.hostname })) && remove.mutate()}>
               <Trash2 className="size-4" /> {t("hexapulse.remove.button")}
             </Button>
@@ -344,6 +350,7 @@ function Detail({ d, onGone }: { d: Device; onGone: () => void }) {
         </div>
       </div>
 
+      {d.agent && <MoveDevice open={moving} onClose={() => setMoving(false)} agentId={d.agent.id} hostname={d.hostname} currentClientId={d.clientId} onMoved={onGone} />}
       {d.pending && (
         <section className="rounded-2xl border border-amber-400/40 bg-amber-400/10 p-4 text-sm text-amber-200">
           <p className="flex items-center gap-2 font-medium"><Hourglass className="size-4" /> {t("hexapulse.pending.title")}</p>
@@ -379,6 +386,14 @@ function Detail({ d, onGone }: { d: Device; onGone: () => void }) {
           </dl>
         </section>
       ))}
+      <section title={t("hexapulse.elevate.tip")} className="glass flex items-center gap-3 rounded-2xl border border-dashed p-4">
+        <ShieldCheck className="size-5 text-muted-foreground" />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium">{t("hexapulse.elevate.title")}</p>
+          <p className="text-xs text-muted-foreground">{t("hexapulse.elevate.state")}</p>
+        </div>
+        <Button size="sm" variant="outline" disabled>{t("hexapulse.elevate.rules")}</Button>
+      </section>
       <p className="text-xs text-muted-foreground">{d.agent ? t("hexapulse.detail.conflict") : t("hexapulse.detail.onlyDatto")}</p>
     </div>
   );
@@ -391,6 +406,7 @@ function AddDevice({ open, onClose, defaultClient, publicUrl }: { open: boolean;
   const [clientId, setClientId] = useState(defaultClient);
   const [hostname, setHostname] = useState("");
   const [platform, setPlatform] = useState("Windows");
+  const [mode, setMode] = useState<"one" | "many">("one");
   const [made, setMade] = useState<{ code: string; server: string; expiresAt: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const clients = useQuery({ queryKey: ["hexapulse", "clients"], queryFn: () => api.get<{ clients: { id: string; name: string }[] }>("/hexapulse/clients"), enabled: open, staleTime: 60_000 });
@@ -416,7 +432,16 @@ function AddDevice({ open, onClose, defaultClient, publicUrl }: { open: boolean;
           <DialogTitle>{t("hexapulse.add.title")}</DialogTitle>
           <DialogDescription>{t("hexapulse.add.help")}</DialogDescription>
         </DialogHeader>
-        {!made ? (
+        <div className="flex gap-1 rounded-xl border bg-card/40 p-1" role="group">
+          {(["one", "many"] as const).map((m) => (
+            <button key={m} type="button" aria-pressed={mode === m} onClick={() => setMode(m)} className={cn("flex-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors", mode === m ? "bg-[color:var(--gold)]/15 text-primary" : "text-muted-foreground hover:text-foreground")}>
+              {t(`hexapulse.add.mode_${m}`)}
+            </button>
+          ))}
+        </div>
+        {mode === "many" ? (
+          <DeployKeys clientId={clientId} setClientId={setClientId} publicUrl={publicUrl} />
+        ) : !made ? (
           <div className="space-y-3">
             <label className="block space-y-1 text-sm">
               <span className="text-muted-foreground">{t("hexapulse.client")}</span>
@@ -467,6 +492,144 @@ function AddDevice({ open, onClose, defaultClient, publicUrl }: { open: boolean;
             </div>
           </div>
         )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+type Key = { id: string; name: string; prefix: string; uses: number; maxUses: number | null; expiresAt: string | null; createdAt: string; state: "active" | "expired" | "full" | "revoked" };
+
+/** A client's reusable deployment keys: one key to install the agent on many computers (GPO, Intune, an RMM script) */
+function DeployKeys({ clientId, setClientId, publicUrl }: { clientId: string; setClientId: (v: string) => void; publicUrl: string }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [name, setName] = useState("");
+  const [maxUses, setMaxUses] = useState("");
+  const [days, setDays] = useState("30");
+  const [fresh, setFresh] = useState<{ key: string; server: string } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const clients = useQuery({ queryKey: ["hexapulse", "clients"], queryFn: () => api.get<{ clients: { id: string; name: string }[] }>("/hexapulse/clients"), staleTime: 60_000 });
+  const keys = useQuery({ queryKey: ["hexapulse", "keys", clientId], queryFn: () => api.get<{ keys: Key[] }>(`/hexapulse/keys?clientId=${clientId}`), enabled: Boolean(clientId) });
+  const create = useMutation({
+    mutationFn: () => api.post<{ key: string; server: string }>("/hexapulse/keys", { clientId, name, maxUses: maxUses ? Number(maxUses) : null, expiresInDays: days === "never" ? null : Number(days) }),
+    onSuccess: (r) => {
+      setFresh(r);
+      setCopied(false);
+      setName("");
+      void qc.invalidateQueries({ queryKey: ["hexapulse", "keys", clientId] });
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.code : t("common.error")),
+  });
+  const revoke = useMutation({
+    mutationFn: (id: string) => api.del(`/hexapulse/keys/${id}`),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ["hexapulse", "keys", clientId] }),
+    onError: () => toast.error(t("common.error")),
+  });
+  const cmd = fresh ? `hexapulse-agent install --server ${fresh.server || publicUrl || "https://portail.akab.ca"} --key ${fresh.key}` : "";
+  return (
+    <div className="space-y-3">
+      <p className="text-xs text-muted-foreground">{t("hexapulse.keys.help")}</p>
+      <label className="block space-y-1 text-sm">
+        <span className="text-muted-foreground">{t("hexapulse.client")}</span>
+        <Select value={clientId} onValueChange={(v) => { setClientId(v); setFresh(null); }}>
+          <SelectTrigger><SelectValue placeholder={t("hexapulse.add.pickClient")} /></SelectTrigger>
+          <SelectContent>
+            {(clients.data?.clients ?? []).map((c) => (
+              <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </label>
+      {clientId && (
+        <>
+          {fresh ? (
+            <div className="space-y-2 rounded-xl border border-[color:var(--gold)]/40 bg-[color:var(--gold)]/[0.05] p-3">
+              <p className="text-sm font-medium">{t("hexapulse.keys.ready")}</p>
+              <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-lg border bg-background/60 p-2 font-mono text-xs">{cmd}</pre>
+              <p className="text-xs text-amber-300">{t("hexapulse.add.once")}</p>
+              <div className="flex justify-end gap-2">
+                <Button size="sm" variant="outline" onClick={() => void navigator.clipboard.writeText(cmd).then(() => setCopied(true))}>
+                  {copied ? <Check className="mr-1 size-4" /> : <Copy className="mr-1 size-4" />}
+                  {t("hexapulse.add.copy")}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setFresh(null)}>{t("hexapulse.add.done")}</Button>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-[1fr_6rem_8rem_auto] items-end gap-2">
+              <label className="space-y-1 text-xs"><span className="text-muted-foreground">{t("hexapulse.keys.name")}</span><Input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder={t("hexapulse.keys.namePh")} /></label>
+              <label className="space-y-1 text-xs"><span className="text-muted-foreground">{t("hexapulse.keys.max")}</span><Input value={maxUses} onChange={(e) => setMaxUses(e.target.value.replace(/\D/g, ""))} placeholder="∞" inputMode="numeric" /></label>
+              <label className="space-y-1 text-xs">
+                <span className="text-muted-foreground">{t("hexapulse.keys.expires")}</span>
+                <Select value={days} onValueChange={setDays}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {["7", "30", "90", "365", "never"].map((d) => (
+                      <SelectItem key={d} value={d}>{d === "never" ? t("hexapulse.keys.never") : t("hexapulse.keys.days", { count: Number(d) })}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </label>
+              <Button size="sm" disabled={create.isPending} onClick={() => create.mutate()}>
+                {create.isPending ? <Loader2 className="size-4 animate-spin" /> : <KeyRound className="size-4" />} {t("hexapulse.keys.create")}
+              </Button>
+            </div>
+          )}
+          <ul className="space-y-1.5">
+            {(keys.data?.keys ?? []).map((k) => (
+              <li key={k.id} className="flex items-center gap-2 rounded-xl border px-3 py-2 text-sm">
+                <KeyRound className="size-4 shrink-0 text-muted-foreground" />
+                <span className="min-w-0 flex-1 truncate">{k.name || k.prefix + "…"} <span className="font-mono text-xs text-muted-foreground">{k.prefix}…</span></span>
+                <span className="font-mono text-xs text-muted-foreground">{k.uses}/{k.maxUses ?? "∞"}</span>
+                <span className={cn("rounded-full border px-2 py-px text-[11px]", k.state === "active" ? "border-emerald-400/40 text-emerald-300" : "border-muted-foreground/40 text-muted-foreground")}>{t(`hexapulse.keys.state_${k.state}`)}</span>
+                {k.state === "active" && (
+                  <Button size="sm" variant="ghost" className="h-7 px-2 text-red-300" disabled={revoke.isPending} onClick={() => window.confirm(t("hexapulse.keys.revokeConfirm")) && revoke.mutate(k.id)}>{t("hexapulse.keys.revoke")}</Button>
+                )}
+              </li>
+            ))}
+            {keys.data && keys.data.keys.length === 0 && !fresh && <li className="text-xs text-muted-foreground">{t("hexapulse.keys.none")}</li>}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Moves a HexaPulse computer to another client */
+function MoveDevice({ open, onClose, agentId, hostname, currentClientId, onMoved }: { open: boolean; onClose: () => void; agentId: string; hostname: string; currentClientId: string | null; onMoved: () => void }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [to, setTo] = useState("");
+  const clients = useQuery({ queryKey: ["hexapulse", "clients"], queryFn: () => api.get<{ clients: { id: string; name: string }[] }>("/hexapulse/clients"), enabled: open, staleTime: 60_000 });
+  const move = useMutation({
+    mutationFn: () => api.patch(`/hexapulse/agents/${agentId}`, { clientId: to }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["hexapulse"] });
+      toast.success(t("hexapulse.move.done"));
+      onClose();
+      onMoved();
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.code : t("common.error")),
+  });
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>{t("hexapulse.move.title", { name: hostname })}</DialogTitle>
+          <DialogDescription>{t("hexapulse.move.help")}</DialogDescription>
+        </DialogHeader>
+        <Select value={to} onValueChange={setTo}>
+          <SelectTrigger><SelectValue placeholder={t("hexapulse.add.pickClient")} /></SelectTrigger>
+          <SelectContent>
+            {(clients.data?.clients ?? []).filter((c) => c.id !== currentClientId).map((c) => (
+              <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>{t("hexapulse.add.cancel")}</Button>
+          <Button disabled={!to || move.isPending} onClick={() => move.mutate()}>{t("hexapulse.move.confirm")}</Button>
+        </div>
       </DialogContent>
     </Dialog>
   );

@@ -8,6 +8,20 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-07.hp2",
+    date: "2026-12-07",
+    sections: [
+      {
+        fr: "HexaPulse",
+        en: "HexaPulse",
+        items: [
+          { fr: "Une clé de déploiement par client pour installer l'agent sur plusieurs postes d'un coup (chaque poste reçoit son propre jeton ; la clé est révocable, avec limite et expiration).", en: "One deployment key per client to install the agent on many computers at once (each computer gets its own token; the key can be revoked, limited and expired)." },
+          { fr: "Un poste peut être déplacé vers un autre client, et un ajout d'appareil (« Ajouter un appareil ») prépare l'installation avec un code à usage unique.", en: "A computer can be moved to another client, and \"Add a device\" prepares the install with a one-time code." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-07.1",
     date: "2026-12-07",
     sections: [

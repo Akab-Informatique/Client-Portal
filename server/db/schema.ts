@@ -4626,3 +4626,28 @@ export const hexapulseAgents = pgTable(
   },
   (t) => [uniqueIndex("hexapulse_agents_token_idx").on(t.tokenHash), index("hexapulse_agents_client_idx").on(t.clientId)],
 );
+
+/**
+ * HexaPulse deployment keys: one reusable key per client, to install the agent on many computers (GPO, Intune, an RMM script).
+ * Only the SHA-256 is kept; `prefix` is the first characters, shown to tell keys apart. Each computer that enrols gets its own device token.
+ */
+export const hexapulseDeployKeys = pgTable(
+  "hexapulse_deploy_keys",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    name: text("name").notNull().default(""),
+    keyHash: text("key_hash").notNull(),
+    prefix: text("prefix").notNull(),
+    /** null = no limit */
+    maxUses: integer("max_uses"),
+    uses: integer("uses").notNull().default(0),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: created(),
+  },
+  (t) => [uniqueIndex("hexapulse_deploy_keys_hash_idx").on(t.keyHash), index("hexapulse_deploy_keys_client_idx").on(t.clientId)],
+);

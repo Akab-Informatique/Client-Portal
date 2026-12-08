@@ -1,4 +1,5 @@
-import { asc, eq } from "drizzle-orm";
+import { createHash, randomBytes } from "node:crypto";
+import { and, asc, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 import { db, schema } from "../db/index.ts";
 import { allDevices, dattoReady, dattoSettings } from "./dattoRmm.ts";
 
@@ -53,8 +54,8 @@ export async function pulseFleet(now = Date.now()): Promise<{ devices: PulseDevi
     out.push({
       key: d.id,
       source: a ? "both" : "datto",
-      clientId: d.clientId,
-      clientName: d.clientName,
+      clientId: a?.clientId ?? d.clientId,
+      clientName: (a ? mine?.clientName : null) ?? d.clientName,
       hostname: d.hostname || a?.hostname || d.uid,
       os: d.os || a?.os || "",
       ip: d.ip || a?.ip || "",
@@ -89,3 +90,78 @@ export async function pulseFleet(now = Date.now()): Promise<{ devices: PulseDevi
   }
   return { devices: out, datto: { connected: dattoReady(s), syncedAt: s.lastSync?.ok ? s.lastSync.at : null }, agents: agents.filter(({ a }) => a.lastSeen).length };
 }
+
+const sha = (s: string) => createHash("sha256").update(s).digest("hex");
+const token = (prefix: string) => `${prefix}${randomBytes(32).toString("base64url")}`;
+
+/** What an agent says about itself (enrolment and every report); all optional, cut to a sane size */
+export type AgentFacts = Partial<{
+  hostname: string; os: string; osVersion: string; arch: string; platform: string; kind: string; agentVersion: string;
+  ip: string; lastUser: string; cpu: string; ramMb: number; diskTotalGb: number; diskFreeGb: number; rebootRequired: boolean;
+}>;
+const facts = (f: AgentFacts) => ({
+  ...(f.hostname !== undefined && { hostname: f.hostname }),
+  ...(f.os !== undefined && { os: f.os }),
+  ...(f.osVersion !== undefined && { osVersion: f.osVersion }),
+  ...(f.arch !== undefined && { arch: f.arch }),
+  ...(f.platform !== undefined && { platform: f.platform }),
+  ...(f.kind !== undefined && { kind: f.kind }),
+  ...(f.agentVersion !== undefined && { agentVersion: f.agentVersion }),
+  ...(f.ip !== undefined && { ip: f.ip }),
+  ...(f.lastUser !== undefined && { lastUser: f.lastUser }),
+  ...(f.cpu !== undefined && { cpu: f.cpu }),
+  ...(f.ramMb !== undefined && { ramMb: f.ramMb }),
+  ...(f.diskTotalGb !== undefined && { diskTotalGb: f.diskTotalGb }),
+  ...(f.diskFreeGb !== undefined && { diskFreeGb: f.diskFreeGb }),
+  ...(f.rebootRequired !== undefined && { rebootRequired: f.rebootRequired }),
+});
+
+/**
+ * An agent enrols with a code: `hp_…` (one computer, made by "Add a device", good for a day, claimed once) or `hpk_…` (a client's deployment key,
+ * reusable until it expires, is revoked or reaches its limit). Either way the computer gets its OWN device token (`hpd_…`, shown once; only its SHA-256 is kept).
+ * Returns null for any bad code (the caller answers one generic error: nothing says which part was wrong).
+ */
+export async function enrol(code: string, f: AgentFacts, now = new Date()): Promise<{ agentId: string; token: string; clientId: string | null } | null> {
+  const hash = sha(code);
+  const device = token("hpd_");
+  if (code.startsWith("hp_")) {
+    const [row] = await db()
+      .update(schema.hexapulseAgents)
+      .set({ ...facts(f), tokenHash: sha(device), lastSeen: now })
+      .where(and(eq(schema.hexapulseAgents.tokenHash, hash), isNull(schema.hexapulseAgents.lastSeen), gt(schema.hexapulseAgents.createdAt, new Date(now.getTime() - ENROL_MS))))
+      .returning({ id: schema.hexapulseAgents.id, clientId: schema.hexapulseAgents.clientId });
+    return row ? { agentId: row.id, token: device, clientId: row.clientId } : null;
+  }
+  if (code.startsWith("hpk_")) {
+    // one statement counts the use, so two computers cannot take the last place together
+    const [k] = await db()
+      .update(schema.hexapulseDeployKeys)
+      .set({ uses: sql`${schema.hexapulseDeployKeys.uses} + 1` })
+      .where(
+        and(
+          eq(schema.hexapulseDeployKeys.keyHash, hash),
+          isNull(schema.hexapulseDeployKeys.revokedAt),
+          or(isNull(schema.hexapulseDeployKeys.expiresAt), gt(schema.hexapulseDeployKeys.expiresAt, now)),
+          or(isNull(schema.hexapulseDeployKeys.maxUses), lt(schema.hexapulseDeployKeys.uses, schema.hexapulseDeployKeys.maxUses)),
+        ),
+      )
+      .returning({ clientId: schema.hexapulseDeployKeys.clientId });
+    if (!k) return null;
+    const [a] = await db()
+      .insert(schema.hexapulseAgents)
+      .values({ ...facts(f), clientId: k.clientId, tokenHash: sha(device), lastSeen: now })
+      .returning({ id: schema.hexapulseAgents.id });
+    return { agentId: a.id, token: device, clientId: k.clientId };
+  }
+  return null;
+}
+
+/** A report from an enrolled agent: its device token says who it is */
+export async function report(deviceToken: string, f: AgentFacts, now = new Date()): Promise<boolean> {
+  if (!deviceToken.startsWith("hpd_")) return false;
+  const rows = await db().update(schema.hexapulseAgents).set({ ...facts(f), lastSeen: now }).where(eq(schema.hexapulseAgents.tokenHash, sha(deviceToken))).returning({ id: schema.hexapulseAgents.id });
+  return rows.length > 0;
+}
+
+export const newDeployKey = () => token("hpk_");
+export const hashOf = sha;

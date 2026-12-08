@@ -63,7 +63,7 @@ import { itdrRoutes } from "./routes/itdr.ts";
 import { itdrAlertRoutes } from "./routes/itdrAlerts.ts";
 import { itdrResponseRoutes } from "./routes/itdrResponse.ts";
 import { itdrRetroRoutes } from "./routes/itdrRetro.ts";
-import { hexapulseRoutes } from "./routes/hexapulse.ts";
+import { agentApiRoutes, hexapulseRoutes } from "./routes/hexapulse.ts";
 import { vendorInvoiceRoutes } from "./routes/vendorInvoices.ts";
 import { graphifyRoutes } from "./routes/graphify.ts";
 import { inkyAdminRoutes, inkyRoutes } from "./routes/inky.ts";
@@ -193,6 +193,7 @@ export function createApp() {
   api.route("/itdr", itdrResponseRoutes);
   api.route("/itdr", itdrRetroRoutes);
   api.route("/hexapulse", hexapulseRoutes);
+  api.route("/agent", agentApiRoutes);
   api.route("/admin/inky", inkyAdminRoutes);
   api.route("/admin/inky-ms", inkyQuarantineAdminRoutes);
   api.route("/inky/ms", inkyQuarantineRoutes);
