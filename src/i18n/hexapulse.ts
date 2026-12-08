@@ -3,6 +3,9 @@ export const fr = {
   nav: { hexapulse: "HexaPulse" },
   hexapulse: {
     title: "HexaPulse",
+    add: { button: "Ajouter un appareil", title: "Ajouter un appareil HexaPulse", help: "Choisissez le client, puis installez l'agent sur le poste avec le code ci-dessous. Le poste apparaîtra ici dès son premier rapport.", pickClient: "Choisir un client…", hostname: "Nom du poste (facultatif)", system: "Système", create: "Générer le code", cancel: "Annuler", ready: "Code prêt, valable jusqu'au {{when}}. Sur le poste, ouvrez une invite de commandes (administrateur) et lancez :", once: "Ce code ne sera plus affiché : copiez-le maintenant.", soon: "L'agent HexaPulse est en préparation : la commande fonctionnera dès qu'il sera publié. Le poste attend déjà ici.", copy: "Copier la commande", done: "Terminé" },
+    pending: { short: "En attente", title: "En attente de l'installation", text: "L'agent n'a pas encore fait son premier rapport. Le code d'inscription expire le {{when}}." },
+    remove: { button: "Retirer l'agent", confirm: "Retirer « {{name}} » de HexaPulse ? Le poste devra être inscrit de nouveau.", done: "Agent retiré" },
     subtitle: "Le RMM d'AKAB : les agents et appareils de chaque client, avec Datto RMM à côté",
     client: "Client",
     allClients: "Tous les clients",
@@ -71,6 +74,9 @@ export const en = {
   nav: { hexapulse: "HexaPulse" },
   hexapulse: {
     title: "HexaPulse",
+    add: { button: "Add a device", title: "Add a HexaPulse device", help: "Pick the client, then install the agent on the computer with the code below. The computer shows up here as soon as it reports.", pickClient: "Pick a client…", hostname: "Computer name (optional)", system: "System", create: "Generate the code", cancel: "Cancel", ready: "Code ready, good until {{when}}. On the computer, open an administrator command prompt and run:", once: "This code will not be shown again: copy it now.", soon: "The HexaPulse agent is being prepared: the command will work once it is released. The computer already waits here.", copy: "Copy the command", done: "Done" },
+    pending: { short: "Waiting", title: "Waiting for the install", text: "The agent has not made its first report yet. The enrolment code expires on {{when}}." },
+    remove: { button: "Remove the agent", confirm: "Remove “{{name}}” from HexaPulse? The computer will have to enrol again.", done: "Agent removed" },
     subtitle: "AKAB's own RMM: each client's agents and devices, with Datto RMM alongside",
     client: "Client",
     allClients: "All clients",

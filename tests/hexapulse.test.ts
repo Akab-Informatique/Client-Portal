@@ -88,3 +88,27 @@ describe("HexaPulse (fleet: Datto and the agent side by side)", () => {
     expect(one.devices.map((x: any) => x.hostname)).toEqual(["MAC-DESIGN"]);
   });
 });
+
+describe("HexaPulse: add a device", () => {
+  it("needs the manage right, makes a waiting agent with a one-time code, and removes it", async () => {
+    const [cl] = await db().insert(schema.clients).values({ name: "HP Client Trois", code: "HPC3" }).returning();
+    // a technician sees the fleet but cannot add
+    expect((await call("POST", "/api/hexapulse/agents", { cookie: tech, body: { clientId: cl.id } })).status).toBe(403);
+    expect((await call("GET", "/api/hexapulse/clients", { cookie: tech })).status).toBe(403);
+    expect((await call("POST", "/api/hexapulse/agents", { cookie: admin, body: { clientId: "00000000-0000-4000-8000-000000000000" } })).status).toBe(404);
+    const made = await call("POST", "/api/hexapulse/agents", { cookie: admin, body: { clientId: cl.id, hostname: "PC-NEUF", platform: "Windows" } });
+    expect(made.status).toBe(201);
+    expect(made.json.code).toMatch(/^hp_/);
+    // only the hash of the code is kept
+    const [row] = await db().select().from(schema.hexapulseAgents).where(eq(schema.hexapulseAgents.id, made.json.id));
+    expect(row.tokenHash).not.toContain(made.json.code);
+    expect(row.tokenHash).toHaveLength(64);
+    const ov = (await call("GET", `/api/hexapulse/overview?clientId=${cl.id}`, { cookie: admin })).json;
+    expect(ov.devices).toHaveLength(1);
+    expect(ov.devices[0]).toMatchObject({ hostname: "PC-NEUF", source: "hexapulse", online: false });
+    expect(ov.devices[0].pending.expiresAt).toBeTruthy();
+    expect((await call("DELETE", `/api/hexapulse/agents/${made.json.id}`, { cookie: tech })).status).toBe(403);
+    expect((await call("DELETE", `/api/hexapulse/agents/${made.json.id}`, { cookie: admin })).status).toBe(200);
+    expect((await call("DELETE", `/api/hexapulse/agents/${made.json.id}`, { cookie: admin })).status).toBe(404);
+  });
+});

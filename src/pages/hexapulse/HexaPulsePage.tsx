@@ -1,13 +1,16 @@
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { useQuery } from "@tanstack/react-query";
-import { Activity, ExternalLink, Laptop, Loader2, MonitorPlay, MonitorSmartphone, RefreshCw, Search, Server } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Activity, Check, Copy, ExternalLink, Hourglass, Laptop, Loader2, MonitorPlay, MonitorSmartphone, Plus, RefreshCw, Search, Server, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
+import { useCan } from "@/lib/session";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -23,6 +26,7 @@ type Device = {
   lastUser: string;
   kind: string;
   online: boolean;
+  pending: null | { expiresAt: string };
   lastSeen: string | null;
   datto: null | { uid: string; siteName: string; patchesPending: number; patchStatus: string; rebootRequired: boolean; antivirus: string; antivirusStatus: string; remoteUrl: string | null; portalUrl: string | null; lastSeen: string | null };
   agent: null | { id: string; version: string; platform: string; arch: string; cpu: string; ramMb: number; diskTotalGb: number; diskFreeGb: number; rebootRequired: boolean; lastSeen: string | null };
@@ -33,6 +37,7 @@ type Overview = {
   sources: Record<Source, number>;
   clients: { id: string; name: string; count: number; offline: number }[];
   devices: Device[];
+  publicUrl: string;
 };
 
 const ALL = "all";
@@ -41,7 +46,7 @@ const isServer = (d: Device) => /server/i.test(d.kind);
 const isLaptop = (d: Device) => /laptop|notebook/i.test(d.kind);
 const diskFreePct = (d: Device) => (d.agent && d.agent.diskTotalGb > 0 ? Math.round((d.agent.diskFreeGb / d.agent.diskTotalGb) * 100) : null);
 const reboot = (d: Device) => Boolean(d.datto?.rebootRequired || d.agent?.rebootRequired);
-const stale = (d: Device) => !d.online && (!d.lastSeen || Date.now() - new Date(d.lastSeen).getTime() > 7 * DAY);
+const stale = (d: Device) => !d.online && !d.pending && (!d.lastSeen || Date.now() - new Date(d.lastSeen).getTime() > 7 * DAY);
 
 /** What needs a look on a computer (red = act now) */
 function todoOf(d: Device, t: (k: string, o?: Record<string, unknown>) => string) {
@@ -78,6 +83,8 @@ export function HexaPulsePage() {
   const source = (params.get("source") ?? ALL) as Source | typeof ALL;
   const [q, setQ] = useState("");
   const [openKey, setOpenKey] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const can = useCan();
   const setParam = (k: string, v: string) =>
     setParams((p) => {
       const n = new URLSearchParams(p);
@@ -137,6 +144,12 @@ export function HexaPulsePage() {
             ))}
           </SelectContent>
         </Select>
+        {can("hexapulse.manage") && (
+          <Button size="sm" onClick={() => setAdding(true)}>
+            <Plus className="mr-1 size-4" />
+            {t("hexapulse.add.button")}
+          </Button>
+        )}
         <Button variant="outline" size="sm" disabled={ov.isFetching} onClick={() => void ov.refetch()}>
           <RefreshCw className={cn("mr-1 size-4", ov.isFetching && "animate-spin")} />
           {t("hexapulse.refresh")}
@@ -234,7 +247,7 @@ export function HexaPulsePage() {
                       <span className="block truncate text-sm font-medium">{d.os || "—"}</span>
                       <span className="block truncate font-mono text-xs text-muted-foreground">{d.ip}</span>
                     </span>
-                    <span className="hidden text-xs text-muted-foreground lg:block">{d.online ? t("hexapulse.online") : d.lastSeen ? relativeTime(d.lastSeen) : t("hexapulse.never")}</span>
+                    <span className="hidden text-xs text-muted-foreground lg:block">{d.pending ? <span className="inline-flex items-center gap-1 text-amber-300"><Hourglass className="size-3" />{t("hexapulse.pending.short")}</span> : d.online ? t("hexapulse.online") : d.lastSeen ? relativeTime(d.lastSeen) : t("hexapulse.never")}</span>
                     <Sources source={d.source} className="hidden lg:flex" />
                   </button>
                 );
@@ -245,17 +258,29 @@ export function HexaPulsePage() {
         </>
       )}
 
+      <AddDevice open={adding} onClose={() => setAdding(false)} defaultClient={client === ALL || client === "none" ? "" : client} publicUrl={data?.publicUrl ?? ""} />
       <Sheet open={Boolean(open)} onOpenChange={(o) => !o && setOpenKey(null)}>
         <SheetContent className="w-full overflow-y-auto sm:max-w-lg" aria-describedby={undefined}>
-          {open && <Detail d={open} />}
+          {open && <Detail d={open} onGone={() => setOpenKey(null)} />}
         </SheetContent>
       </Sheet>
     </div>
   );
 }
 
-function Detail({ d }: { d: Device }) {
+function Detail({ d, onGone }: { d: Device; onGone: () => void }) {
   const { t } = useTranslation();
+  const can = useCan();
+  const qc = useQueryClient();
+  const remove = useMutation({
+    mutationFn: () => api.del(`/hexapulse/agents/${d.agent?.id}`),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["hexapulse"] });
+      toast.success(t("hexapulse.remove.done"));
+      onGone();
+    },
+    onError: () => toast.error(t("common.error")),
+  });
   const when = (iso: string | null) => (iso ? relativeTime(iso) : t("hexapulse.never"));
   const todo = todoOf(d, t);
   /** one line = a label, a value and the source badge that gave it */
@@ -308,6 +333,11 @@ function Detail({ d }: { d: Device }) {
               </a>
             </Button>
           )}
+          {d.agent && can("hexapulse.manage") && (
+            <Button size="sm" variant="ghost" className="text-red-300 hover:text-red-200" disabled={remove.isPending} onClick={() => window.confirm(t("hexapulse.remove.confirm", { name: d.hostname })) && remove.mutate()}>
+              <Trash2 className="size-4" /> {t("hexapulse.remove.button")}
+            </Button>
+          )}
           {d.clientId && (
             <Button asChild size="sm" variant="ghost">
               <Link to={`/crm/${d.clientId}`}>{t("hexapulse.detail.openClient")}</Link>
@@ -316,6 +346,12 @@ function Detail({ d }: { d: Device }) {
         </div>
       </div>
 
+      {d.pending && (
+        <section className="rounded-2xl border border-amber-400/40 bg-amber-400/10 p-4 text-sm text-amber-200">
+          <p className="flex items-center gap-2 font-medium"><Hourglass className="size-4" /> {t("hexapulse.pending.title")}</p>
+          <p className="mt-1 text-xs">{t("hexapulse.pending.text", { when: new Date(d.pending.expiresAt).toLocaleString() })}</p>
+        </section>
+      )}
       {todo.length > 0 && (
         <section className="glass rounded-2xl border p-4">
           <ul className="space-y-1.5">
@@ -347,5 +383,93 @@ function Detail({ d }: { d: Device }) {
       ))}
       <p className="text-xs text-muted-foreground">{d.agent ? t("hexapulse.detail.conflict") : t("hexapulse.detail.onlyDatto")}</p>
     </div>
+  );
+}
+
+/** Prepares an agent install: pick the client and the system, get a one-time code and the command to run on the computer */
+function AddDevice({ open, onClose, defaultClient, publicUrl }: { open: boolean; onClose: () => void; defaultClient: string; publicUrl: string }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const [clientId, setClientId] = useState(defaultClient);
+  const [hostname, setHostname] = useState("");
+  const [platform, setPlatform] = useState("Windows");
+  const [made, setMade] = useState<{ code: string; server: string; expiresAt: string } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const clients = useQuery({ queryKey: ["hexapulse", "clients"], queryFn: () => api.get<{ clients: { id: string; name: string }[] }>("/hexapulse/clients"), enabled: open, staleTime: 60_000 });
+  const create = useMutation({
+    mutationFn: () => api.post<{ code: string; server: string; expiresAt: string }>("/hexapulse/agents", { clientId, hostname, platform }),
+    onSuccess: (r) => {
+      setMade(r);
+      void qc.invalidateQueries({ queryKey: ["hexapulse"] });
+    },
+    onError: (e) => toast.error(e instanceof ApiError ? e.code : t("common.error")),
+  });
+  const close = () => {
+    setMade(null);
+    setHostname("");
+    setCopied(false);
+    onClose();
+  };
+  const cmd = made ? `hexapulse-agent install --server ${made.server || publicUrl || "https://portail.akab.ca"} --code ${made.code}` : "";
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && close()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{t("hexapulse.add.title")}</DialogTitle>
+          <DialogDescription>{t("hexapulse.add.help")}</DialogDescription>
+        </DialogHeader>
+        {!made ? (
+          <div className="space-y-3">
+            <label className="block space-y-1 text-sm">
+              <span className="text-muted-foreground">{t("hexapulse.client")}</span>
+              <Select value={clientId} onValueChange={setClientId}>
+                <SelectTrigger><SelectValue placeholder={t("hexapulse.add.pickClient")} /></SelectTrigger>
+                <SelectContent>
+                  {(clients.data?.clients ?? []).map((c) => (
+                    <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </label>
+            <label className="block space-y-1 text-sm">
+              <span className="text-muted-foreground">{t("hexapulse.add.hostname")}</span>
+              <Input value={hostname} onChange={(e) => setHostname(e.target.value)} maxLength={80} placeholder="PC-ACCUEIL-01" />
+            </label>
+            <label className="block space-y-1 text-sm">
+              <span className="text-muted-foreground">{t("hexapulse.add.system")}</span>
+              <Select value={platform} onValueChange={setPlatform}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {["Windows", "macOS", "Linux"].map((p) => (
+                    <SelectItem key={p} value={p}>{p}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </label>
+            <div className="flex justify-end gap-2 pt-1">
+              <Button variant="ghost" onClick={close}>{t("hexapulse.add.cancel")}</Button>
+              <Button disabled={!clientId || create.isPending} onClick={() => create.mutate()}>
+                {create.isPending && <Loader2 className="mr-1 size-4 animate-spin" />}
+                {t("hexapulse.add.create")}
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <p className="text-sm">{t("hexapulse.add.ready", { when: new Date(made.expiresAt).toLocaleString() })}</p>
+            <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded-xl border bg-background/60 p-3 font-mono text-xs">{cmd}</pre>
+            <p className="text-xs text-amber-300">{t("hexapulse.add.once")}</p>
+            <p className="text-xs text-muted-foreground">{t("hexapulse.add.soon")}</p>
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => void navigator.clipboard.writeText(cmd).then(() => setCopied(true))}>
+                {copied ? <Check className="mr-1 size-4" /> : <Copy className="mr-1 size-4" />}
+                {t("hexapulse.add.copy")}
+              </Button>
+              <Button onClick={close}>{t("hexapulse.add.done")}</Button>
+            </div>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -1,4 +1,4 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull, like, sql } from "drizzle-orm";
 import { clientRoleId, ensureAllClientRoles } from "../lib/clientRoles.ts";
 import { ensureBuiltinReports } from "../lib/reports.ts";
 import { db, schema } from "./index.ts";
@@ -72,6 +72,8 @@ export async function seed(): Promise<void> {
   // Projects are archived for now: only administrators keep any project right, clients none
   await lockProjectsToAdmins();
   await lockMasterRights();
+  // dev only: a demo fleet to look at the HexaPulse page (never in tests or production)
+  if (config.seedDemo && !config.production && process.env.NODE_ENV !== "test") await seedFleetDemo();
 
   // Built-in dashboards: empty, administrators only until an admin shares them
   for (const b of BUILTIN_DASHBOARDS) {
@@ -112,7 +114,10 @@ export async function seed(): Promise<void> {
     console.log("[seed] sign in, set up MFA and change the password, then clear your log history.");
   }
 
-  if (demo) await seedDemo(adminRole);
+  if (demo) {
+    await seedDemo(adminRole);
+    if (process.env.NODE_ENV !== "test") await seedFleetDemo();
+  }
 }
 
 /** True for the rights of the Projets module (staff `projects.*`, client `clientProjects.*`). */
@@ -243,4 +248,45 @@ async function seedDemo(adminRoleId: string): Promise<void> {
     },
   ]);
   console.log("[seed] demo data created (dev). Users: admin@akab.local / tech@akab.local, password akab-dev-password");
+}
+
+/**
+ * Development only (never in tests or production): a small demo fleet so the HexaPulse page can be looked at — Datto-only, HexaPulse-only,
+ * both, offline for days, a nearly full disk, patches waiting, and one agent waiting for its install. Made once (the `demo-` sites mark it).
+ */
+export async function seedFleetDemo(): Promise<void> {
+  const d = db();
+  const clients = await d.select({ id: schema.clients.id, code: schema.clients.code }).from(schema.clients);
+  const byCode = new Map(clients.map((c) => [c.code, c.id]));
+  const [a, b, c] = [byCode.get("BLAN"), byCode.get("CRAW"), byCode.get("TJOL")];
+  if (!a || !b || !c) return;
+  const [seen] = await d.select({ id: schema.rmmSites.id }).from(schema.rmmSites).where(like(schema.rmmSites.uid, "demo-%")).limit(1);
+  if (seen) return;
+  const ago = (min: number) => new Date(Date.now() - min * 60_000);
+  await d.insert(schema.rmmSites).values([
+    { uid: "demo-site-blan", name: "Boulangerie — Siège", clientId: a, deviceCount: 3, syncedAt: ago(8) },
+    { uid: "demo-site-craw", name: "Clinique — Rawdon", clientId: b, deviceCount: 2, syncedAt: ago(8) },
+    { uid: "demo-site-tjol", name: "Transport — Joliette", clientId: c, deviceCount: 1, syncedAt: ago(8) },
+  ]);
+  const win = { os: "Windows 11 Pro", patchStatus: "FullyPatched", antivirus: "Microsoft Defender", antivirusStatus: "Running" };
+  await d.insert(schema.rmmDevices).values([
+    { uid: "demo-d1", siteUid: "demo-site-blan", hostname: "BLAN-COMPTA-01", ...win, ip: "192.168.10.21", lastUser: "mgagnon", category: "Desktop", kind: "Workstation", online: true, lastSeen: ago(2), lastReboot: ago(3 * 1440), syncedAt: ago(8) },
+    { uid: "demo-d2", siteUid: "demo-site-blan", hostname: "BLAN-SRV-FICHIERS", os: "Windows Server 2019", ip: "192.168.10.5", lastUser: "SYSTEM", category: "Server", kind: "Server", online: false, lastSeen: ago(9 * 1440), patchStatus: "ApprovedPending", patchesPending: 7, rebootRequired: true, antivirus: "", syncedAt: ago(8) },
+    { uid: "demo-d3", siteUid: "demo-site-blan", hostname: "BLAN-CAISSE-02", ...win, ip: "192.168.10.34", lastUser: "caisse", category: "Desktop", kind: "Workstation", online: true, lastSeen: ago(1), syncedAt: ago(8) },
+    { uid: "demo-d4", siteUid: "demo-site-craw", hostname: "CRAW-RECEPTION", ...win, ip: "10.0.5.12", lastUser: "lbergeron", category: "Laptop", kind: "Laptop", online: true, lastSeen: ago(4), patchStatus: "ApprovedPending", patchesPending: 2, syncedAt: ago(8) },
+    { uid: "demo-d5", siteUid: "demo-site-craw", hostname: "CRAW-DOC-PORTABLE", ...win, ip: "10.0.5.40", lastUser: "dr.fortin", category: "Laptop", kind: "Laptop", online: false, lastSeen: ago(2 * 1440), syncedAt: ago(8) },
+    { uid: "demo-d6", siteUid: "demo-site-tjol", hostname: "TJOL-REPARTITION", os: "Windows 10 Pro", ip: "172.16.0.9", lastUser: "sroy", category: "Desktop", kind: "Workstation", online: true, lastSeen: ago(6), patchStatus: "FullyPatched", antivirus: "Microsoft Defender", antivirusStatus: "Running", syncedAt: ago(8) },
+  ]);
+  const agent = { agentVersion: "0.1.0", platform: "Windows", arch: "x64", os: "Windows", osVersion: "11 Pro 23H2" };
+  await d.insert(schema.hexapulseAgents).values([
+    // the same computers as Datto's d1 and d4: "both" (matched by client + host name)
+    { clientId: a, hostname: "blan-compta-01", ...agent, ip: "192.168.10.21", lastUser: "mgagnon", kind: "Workstation", cpu: "Intel Core i5-12500", ramMb: 16384, diskTotalGb: 512, diskFreeGb: 211, lastSeen: ago(0.5) },
+    { clientId: b, hostname: "CRAW-RECEPTION", ...agent, ip: "10.0.5.12", lastUser: "lbergeron", kind: "Laptop", cpu: "Intel Core i7-1355U", ramMb: 16384, diskTotalGb: 512, diskFreeGb: 38, lastSeen: ago(1) },
+    // HexaPulse only: no Datto agent on it (and a nearly full disk)
+    { clientId: b, hostname: "CRAW-MAC-ADMIN", agentVersion: "0.1.0", platform: "macOS", arch: "arm64", os: "macOS", osVersion: "15.1", ip: "10.0.5.77", lastUser: "admin", kind: "Laptop", cpu: "Apple M3", ramMb: 16384, diskTotalGb: 500, diskFreeGb: 22, lastSeen: ago(2) },
+    { clientId: c, hostname: "TJOL-LINUX-BACKUP", agentVersion: "0.1.0", platform: "Linux", arch: "x64", os: "Ubuntu", osVersion: "24.04", ip: "172.16.0.20", lastUser: "root", kind: "Server", cpu: "AMD EPYC 7302", ramMb: 32768, diskTotalGb: 2000, diskFreeGb: 900, lastSeen: ago(3) },
+    // made in the portal, waiting for the install
+    { clientId: c, hostname: "TJOL-NOUVEAU-POSTE", platform: "Windows", os: "Windows", tokenHash: "demo-pending-not-a-real-code" },
+  ]);
+  console.log("[seed] demo fleet created (dev): Datto + HexaPulse devices for the demo clients");
 }

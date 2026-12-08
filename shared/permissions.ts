@@ -253,6 +253,7 @@ export const MODULES = [
     label: { fr: "HexaPulse (RMM AKAB)", en: "HexaPulse (AKAB RMM)" },
     permissions: [
       { key: "hexapulse.view", label: { fr: "Voir HexaPulse", en: "See HexaPulse" }, description: { fr: "Voir les agents et appareils (HexaPulse et Datto RMM) de chaque client, en lecture seule", en: "See each client's agents and devices (HexaPulse and Datto RMM), read only" } },
+      { key: "hexapulse.manage", label: { fr: "Ajouter des appareils HexaPulse", en: "Add HexaPulse devices" }, description: { fr: "Préparer l'installation de l'agent sur un poste (code d'inscription) et retirer un agent", en: "Prepare the agent install on a computer (enrolment code) and remove an agent" } },
     ],
   },
   {
