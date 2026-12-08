@@ -8,6 +8,20 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-08.itdr2",
+    date: "2026-12-08",
+    sections: [
+      {
+        fr: "AKAB ITDR — V2 (aperçu)",
+        en: "AKAB ITDR — V2 (preview)",
+        items: [
+          { fr: "Un bouton V1 · V2 en haut de la page AKAB ITDR. La V2 reprend la façon de travailler de Petra : incidents regroupés par compte avec des étiquettes, page d'incident (résumé, impact, actions de remédiation en 6 étapes, chronologie avec les adresses IP), rapports des attaques ratées, posture avec une note de A à F.", en: "A V1 · V2 switch at the top of AKAB ITDR. V2 works like Petra: incidents grouped by account with tags, an incident page (summary, impact, 6 remediation steps, timeline with IP addresses), failed-attack reports, posture graded A to F." },
+          { fr: "La V1 reste la version par défaut ; votre choix est gardé sur cet ordinateur.", en: "V1 stays the default; your choice is kept on this computer." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-07.hp2",
     date: "2026-12-07",
     sections: [
