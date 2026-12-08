@@ -4593,3 +4593,36 @@ export const itdrRetroScans = pgTable(
   },
   (t) => [index("itdr_retro_tenant_idx").on(t.tenant, t.startedAt)],
 );
+
+/**
+ * HexaPulse: the AKAB agent (our own RMM). One row per computer that reports to the portal. The agent itself is still to be built:
+ * the table is ready so the page can already tell what is synced from Datto RMM, from HexaPulse or from both.
+ * `token_hash` = SHA-256 of the device token (never the token); `rmm_device_uid` = the Datto device it was tied to (by hand or by host name).
+ */
+export const hexapulseAgents = pgTable(
+  "hexapulse_agents",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    clientId: uuid("client_id").references(() => clients.id, { onDelete: "set null" }),
+    hostname: text("hostname").notNull().default(""),
+    os: text("os").notNull().default(""),
+    osVersion: text("os_version").notNull().default(""),
+    arch: text("arch").notNull().default(""),
+    agentVersion: text("agent_version").notNull().default(""),
+    ip: text("ip").notNull().default(""),
+    lastUser: text("last_user").notNull().default(""),
+    /** Windows / macOS / Linux, laptop / desktop / server, as the agent reports it */
+    platform: text("platform").notNull().default(""),
+    kind: text("kind").notNull().default(""),
+    cpu: text("cpu").notNull().default(""),
+    ramMb: integer("ram_mb").notNull().default(0),
+    diskTotalGb: integer("disk_total_gb").notNull().default(0),
+    diskFreeGb: integer("disk_free_gb").notNull().default(0),
+    rebootRequired: boolean("reboot_required").notNull().default(false),
+    lastSeen: timestamp("last_seen", { withTimezone: true }),
+    rmmDeviceUid: text("rmm_device_uid"),
+    tokenHash: text("token_hash"),
+    createdAt: created(),
+  },
+  (t) => [uniqueIndex("hexapulse_agents_token_idx").on(t.tokenHash), index("hexapulse_agents_client_idx").on(t.clientId)],
+);

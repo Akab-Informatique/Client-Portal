@@ -1390,6 +1390,16 @@
    ]
   },
   {
+   "id": "hexapulse-mes-outils-ti-hexapulse-latest-1",
+   "title": "HexaPulse (Mes outils TI › HexaPulse) (latest)",
+   "heading": "HexaPulse (Mes outils TI › HexaPulse) (latest)",
+   "text": "AKAB's own RMM, shown next to Datto RMM. Sidebar entry **HexaPulse** in Consoles TI (`/it/hexapulse`, module `hexapulse`, right `hexapulse.view` — **technicians by default**, read only; `src/pages/hexapulse/HexaPulsePage.tsx`, texts `src/i18n/hexapulse.ts`; `server/lib/hexapulse.ts`, `server/routes/hexapulse.ts` at `/api/hexapulse`; table `hexapulse_agents`, migration `0221`; test `tests/hexapulse.test.ts`). **The agent itself is not written yet**: the page and the table are ready so it can appear the day it reports. Architecture, language choice (Rust, Go as fallback), why not CouchDB / LiveSync, the security model and the auto-elevation idea are in `docs/hexapulse-agent.md`.\n- **Page**: a client drop-down (`?client=<id|none>`, every client that has a computer, with its count), source chips (`?source=datto|hexapulse|both`), a search, tiles (devices, online, offline, needs a look) and one row per computer with a state, system and **source badges: D (Datto RMM, blue) and H (HexaPulse, gold; dashed = not from that source)**. A status strip says whether Datto is connected (and when it last synced) and how many HexaPulse agents exist. A row opens a panel where **every line carries the badge of the source that gave it**.\n- **Merging** (`pulseFleet`): Datto devices (`allDevices()`) and agents are one list. An agent is tied to a Datto device by `rmm_device_uid`, else by the same client and the same host name (case and domain ignored); tied = source `both`. An agent is online when it reported in the last 5 minutes (`AGENT_ONLINE_MS`); when both exist the fresher word wins. `GET /api/hexapulse/overview?clientId=` answers `datto { connected, syncedAt }`, `agents`, `sources` counts, `clients` (for the drop-down) and `devices`.\n- `hexapulse_agents`: client, host name, OS, arch, agent version, IP, last user, platform, kind, CPU, RAM, disk, reboot, last seen, `rmm_device_uid`, `token_hash` (SHA-256 of the device token, never the token). Nothing writes to it yet (enrolment and reporting come with the agent).",
+   "requires": [
+    "hexapulse.view"
+   ],
+   "restrictTo": []
+  },
+  {
    "id": "mes-outils-ti-console-unifi-latest-1",
    "title": "Mes outils TI › Console UniFi (latest)",
    "heading": "Mes outils TI › Console UniFi (latest)",

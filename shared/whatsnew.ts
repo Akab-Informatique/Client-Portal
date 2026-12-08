@@ -8,6 +8,19 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-07.1",
+    date: "2026-12-07",
+    sections: [
+      {
+        fr: "Mes outils TI",
+        en: "My IT tools",
+        items: [
+          { fr: "Nouvelle page HexaPulse (le RMM d'AKAB) : choisissez un client et voyez ses appareils, avec une pastille D (Datto RMM) et H (agent HexaPulse) pour savoir d'où vient chaque donnée. L'agent HexaPulse sera ajouté ensuite.", en: "New HexaPulse page (AKAB's own RMM): pick a client and see its devices, with a D (Datto RMM) and H (HexaPulse agent) badge showing where each piece of data comes from. The HexaPulse agent comes next." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-07.itdr5",
     date: "2026-12-07",
     sections: [

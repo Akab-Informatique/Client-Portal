@@ -35,6 +35,7 @@ const StorePage = lazy(() => pageLoaders.store().then((m) => ({ default: m.Store
 const OutlookPage = lazy(() => pageLoaders.outlook().then((m) => ({ default: m.OutlookPage })));
 const VaultPage = lazy(() => pageLoaders.vault().then((m) => ({ default: m.VaultPage })));
 const ItdrPage = lazy(() => pageLoaders.itdr().then((m) => ({ default: m.ItdrPage })));
+const HexaPulsePage = lazy(() => pageLoaders.hexapulse().then((m) => ({ default: m.HexaPulsePage })));
 const UnifiPage = lazy(() => pageLoaders.unifi().then((m) => ({ default: m.UnifiPage })));
 const GraphifyPage = lazy(() => pageLoaders.graphify().then((m) => ({ default: m.GraphifyPage })));
 const InkyPage = lazy(() => pageLoaders.inky().then((m) => ({ default: m.InkyPage })));
@@ -174,6 +175,7 @@ function StaffApp() {
         <Route path="meetings" element={<Guard permission="meetings.view"><MeetingsPage /></Guard>} />
         <Route path="alert-action" element={<Guard permission="itdr.view"><AlertActionPage /></Guard>} />
         <Route path="it/itdr" element={<Guard permission="itdr.view"><ItdrPage /></Guard>} />
+        <Route path="it/hexapulse" element={<Guard permission="hexapulse.view"><HexaPulsePage /></Guard>} />
         <Route path="it/unifi" element={<Guard permission="unifi.view"><UnifiPage /></Guard>} />
         <Route path="ai/graphify" element={<Guard permission="graphify.view"><GraphifyPage /></Guard>} />
         <Route path="it/inky" element={<Guard permission="inky.view"><InkyPage /></Guard>} />

@@ -248,6 +248,14 @@ export const MODULES = [
     ],
   },
   {
+    key: "hexapulse",
+    audience: "staff",
+    label: { fr: "HexaPulse (RMM AKAB)", en: "HexaPulse (AKAB RMM)" },
+    permissions: [
+      { key: "hexapulse.view", label: { fr: "Voir HexaPulse", en: "See HexaPulse" }, description: { fr: "Voir les agents et appareils (HexaPulse et Datto RMM) de chaque client, en lecture seule", en: "See each client's agents and devices (HexaPulse and Datto RMM), read only" } },
+    ],
+  },
+  {
     key: "uniview",
     audience: "staff",
     label: { fr: "Uniview (sauvegardes Datto)", en: "Uniview (Datto backups)" },
@@ -846,7 +854,7 @@ export type ModuleKey = (typeof MODULES)[number]["key"];
 export const ACCESS_LAYOUT: { key: string; audience: Audience; label: Localized; modules: ModuleKey[] }[] = [
   { key: "team", audience: "staff", label: { fr: "Équipe", en: "Team" }, modules: ["dashboard", "meetings", "breakroom", "tv"] },
   { key: "tools", audience: "staff", label: { fr: "Utilitaires", en: "Utilities" }, modules: ["outlook", "timesheets", "chat", "sops", "kb", "assistant"] },
-  { key: "ittools", audience: "staff", label: { fr: "Consoles TI", en: "IT consoles" }, modules: ["itdr", "unifi", "uniview", "inky", "vault"] },
+  { key: "ittools", audience: "staff", label: { fr: "Consoles TI", en: "IT consoles" }, modules: ["itdr", "hexapulse", "unifi", "uniview", "inky", "vault"] },
   { key: "ai", audience: "staff", label: { fr: "IA", en: "AI" }, modules: ["graphify"] },
   { key: "command", audience: "staff", label: { fr: "Centre de commande", en: "Command center" }, modules: ["messages", "tickets", "pipeline", "projects", "proj", "sms", "phone"] },
   { key: "management", audience: "staff", label: { fr: "Gestion", en: "Management" }, modules: ["crm", "clientview", "store", "services", "reports", "hr"] },
@@ -923,6 +931,7 @@ export const SYSTEM_ROLES: Array<{
       "dashboard.view",
       "tv.view",
       "itdr.view",
+      "hexapulse.view",
       "unifi.view",
       "uniview.view",
       "inky.view",

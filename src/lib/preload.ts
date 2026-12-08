@@ -25,6 +25,7 @@ export const pageLoaders = {
   vault: () => import("@/pages/vault/VaultPage"),
   itdr: () => import("@/pages/itdr/ItdrPage"),
   unifi: () => import("@/pages/unifi/UnifiPage"),
+  hexapulse: () => import("@/pages/hexapulse/HexaPulsePage"),
   graphify: () => import("@/pages/graphify/GraphifyPage"),
   inky: () => import("@/pages/inky/InkyPage"),
   uniview: () => import("@/pages/uniview/UniviewPage"),
