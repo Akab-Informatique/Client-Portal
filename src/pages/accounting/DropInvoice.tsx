@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Textarea } from "@/components/ui/textarea";
 import { api, ApiError } from "@/lib/api";
 import { useCan } from "@/lib/session";
 import { cn } from "@/lib/utils";
@@ -30,7 +31,7 @@ type Fields = {
 };
 type ReadAnswer = { fields: Fields; aiUsed: boolean; aiError?: string; kind: string; categories: string[]; folder: string | null; sharepointError: string | null; suggestedName: string | null };
 type Dropped = { id: string; vendorName: string; docNumber: string | null; dueOn: string | null; totalCents: number; currency: string; clientName: string | null; folderPath: string | null; fileName: string | null; sharepointUrl: string | null; status: "to_pay" | "paid"; source: string; reason: string | null };
-type Settings = { siteHostname: string; sitePath: string; library: string; basePath: string; accountingEmail: string; inboxEnabled: boolean; inboxMailbox: string; lastRun: { at: string; ok: boolean; filed: number; review: number; error?: string } | null };
+type Settings = { siteHostname: string; sitePath: string; library: string; basePath: string; accountingEmail: string; inboxEnabled: boolean; inboxMailbox: string; inboxSenders: string[]; lastRun: { at: string; ok: boolean; filed: number; review: number; error?: string } | null };
 
 const LIST_KEY = ["vendor-invoices"];
 const SETTINGS_KEY = ["vendor-invoices", "settings"];
@@ -286,11 +287,25 @@ function DropSettings() {
   const q = useQuery({ queryKey: SETTINGS_KEY, queryFn: () => api.get<Settings>("/vendor-invoices/settings") });
   const [f, setF] = useState<Settings | null>(null);
   const s = f ?? q.data;
+  // one address or @domain per line (commas and spaces also split)
+  const [sendersText, setSendersText] = useState<string | null>(null);
+  const senders = sendersText ?? (s?.inboxSenders ?? []).join("\n");
   const save = useMutation({
-    mutationFn: () => api.put<Settings>("/vendor-invoices/settings", { siteHostname: s!.siteHostname, sitePath: s!.sitePath, library: s!.library, basePath: s!.basePath, accountingEmail: s!.accountingEmail, inboxEnabled: s!.inboxEnabled, inboxMailbox: s!.inboxMailbox }),
+    mutationFn: () =>
+      api.put<Settings>("/vendor-invoices/settings", {
+        siteHostname: s!.siteHostname,
+        sitePath: s!.sitePath,
+        library: s!.library,
+        basePath: s!.basePath,
+        accountingEmail: s!.accountingEmail,
+        inboxEnabled: s!.inboxEnabled,
+        inboxMailbox: s!.inboxMailbox,
+        inboxSenders: senders.split(/[\s,;]+/).filter(Boolean),
+      }),
     onSuccess: (n) => {
       qc.setQueryData(SETTINGS_KEY, n);
       setF(null);
+      setSendersText(null);
       toast.success(t("vendorInvoice.settings.saved"));
     },
     onError: (e) => toast.error(e instanceof ApiError ? t(`vendorInvoice.errors.${e.code}`, { defaultValue: t("vendorInvoice.errors.generic") }) : t("vendorInvoice.errors.generic")),
@@ -336,9 +351,23 @@ function DropSettings() {
         </label>
         <p className="text-xs text-muted-foreground">{t("vendorInvoice.settings.inboxHint")}</p>
         {s.inboxEnabled && (
-          <Field label={t("vendorInvoice.settings.mailbox")}>
-            <Input type="email" value={s.inboxMailbox} onChange={(e) => set({ inboxMailbox: e.target.value })} />
-          </Field>
+          <>
+            <Field label={t("vendorInvoice.settings.mailbox")}>
+              <Input type="email" value={s.inboxMailbox} onChange={(e) => set({ inboxMailbox: e.target.value })} />
+            </Field>
+            <Field label={t("vendorInvoice.settings.senders")}>
+              <Textarea
+                rows={4}
+                value={senders}
+                placeholder={t("vendorInvoice.settings.sendersPlaceholder")}
+                onChange={(e) => {
+                  setSendersText(e.target.value);
+                  if (!f) setF({ ...s });
+                }}
+              />
+              <p className="text-xs text-muted-foreground">{t("vendorInvoice.settings.sendersHint")}</p>
+            </Field>
+          </>
         )}
       </div>
       <Button type="submit" disabled={save.isPending || !f}>

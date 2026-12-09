@@ -5,13 +5,13 @@ import { config } from "../config.ts";
 
 /** Visitor IP. Forwarded headers count only when the peer is a trusted proxy. */
 export function clientIp(c: Context): string {
-  warnUntrustedProxy(c);
   let peer = "unknown";
   try {
     peer = (getConnInfo(c).remote.address || "unknown").replace(/^::ffff:/, "");
   } catch {
     /* not running on node-server (tests) */
   }
+  warnUntrustedProxy(c, peer);
   const trusted = config.trustedProxies.includes(peer) || peer === "127.0.0.1" || peer === "::1";
   if (!trusted) return peer;
   const real = c.req.header("x-real-ip")?.trim();
@@ -88,11 +88,15 @@ export function refundRateLimit(key: string) {
 }
 
 let proxyWarned = false;
-/** Behind a proxy that is not trusted, everyone looks like the proxy: said once in the log. */
-export function warnUntrustedProxy(c: Context) {
-  if (proxyWarned || config.trustedProxies.length || !c.req.header("x-forwarded-for")) return;
+/**
+ * Behind a proxy that is not trusted, everyone looks like the proxy: said once in the log, with the address the
+ * proxy really connects from (behind Docker it is often the bridge gateway, e.g. 172.18.0.1, not the proxy's LAN IP).
+ */
+export function warnUntrustedProxy(c: Context, peer = "unknown") {
+  if (proxyWarned || !c.req.header("x-forwarded-for")) return;
+  if (config.trustedProxies.includes(peer) || peer === "127.0.0.1" || peer === "::1") return;
   proxyWarned = true;
-  console.warn("[security] requests come through a proxy that is not in TRUSTED_PROXY_IPS: every visitor shares its IP for rate limits and audit — set TRUSTED_PROXY_IPS to the proxy's address");
+  console.warn(`[security] requests with X-Forwarded-For come from ${peer}, which is not in TRUSTED_PROXY_IPS (${config.trustedProxies.join(",") || "empty"}): every visitor shares that IP for rate limits and audit — if ${peer} is your reverse proxy, add it to TRUSTED_PROXY_IPS`);
 }
 
 export function badRequest(message: string, details?: unknown): never {

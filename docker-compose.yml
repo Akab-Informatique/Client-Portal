@@ -40,7 +40,8 @@ services:
     ports:
       # Your HTTPS reverse proxy forwards to http://<server IP>:3000.
       # Only the proxy should reach it: set APP_PUBLISH=<this server LAN IP>:3000 in .env
-      # and allow port 3000 from the proxy server only (see INSTALL.md, "Firewall").
+      # (without it, port 3000 is open on every interface), set TRUSTED_PROXY_IPS to the
+      # proxy's address, and allow port 3000 from the proxy only (INSTALL.md, "Network security").
       - "${APP_PUBLISH:-3000}:3000"
 
 volumes:

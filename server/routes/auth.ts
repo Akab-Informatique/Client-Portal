@@ -22,6 +22,7 @@ import { body, zEmail } from "../lib/validate.ts";
 import { audit } from "../lib/audit.ts";
 import { loadMe } from "./me.ts";
 import { countDevices } from "../lib/pushAuth.ts";
+import { revokeUserApiKeys } from "../lib/apiKeys.ts";
 import { notifyUserLocked } from "../lib/notify.ts";
 import { consumePasswordLink, findPasswordLink, forgetPasswordLinks, sendPasswordChanged, sendPasswordLink } from "../lib/passwordLinks.ts";
 
@@ -144,6 +145,7 @@ export const authRoutes = new Hono<AppEnv>()
       .set({ passwordHash: await hashPassword(next), mustChangePassword: false, updatedAt: new Date() })
       .where(eq(schema.users.id, a.user.id));
     await revokeUserSessions(a.user.id, a.sessionId);
+    await revokeUserApiKeys(a.user.id, "password_changed");
     await forgetPasswordLinks(a.user.id);
     await audit(a.user.id, "password.changed", a.user.id);
     void sendPasswordChanged(a.user, c).catch(() => undefined);
@@ -205,6 +207,7 @@ export const authRoutes = new Hono<AppEnv>()
       .set({ passwordHash: await hashPassword(password), mustChangePassword: false, failedLogins: 0, lockedUntil: null, updatedAt: new Date() })
       .where(eq(schema.users.id, user.id));
     await revokeUserSessions(user.id);
+    await revokeUserApiKeys(user.id, "password_reset");
     await audit(user.id, row.purpose === "welcome" ? "password.set_from_welcome" : "password.reset", user.id);
     void sendPasswordChanged(user, c).catch(() => undefined);
     return c.json({ ok: true });

@@ -6,6 +6,7 @@ import { randomToken, sha256 } from "./crypto.ts";
 import { clientIp, rateLimit } from "./http.ts";
 import { accountUsable, permissionsOf, type AppEnv, type AuthContext } from "./auth.ts";
 import { isPermissionKey, type PermissionKey } from "../../shared/permissions.ts";
+import { audit } from "./audit.ts";
 
 export const KEY_PREFIX = "akab_";
 
@@ -17,6 +18,20 @@ export const keyAllowed = (p: string): p is PermissionKey => isPermissionKey(p) 
 const BLOCKED_PATHS = ["/api/auth", "/api/admin", "/api/microsoft", "/api/outlook", "/api/chat", "/api/view-as", "/api/pay", "/api/phone/config", "/api/tv/bots", "/api/noc/settings"];
 const blocked = (path: string, method: string) =>
   BLOCKED_PATHS.some((p) => path === p || path.startsWith(p + "/")) || (path.startsWith("/api/me") && !(method === "GET" && path === "/api/me"));
+
+/**
+ * Every live key of a person is revoked when their password or MFA changes, or their account is turned off:
+ * a key skips the MFA, so it must not outlive the credentials it was made under. Returns how many were revoked.
+ */
+export async function revokeUserApiKeys(userId: string, reason: "password_changed" | "password_reset" | "mfa_reset" | "deactivated", actorId: string | null = userId): Promise<number> {
+  const rows = await db()
+    .update(schema.apiKeys)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(schema.apiKeys.userId, userId), isNull(schema.apiKeys.revokedAt)))
+    .returning({ id: schema.apiKeys.id, name: schema.apiKeys.name });
+  for (const r of rows) await audit(actorId, "api_key.revoked", r.id, { name: r.name, reason, owner: userId });
+  return rows.length;
+}
 
 export function newKey() {
   const key = KEY_PREFIX + randomToken(32);

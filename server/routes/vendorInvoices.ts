@@ -6,7 +6,7 @@ import { audit } from "../lib/audit.ts";
 import { body } from "../lib/validate.ts";
 import { rateLimit } from "../lib/http.ts";
 import { fileNameFor, safeFolderName } from "../../shared/invoiceFileName.ts";
-import { categoriesOf, cleanFields, fileInvoice, InvoiceError, invoiceSettings, kindOf, listDropped, MAX_INVOICE_BYTES, readInvoice, saveInvoiceSettings, setPaid, type FileKind } from "../lib/vendorInvoices.ts";
+import { categoriesOf, cleanFields, cleanSenders, fileInvoice, InvoiceError, invoiceSettings, kindOf, listDropped, MAX_INVOICE_BYTES, readInvoice, saveInvoiceSettings, setPaid, type FileKind } from "../lib/vendorInvoices.ts";
 
 const fail = (e: unknown): never => {
   if (e instanceof InvoiceError) throw new HTTPException(e.status as 400, { message: e.code });
@@ -60,11 +60,17 @@ export const vendorInvoiceRoutes = new Hono<AppEnv>()
         accountingEmail: z.string().trim().email().max(200).or(z.literal("")),
         inboxEnabled: z.boolean(),
         inboxMailbox: z.string().trim().email().max(200).or(z.literal("")),
+        /** addresses or @domains allowed to send invoices to the mailbox; left out = unchanged */
+        inboxSenders: z.array(z.string().max(254)).max(200).optional(),
       }),
     );
     if (p.inboxEnabled && !p.inboxMailbox) throw new HTTPException(400, { message: "inbox_mailbox_required" });
-    await saveInvoiceSettings(a.user.id, { ...p, basePath: p.basePath.split("/").map(safeFolderName).filter(Boolean).join("/") || "Factures AKAB" });
-    await audit(a.user.id, "cash_flow.invoice_settings", null, { site: p.siteHostname, inbox: p.inboxEnabled });
+    const senders = p.inboxSenders === undefined ? (await invoiceSettings()).inboxSenders : cleanSenders(p.inboxSenders);
+    if (!senders) throw new HTTPException(400, { message: "inbox_senders_invalid" });
+    // the mailbox trusts nobody by default: it cannot be switched on before its senders are named
+    if (p.inboxEnabled && senders.length === 0) throw new HTTPException(400, { message: "inbox_senders_required" });
+    await saveInvoiceSettings(a.user.id, { ...p, inboxSenders: senders, basePath: p.basePath.split("/").map(safeFolderName).filter(Boolean).join("/") || "Factures AKAB" });
+    await audit(a.user.id, "cash_flow.invoice_settings", null, { site: p.siteHostname, inbox: p.inboxEnabled, senders });
     return c.json(await invoiceSettings());
   })
   .get("/categories", requirePermission("accounting.manage"), async (c) => {

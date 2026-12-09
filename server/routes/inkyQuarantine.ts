@@ -7,6 +7,7 @@ import { auth, requirePermission, type AppEnv } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { body } from "../lib/validate.ts";
 import { rateLimit } from "../lib/http.ts";
+import { o365Settings } from "../lib/o365.ts";
 import { ticketScopeOf } from "../lib/selfManaged.ts";
 import { ticketSource } from "../lib/ticketSource.ts";
 import { checkTeam, InkyError, inkyReady, inkySettings } from "../lib/inky.ts";
@@ -189,6 +190,30 @@ async function ready(c: Context<AppEnv>, limit = 60) {
   return { a, s, tenant, teamId: id, label: link.label };
 }
 
+/**
+ * AKAB's own Microsoft 365: the INKY team picked as AKAB's in Admin › Intégrations › INKY, or the tenant of the
+ * organisation's Microsoft 365 access. Releasing there takes inky.releaseAkab on top of the right of the action:
+ * technicians release for every client, not for AKAB itself.
+ */
+export async function isAkabTenant(teamId: string, tenant: string | null): Promise<boolean> {
+  const inky = await inkySettings().catch(() => null);
+  if (inky?.ownTeamId && inky.ownTeamId === teamId) return true;
+  if (!tenant) return false;
+  const org = (await o365Settings().catch(() => null))?.tenantId?.trim();
+  if (!org) return false;
+  const orgTenant = await resolveTenant(org).catch(() => null);
+  return orgTenant !== null && orgTenant === tenant.toLowerCase();
+}
+
+/** A release or a delete in AKAB's own quarantine without inky.releaseAkab: refused (403 inky_akab_forbidden) */
+async function guardAkab(c: Context<AppEnv>, teamId: string, tenant: string): Promise<void> {
+  if (auth(c).permissions.includes("inky.releaseAkab")) return;
+  if (await isAkabTenant(teamId, tenant)) {
+    await audit(auth(c).user.id, "inky.quarantine_akab_refused", null, { team: teamId });
+    throw new HTTPException(403, { message: "inky_akab_forbidden" });
+  }
+}
+
 /** a ticket number, T20261012.0001: the note goes on that ticket */
 const ticket = z.string().trim().toUpperCase().regex(/^T\d{8}\.\d{4}$/, "inky_invalid").optional();
 /** the right to see every message, protected addresses included */
@@ -233,7 +258,10 @@ export const inkyQuarantineRoutes = new Hono<AppEnv>()
     const s = await exoSettings();
     const teamId = c.req.param("team");
     const link = TEAM.test(teamId) ? s.tenants[teamId] : undefined;
-    return c.json({ ready: exoReady(s), linked: Boolean(link), label: link?.label ?? null, lastTest: link?.lastTest ?? null });
+    // AKAB's own tenant: the page hides release / delete from whoever lacks inky.releaseAkab (the server refuses them anyway)
+    const tenant = link ? await resolveTenant(link.tenantId).catch(() => null) : null;
+    const akab = link ? await isAkabTenant(teamId, tenant) : false;
+    return c.json({ ready: exoReady(s), linked: Boolean(link), label: link?.label ?? null, lastTest: link?.lastTest ?? null, akab, canAct: !akab || auth(c).permissions.includes("inky.releaseAkab") });
   })
   .get("/:team/messages", async (c) => {
     const { s, tenant } = await ready(c, 30);
@@ -251,6 +279,7 @@ export const inkyQuarantineRoutes = new Hono<AppEnv>()
   })
   .post("/:team/release", requirePermission("inky.release"), async (c) => {
     const { s, tenant, teamId, label } = await ready(c, 20);
+    await guardAkab(c, teamId, tenant);
     const p = await body(c, z.object({ ids, reportFalsePositive: z.boolean().default(false), ticket }));
     if (!p.ids.every(validIdentity)) throw new HTTPException(400, { message: "inky_invalid" });
     await guard(c, s, tenant, p.ids);
@@ -266,6 +295,7 @@ export const inkyQuarantineRoutes = new Hono<AppEnv>()
   })
   .post("/:team/delete", requirePermission("inky.purge"), async (c) => {
     const { s, tenant, teamId, label } = await ready(c, 10);
+    await guardAkab(c, teamId, tenant);
     const p = await body(c, z.object({ ids, ticket }));
     let results: ActionResult[];
     try {

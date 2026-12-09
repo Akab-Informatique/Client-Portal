@@ -12152,6 +12152,55 @@ describe("API keys for outside tools", () => {
     expect((await admin.del(`/api/admin/api-keys/${made.json.id}`)).status).toBe(200);
     expect((await robot.req("GET", "/api/tickets", undefined, bearer(key))).status).toBe(401);
   });
+
+  it("a key does not outlive its owner's password or MFA: changed, reset or turned off, every key of that person is revoked", async () => {
+    const admin = await signIn("admin@akab.local");
+    const { hashPassword } = await import("../server/lib/crypto.ts");
+    const { newKey } = await import("../server/lib/apiKeys.ts");
+    const [techRole] = await db().select().from(schema.roles).where(eq(schema.roles.slug, "technician"));
+    const [owner] = await db().insert(schema.users).values({ email: "keyowner@akab.test", name: "Porteur Clé", kind: "staff", roleId: techRole.id, passwordHash: await hashPassword(PASSWORD), mustChangePassword: false }).returning();
+    const [bystander] = await db().insert(schema.users).values({ email: "keyother@akab.test", name: "Autre Clé", kind: "staff", roleId: techRole.id, passwordHash: await hashPassword(PASSWORD), mustChangePassword: false }).returning();
+    const mint = async (userId: string) => {
+      const k = newKey();
+      await db().insert(schema.apiKeys).values({ name: "Outil", prefix: k.prefix, keyHash: k.hash, userId, permissions: ["tickets.view"], write: false });
+      return k.key;
+    };
+    const robot = new Agent();
+    const works = async (k: string) => (await robot.req("GET", "/api/tickets", undefined, { authorization: `Bearer ${k}` })).status;
+    const other = await mint(bystander.id);
+
+    // 1. the person changes their own password
+    let k = await mint(owner.id);
+    expect(await works(k)).toBe(200);
+    const me = await signIn("keyowner@akab.test");
+    expect((await me.post("/api/auth/password", { current: PASSWORD, next: "un-nouveau-mot-de-passe-2026" })).status).toBe(200);
+    expect(await works(k)).toBe(401);
+    // someone else's key is untouched
+    expect(await works(other)).toBe(200);
+    const why = await db().select().from(schema.auditLog).where(eq(schema.auditLog.action, "api_key.revoked"));
+    expect(why.some((l) => (l.details as any).reason === "password_changed" && (l.details as any).owner === owner.id)).toBe(true);
+
+    // 2. an administrator resets the MFA
+    k = await mint(owner.id);
+    expect(await works(k)).toBe(200);
+    expect((await admin.post(`/api/admin/users/${owner.id}/reset-mfa`, {})).status).toBe(200);
+    expect(await works(k)).toBe(401);
+
+    // 3. an administrator resets the password
+    k = await mint(owner.id);
+    expect(await works(k)).toBe(200);
+    expect((await admin.post(`/api/admin/users/${owner.id}/reset-password`, {})).status).toBe(200);
+    expect(await works(k)).toBe(401);
+
+    // 4. the account is turned off: revoked for good, turning it back on does not bring the key back
+    k = await mint(owner.id);
+    expect((await admin.patch(`/api/admin/users/${owner.id}`, { active: false })).status).toBe(200);
+    expect((await admin.patch(`/api/admin/users/${owner.id}`, { active: true })).status).toBe(200);
+    expect(await works(k)).toBe(401);
+    const live = await db().select().from(schema.apiKeys).where(and(eq(schema.apiKeys.userId, owner.id), isNull(schema.apiKeys.revokedAt)));
+    expect(live).toHaveLength(0);
+    expect(await works(other)).toBe(200);
+  });
 });
 
 describe("newsletter", () => {
@@ -15455,7 +15504,7 @@ describe("GoDaddy (read only)", () => {
       expect(rep.unmatched.find((x: any) => x.itemKey === "godaddy:late-year.com")).toMatchObject({ amountUnknown: true, vendorName: "GoDaddy" });
       expect(rep.expiring.map((x: any) => x.itemKey)).toEqual(["godaddy:soon-expiring.ca"]);
       expect(rep.expiring[0]).toMatchObject({ reason: "unlinked" });
-      expect(rep.expiring[0].daysLeft).toBeLessThanOrEqual(10);
+      expect(rep.expiring[0].daysLeft).toBeLessThanOrEqual(11); // UTC expiry vs Québec today: 11 in the evening
 
       // linked to a client contract line: no longer unmatched; its contract inactive: still an alert
       const [cl] = await db().insert(schema.clients).values({ name: "Zz GoDaddy inc." }).returning();
@@ -15710,6 +15759,67 @@ describe("vendor invoice drop", () => {
       vi.unstubAllGlobals();
       await db().update(schema.integrations).set({ enabled: false }).where(eq(schema.integrations.provider, "o365"));
       await db().update(schema.integrations).set({ enabled: false }).where(eq(schema.integrations.provider, "anthropic"));
+    }
+  });
+
+  it("the invoices mailbox only reads the senders named in the settings, and cannot be switched on without them", async () => {
+    const admin = await signIn("admin@akab.local");
+    const [adminUser] = await db().select().from(schema.users).where(eq(schema.users.email, "admin@akab.local"));
+    const { senderAllowed, cleanSenders, runInvoiceInbox } = await import("../server/lib/vendorInvoices.ts");
+    // the list: addresses and whole domains, lower case; anything else refused
+    expect(cleanSenders([" Factures@Fournisseur.ca ", "autre.com", "@Tiers.ca", ""])).toEqual(["factures@fournisseur.ca", "@autre.com", "@tiers.ca"]);
+    expect(cleanSenders(["pas un courriel"])).toBeNull();
+    expect(senderAllowed("FACTURES@fournisseur.ca", ["factures@fournisseur.ca"])).toBe(true);
+    expect(senderAllowed("ventes@fournisseur.ca", ["factures@fournisseur.ca"])).toBe(false);
+    expect(senderAllowed("qui@autre.com", ["@autre.com"])).toBe(true);
+    expect(senderAllowed("qui@evil.autre.com", ["@autre.com"])).toBe(false); // a subdomain is not the domain
+    expect(senderAllowed("qui@autre.com.evil.example", ["@autre.com"])).toBe(false);
+    expect(senderAllowed(null, ["@autre.com"])).toBe(false);
+
+    const base = { siteHostname: "", sitePath: "", library: "", basePath: "Factures AKAB", accountingEmail: "", inboxMailbox: "factures@akab.ca" };
+    const noSenders = await admin.put("/api/vendor-invoices/settings", { ...base, inboxEnabled: true, inboxSenders: [] });
+    expect(noSenders.status).toBe(400);
+    expect(noSenders.json.error).toBe("inbox_senders_required");
+    expect((await admin.put("/api/vendor-invoices/settings", { ...base, inboxEnabled: true })).json.error).toBe("inbox_senders_required"); // left out: the saved list, still empty
+    expect((await admin.put("/api/vendor-invoices/settings", { ...base, inboxEnabled: true, inboxSenders: ["x y"] })).json.error).toBe("inbox_senders_invalid");
+    const on = await admin.put("/api/vendor-invoices/settings", { ...base, inboxEnabled: true, inboxSenders: ["Factures@Fournisseur.ca", "@bell.ca"] });
+    expect(on.status).toBe(200);
+    expect(on.json.inboxSenders).toEqual(["factures@fournisseur.ca", "@bell.ca"]);
+    // left out on a later save: kept
+    expect((await admin.put("/api/vendor-invoices/settings", { ...base, inboxEnabled: true })).json.inboxSenders).toEqual(["factures@fournisseur.ca", "@bell.ca"]);
+
+    const { saveO365Settings } = await import("../server/lib/o365.ts");
+    await saveO365Settings(adminUser.id, { enabled: true, tenantId: "akab.onmicrosoft.com", clientId: "app-id", secret: "good-secret" });
+    const asked: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown) => {
+        const url = String(input);
+        const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { "content-type": "application/json" } });
+        if (url.includes("login.microsoftonline.com")) return json({ access_token: "tok", expires_in: 3600 });
+        asked.push(decodeURIComponent(url));
+        if (url.includes("/mailFolders/inbox/messages?"))
+          return json({
+            value: [
+              { id: "m-forged", subject: "Facture urgente", from: { emailAddress: { address: "factures@fournisseur.ca.evil.example" } }, hasAttachments: true },
+              { id: "m-ok", subject: "Votre facture Bell", from: { emailAddress: { address: "noreply@bell.ca" } }, hasAttachments: false },
+            ],
+          });
+        return json({ error: { message: "unexpected" } }, 500);
+      }),
+    );
+    try {
+      const run = await runInvoiceInbox();
+      expect(run).toMatchObject({ ok: true, seen: 2, filed: 0 });
+      const rows = await db().select().from(schema.vendorInvoiceIntake);
+      expect(rows.find((r) => r.messageId === "m-forged")).toMatchObject({ status: "skipped", note: "sender_not_allowed" });
+      expect(rows.find((r) => r.messageId === "m-ok")).toMatchObject({ status: "skipped", note: "no_attachment" });
+      // the stranger's attachments were never even fetched
+      expect(asked.some((u) => u.includes("m-forged/attachments"))).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      await admin.put("/api/vendor-invoices/settings", { ...base, inboxEnabled: false });
+      await db().update(schema.integrations).set({ enabled: false }).where(eq(schema.integrations.provider, "o365"));
     }
   });
 });

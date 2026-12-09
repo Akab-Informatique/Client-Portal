@@ -51,8 +51,8 @@ chmod 600 .env
 | `PUBLIC_URL` | **Required**: `https://portail.akab.ca`. Without it, password and welcome emails are not sent |
 | `ADMIN_EMAIL` / `ADMIN_NAME` | First administrator (created once) |
 | `ADMIN_PASSWORD` | Leave empty → one-time password in the log (if set: 12 characters minimum, changed at the first sign-in) |
-| `APP_PUBLISH` | `<this server's LAN IP>:3000` — so port 3000 is not open on every interface (see Firewall) |
-| `TRUSTED_PROXY_IPS` | **Required behind Nginx Proxy Manager**: the proxy server's IP. Without it every visitor looks like the proxy: one person failing logins can block everyone, and the audit log shows the proxy's IP |
+| `APP_PUBLISH` | **Required**: `<this server's LAN IP>:3000` (or `127.0.0.1:3000` when the proxy runs directly on this server, outside Docker) — so port 3000 is not open on every interface. See [Network security](#network-security) |
+| `TRUSTED_PROXY_IPS` | **Required behind Nginx Proxy Manager**: the IP the proxy connects from. Without it every visitor looks like the proxy: one person failing logins can block everyone, and the audit log shows the proxy's IP. See [Network security](#network-security) |
 | `SMTP_*` | Optional — the mail server can also be set later in **Admin settings › Courriels** (that setting wins over `.env`) |
 
 ## 4. Start
@@ -102,6 +102,30 @@ Database migrations run automatically when the app starts.
 ## Dashboard TV (lobby sign)
 
 The lobby TV sign needs no extra setting or service. Migrations run at start-up as usual; the TV PC, the bots' secret links and the checks after an upgrade are in [docs/dashboard-tv.md](docs/dashboard-tv.md).
+
+## Network security
+
+Two settings in `.env`, both required in production. The app trusts the
+visitor IP sent by the proxy (`X-Forwarded-For` / `X-Real-IP`) **only** when
+the connection comes from an address listed in `TRUSTED_PROXY_IPS`; that IP is
+what login limits, MFA limits and the audit log use.
+
+| Setting | What to put | What goes wrong without it |
+|---|---|---|
+| `APP_PUBLISH` | `<this server's LAN IP>:3000`, e.g. `192.168.1.20:3000`. Proxy installed directly on this host (not in Docker): `127.0.0.1:3000` | Docker publishes port 3000 on every interface (Docker ignores `ufw`). Anyone who reaches it skips the proxy's HTTPS |
+| `TRUSTED_PROXY_IPS` | The IP Nginx Proxy Manager connects **from**, exact address, several separated by commas. Proxy on another server: that server's LAN IP. Proxy in Docker on this host: its bridge gateway (often `172.17.0.1` or `172.18.0.1`) | Everyone shares the proxy's IP: one bad password locks everyone out, and the audit log cannot tell people apart |
+
+Check after `docker compose up -d`:
+
+```bash
+docker compose port app 3000          # must show the LAN IP (or 127.0.0.1), not 0.0.0.0
+docker compose logs app | grep "\[security\]"   # must print nothing once a few pages were opened
+```
+
+If the second command prints `requests with X-Forwarded-For come from <IP>`,
+that `<IP>` is where your proxy really connects from: if it is the proxy, add
+it to `TRUSTED_PROXY_IPS` and restart (`docker compose up -d`). Never list an
+address other people can connect from: whoever is trusted can pick any IP.
 
 ## Firewall
 

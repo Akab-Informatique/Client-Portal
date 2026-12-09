@@ -1,4 +1,5 @@
 import { revokeDevices } from "../lib/pushAuth.ts";
+import { revokeUserApiKeys } from "../lib/apiKeys.ts";
 import { Hono, type Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -478,7 +479,10 @@ export const adminRoutes = new Hono<AppEnv>()
       .set({ ...fields, ...(unlock ? { lockedUntil: null, failedLogins: 0 } : {}), updatedAt: new Date() })
       .where(eq(schema.users.id, target.id))
       .returning();
-    if (p.active === false) await revokeUserSessions(target.id);
+    if (p.active === false) {
+      await revokeUserSessions(target.id);
+      await revokeUserApiKeys(target.id, "deactivated", a.user.id);
+    }
     // a link sent to the old address, or to someone turned off, no longer works
     if (p.active === false || (p.email && p.email.toLowerCase() !== target.email.toLowerCase())) await forgetPasswordLinks(target.id);
     await audit(a.user.id, "user.updated", target.id, { ...fields, unlock });
@@ -495,6 +499,7 @@ export const adminRoutes = new Hono<AppEnv>()
       .set({ passwordHash: await hashPassword(password), mustChangePassword: true, lockedUntil: null, failedLogins: 0, updatedAt: new Date() })
       .where(eq(schema.users.id, target.id));
     await revokeUserSessions(target.id);
+    await revokeUserApiKeys(target.id, "password_reset", a.user.id);
     await forgetPasswordLinks(target.id);
     await audit(a.user.id, "user.password_reset", target.id);
     return c.json({ temporaryPassword: password });
@@ -522,6 +527,7 @@ export const adminRoutes = new Hono<AppEnv>()
       .set({ mfaEnabled: false, mfaSecret: null, mfaLastStep: null, updatedAt: new Date() })
       .where(eq(schema.users.id, target.id));
     await revokeUserSessions(target.id);
+    await revokeUserApiKeys(target.id, "mfa_reset", a.user.id);
     // the phones that approved sign-ins are removed with it (a lost phone is the usual reason)
     await revokeDevices(target.id);
     await audit(a.user.id, "user.mfa_reset", target.id);

@@ -19,7 +19,8 @@ import { cn } from "@/lib/utils";
 
 type Item = { id: string; messageId: string; sender: string; recipients: string[]; subject: string; size: number; receivedAt: string; expiresAt: string | null; type: string; policy: string; direction: string; released: boolean; releaseStatus: string; requested: boolean; reportedFalsePositive: boolean };
 type Listing = { messages: Item[]; more: boolean; days: number; hidden: number };
-type Status = { ready: boolean; linked: boolean; label: string | null };
+/** akab: AKAB's own tenant; canAct: false when it is and the person lacks inky.releaseAkab (the server refuses anyway) */
+type Status = { ready: boolean; linked: boolean; label: string | null; akab?: boolean; canAct?: boolean };
 type Result = { results: { id: string; ok: boolean; error?: string }[]; released?: number; deleted?: number; failed: number; noted: boolean };
 
 const DANGER = new Set(["Malware", "Phish", "HighConfPhish"]);
@@ -65,12 +66,16 @@ export function MsQuarantine({ team }: { team: string }) {
   if (status.isLoading) return <Skeleton className="h-80 rounded-2xl" />;
   if (!status.data?.ready) return <Note text={t("inkyms.page.notReady")} />;
   if (!status.data.linked) return <Note text={t("inkyms.page.notLinked")} />;
+  const mayAct = status.data.canAct !== false;
+  const canRelease = mayAct && can("inky.release");
+  const canPurge = mayAct && can("inky.purge");
   const toggle = (id: string) => setPicked((s) => (s.has(id) ? new Set([...s].filter((x) => x !== id)) : new Set(s).add(id)));
   const all = rows.length > 0 && rows.every((m) => picked.has(m.id));
   const ids = [...picked];
   return (
     <div className="space-y-4">
       <p className="rounded-2xl border bg-card/80 px-5 py-4 text-sm text-muted-foreground">{t("inkyms.page.intro")}</p>
+      {!mayAct && <p className="rounded-2xl border border-amber-500/30 bg-amber-500/5 px-5 py-3 text-sm text-amber-300">{t("inkyms.page.akabOnly")}</p>}
       <div className="flex flex-wrap items-center gap-3">
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t("inkyms.page.search")} className="max-w-sm" />
         <Select value={type} onValueChange={setType}>
@@ -96,13 +101,13 @@ export function MsQuarantine({ team }: { team: string }) {
         {picked.size > 0 && (
           <div className="ml-auto flex items-center gap-2">
             <span className="text-xs text-muted-foreground">{t("inkyms.page.selected", { count: picked.size })}</span>
-            {can("inky.release") && (
+            {canRelease && (
               <Button size="sm" onClick={() => setAsking(true)}>
                 <Send className="mr-1 size-4" />
                 {t("inkyms.page.releaseBulk")}
               </Button>
             )}
-            {can("inky.purge") && (
+            {canPurge && (
               <Button
                 size="sm"
                 variant="destructive"
@@ -159,7 +164,7 @@ export function MsQuarantine({ team }: { team: string }) {
                     </Badge>
                   </div>
                   <span className="text-xs text-muted-foreground">{relativeTime(m.receivedAt)}</span>
-                  {can("inky.release") && !m.released && (
+                  {canRelease && !m.released && (
                     <Button
                       variant="outline"
                       size="sm"

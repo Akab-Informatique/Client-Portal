@@ -73,6 +73,7 @@ export const fr = {
     page: {
       msOnly: "Microsoft 365 seulement (sans INKY)",
       intro: "Ce que Microsoft 365 garde en quarantaine chez ce client. Libérez un message : il va dans la boîte de tous ses destinataires.",
+      akabOnly: "C'est la quarantaine d'AKAB même : vous pouvez la consulter, mais seuls les administrateurs libèrent ou suppriment ces messages.",
       notReady: "La quarantaine Microsoft 365 n'est pas encore branchée. Un administrateur la met en place dans Admin › Intégrations › INKY.",
       notLinked: "Ce client n'a pas encore de locataire Microsoft 365 lié (Admin › Intégrations › INKY › Quarantaine Microsoft 365).",
       empty: "Rien en quarantaine pour cette période.",
@@ -101,6 +102,7 @@ export const fr = {
     },
     errors: {
       exo_not_configured: "La quarantaine Microsoft 365 n'est pas branchée.",
+      inky_akab_forbidden: "La quarantaine d'AKAB même est réservée aux administrateurs (droit « Libérer la quarantaine Microsoft 365 d'AKAB »).",
       exo_tenant_missing: "Ce client n'a pas de locataire Microsoft 365 lié.",
       exo_incomplete: "Générez d'abord le certificat et entrez l'ID d'application.",
       exo_client_invalid: "L'ID d'application doit être un GUID (xxxxxxxx-xxxx-…).",
@@ -193,6 +195,7 @@ export const en = {
     page: {
       msOnly: "Microsoft 365 only (no INKY)",
       intro: "What Microsoft 365 holds in quarantine for this client. Release a message and it goes to every recipient's mailbox.",
+      akabOnly: "This is AKAB's own quarantine: you can look, but only administrators release or delete these messages.",
       notReady: "The Microsoft 365 quarantine is not connected yet. An administrator sets it up in Admin › Integrations › INKY.",
       notLinked: "This client has no Microsoft 365 tenant linked yet (Admin › Integrations › INKY › Microsoft 365 quarantine).",
       empty: "Nothing in quarantine for this period.",
@@ -221,6 +224,7 @@ export const en = {
     },
     errors: {
       exo_not_configured: "The Microsoft 365 quarantine is not connected.",
+      inky_akab_forbidden: "AKAB's own quarantine is for administrators only (right \"Release from AKAB's own Microsoft 365 quarantine\").",
       exo_tenant_missing: "This client has no Microsoft 365 tenant linked.",
       exo_incomplete: "Generate the certificate and enter the application ID first.",
       exo_client_invalid: "The application ID must be a GUID (xxxxxxxx-xxxx-…).",

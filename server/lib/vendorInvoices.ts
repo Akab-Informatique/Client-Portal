@@ -33,10 +33,15 @@ export type InvoiceSettings = {
   /** A mailbox read through the organisation access: new emails with a PDF go through the same pipeline */
   inboxEnabled: boolean;
   inboxMailbox: string;
+  /**
+   * Who may send to the invoices mailbox: full addresses (factures@fournisseur.ca) or whole domains (@fournisseur.ca).
+   * Anything else is set aside, never read by the AI nor filed. The mailbox cannot be switched on with an empty list.
+   */
+  inboxSenders: string[];
   enabledAt: string | null;
   lastRun: { at: string; ok: boolean; filed: number; review: number; seen: number; error?: string } | null;
 };
-const DEFAULTS: InvoiceSettings = { siteHostname: "", sitePath: "", library: "", basePath: "Factures AKAB", accountingEmail: "", inboxEnabled: false, inboxMailbox: "", enabledAt: null, lastRun: null };
+const DEFAULTS: InvoiceSettings = { siteHostname: "", sitePath: "", library: "", basePath: "Factures AKAB", accountingEmail: "", inboxEnabled: false, inboxMailbox: "", inboxSenders: [], enabledAt: null, lastRun: null };
 
 export async function invoiceSettings(): Promise<InvoiceSettings> {
   const [row] = await db().select().from(schema.integrations).where(eq(schema.integrations.provider, PROVIDER));
@@ -382,11 +387,38 @@ export async function setPaid(id: string, paid: boolean, actorId: string) {
 }
 
 // ── forwarded receipts: the invoices mailbox ──
+/** "factures@x.ca" or "@x.ca" (a domain); lower case, the rest refused */
+const SENDER = /^(@|[a-z0-9._%+-]+@)[a-z0-9-]+(\.[a-z0-9-]+)+$/;
+export function cleanSenders(list: string[]): string[] | null {
+  const out = new Set<string>();
+  for (const raw of list) {
+    let v = raw.trim().toLowerCase();
+    if (!v) continue;
+    // a bare domain (fournisseur.ca) means the whole domain
+    if (!v.includes("@")) v = `@${v}`;
+    if (v.length > 254 || !SENDER.test(v)) return null;
+    out.add(v);
+  }
+  return [...out];
+}
+
+/** Whether a sender is on the list: the exact address, or its domain (subdomains are not included) */
+export function senderAllowed(address: string | null | undefined, allowed: string[]): boolean {
+  const a = (address ?? "").trim().toLowerCase();
+  const at = a.lastIndexOf("@");
+  if (at < 1 || at === a.length - 1) return false;
+  const domain = a.slice(at);
+  return allowed.some((x) => (x.startsWith("@") ? x === domain : x === a));
+}
+
 let running: Promise<InvoiceSettings["lastRun"]> | null = null;
 
 async function pass(): Promise<InvoiceSettings["lastRun"]> {
   const s = await invoiceSettings();
   if (!s.inboxEnabled || !s.inboxMailbox || !s.enabledAt) return null;
+  // nobody is trusted until someone is named: an empty list reads nothing (settings made before the list existed)
+  const senders = s.inboxSenders ?? [];
+  if (senders.length === 0) return null;
   if (!(await o365Ready())) return null;
   const run = { at: new Date().toISOString(), ok: true, filed: 0, review: 0, seen: 0 } as NonNullable<InvoiceSettings["lastRun"]>;
   const d = db();
@@ -406,6 +438,11 @@ async function pass(): Promise<InvoiceSettings["lastRun"]> {
         .returning();
       if (!claim) continue;
       const done = (status: string, note?: string, droppedId?: string) => d.update(schema.vendorInvoiceIntake).set({ status, note: note ?? null, droppedId: droppedId ?? null }).where(eq(schema.vendorInvoiceIntake.id, claim.id));
+      // the From of an email can be forged: only the senders named in the settings reach the AI and SharePoint
+      if (!senderAllowed(g.from?.emailAddress?.address, senders)) {
+        await done("skipped", "sender_not_allowed");
+        continue;
+      }
       if (!g.hasAttachments) {
         await done("skipped", "no_attachment");
         continue;

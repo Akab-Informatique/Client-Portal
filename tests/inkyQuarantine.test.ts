@@ -186,6 +186,35 @@ describe("Microsoft 365 quarantine from the INKY page", () => {
       expect(invoked.some((i) => i.cmdlet === "Delete-QuarantineMessage" && i.params.Identity === ID1)).toBe(true);
       expect((await call("POST", "/api/inky/ms/akab/delete", { cookie: admin, body: { ids: Array.from({ length: 51 }, () => ID1) } })).status).toBe(400);
 
+      // AKAB's own tenant: technicians release for every client, not for AKAB (inky.releaseAkab, administrators only)
+      const { saveO365Settings } = await import("../server/lib/o365.ts");
+      const [adminRow] = await db().select().from(schema.users).where(eq(schema.users.email, "admin@akab.local"));
+      expect((await call("GET", "/api/inky/ms/akab/status", { cookie: tech })).json).toMatchObject({ akab: false, canAct: true });
+      // a. the organisation's Microsoft 365 tenant is this client's tenant
+      await saveO365Settings(adminRow.id, { tenantId: TENANT });
+      expect((await call("GET", "/api/inky/ms/akab/status", { cookie: tech })).json).toMatchObject({ akab: true, canAct: false });
+      expect((await call("GET", "/api/inky/ms/akab/status", { cookie: admin })).json).toMatchObject({ akab: true, canAct: true });
+      const before = invoked.filter((i) => i.cmdlet === "Release-QuarantineMessage").length;
+      const refused = await call("POST", "/api/inky/ms/akab/release", { cookie: tech, body: { ids: [ID1] } });
+      expect(refused.status).toBe(403);
+      expect(refused.text).toContain("inky_akab_forbidden");
+      expect(invoked.filter((i) => i.cmdlet === "Release-QuarantineMessage").length).toBe(before); // nothing reached Microsoft
+      expect((await db().select().from(schema.auditLog).where(eq(schema.auditLog.action, "inky.quarantine_akab_refused"))).length).toBe(1);
+      expect((await call("POST", "/api/inky/ms/akab/release", { cookie: admin, body: { ids: [ID1] } })).json).toMatchObject({ released: 1 });
+      await saveO365Settings(adminRow.id, { tenantId: "" });
+      expect((await call("GET", "/api/inky/ms/akab/status", { cookie: tech })).json).toMatchObject({ akab: false });
+      // b. the INKY team picked as AKAB's own
+      expect((await call("PUT", "/api/admin/inky", { cookie: admin, body: { enabled: true, region: "us", ownTeamId: "akab" } })).status).toBe(200);
+      expect((await call("POST", "/api/inky/ms/akab/release", { cookie: tech, body: { ids: [ID1] } })).status).toBe(403);
+      // the right given to the technician role: allowed again
+      const [techRole] = await db().select().from(schema.roles).where(eq(schema.roles.slug, "technician"));
+      expect(techRole.permissions).toContain("inky.release");
+      expect(techRole.permissions).not.toContain("inky.releaseAkab");
+      await db().update(schema.roles).set({ permissions: [...techRole.permissions, "inky.releaseAkab"] }).where(eq(schema.roles.id, techRole.id));
+      expect((await call("POST", "/api/inky/ms/akab/release", { cookie: tech, body: { ids: [ID1] } })).status).toBe(200);
+      await db().update(schema.roles).set({ permissions: techRole.permissions }).where(eq(schema.roles.id, techRole.id));
+      expect((await call("PUT", "/api/admin/inky", { cookie: admin, body: { enabled: true, region: "us", ownTeamId: null } })).status).toBe(200);
+
       // the reasons it fails are named: no consent yet, no role
       tokenMode = "consent";
       await call("POST", "/api/admin/inky-ms/certificate", { cookie: admin, body: {} }); // a new certificate also drops cached tokens
