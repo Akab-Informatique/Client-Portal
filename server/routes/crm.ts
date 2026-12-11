@@ -792,6 +792,7 @@ export const crmRoutes = new Hono<AppEnv>()
         billingPeriod: z.enum(["monthly", "yearly"]).default("monthly"),
         /** Already invoiced in the old system up to this day (included) */
         billedThrough: zDay.nullable().optional(),
+        description: z.string().max(2000).optional(),
         /** The client's default support contract (the one tickets are logged on unless another is picked) */
         supportDefault: z.boolean().optional(),
         /** A parent company's contract its children can use (their work under it is billed to the parent) */
@@ -857,6 +858,7 @@ export const crmRoutes = new Hono<AppEnv>()
           billingMode: mode,
           billingPeriod: banked ? "monthly" : p.billingPeriod,
           billedThrough: p.billedThrough ?? null,
+          description: p.description?.trim() || null,
           startDate: p.startDate,
           endDate: p.endDate,
           hourlyRateCents: cents(p.hourlyRate),
@@ -1192,6 +1194,7 @@ export const crmRoutes = new Hono<AppEnv>()
           clientId: k.clientId,
           clientName: names.get(k.clientId) ?? "—",
           name: k.name,
+          description: k.description,
           type: k.type,
           active: k.active,
           startDate: k.startDate,
@@ -1597,6 +1600,7 @@ export const crmRoutes = new Hono<AppEnv>()
         bundleQuantity: z.number().int().min(1).max(100_000).optional(),
         billingPeriod: z.enum(["monthly", "yearly"]).optional(),
         billedThrough: zDay.nullable().optional(),
+        description: z.string().max(2000).optional(),
         active: z.boolean().optional(),
       }),
     );
@@ -1627,6 +1631,7 @@ export const crmRoutes = new Hono<AppEnv>()
       ...(p.rebate !== undefined ? { rebateBps: bpsOfPercent(p.rebate) } : {}),
       ...(p.billingPeriod ? { billingPeriod: p.billingPeriod } : {}),
       ...(p.billedThrough !== undefined ? { billedThrough: p.billedThrough } : {}),
+      ...(p.description !== undefined ? { description: p.description.trim() || null } : {}),
       // stopping a contract keeps what was charged: it is charged up to today; starting it again clears the stop
       ...(p.active !== undefined && p.active !== before.active ? (p.active ? { active: true, endedOn: null } : { active: false, endedOn: before.startDate && todayQc() < before.startDate ? before.startDate : todayQc(), supportDefault: false }) : {}),
     };
@@ -1675,7 +1680,7 @@ export const crmRoutes = new Hono<AppEnv>()
     const setAside = row.billedThrough ? await excludeBilledThrough(row.id, row.billedThrough) : 0;
     await audit(a.user.id, "crm.contract_updated", row.id, { ...set, approved });
     // the activity: what changed, and a stop or a restart on its own
-    const watched = ["name", "type", "startDate", "endDate", "billingPeriod", "billingMode", "hourlyRateCents", "monthlyRateCents", "ticketRateCents", "fixedPriceCents", "bankedHoursX100", "bankRateCents", "bankRollover", "rebateBps", "bundlePriceCents", "bundleQuantity", "autoApprove", "billedThrough", "sharedWithChildren", "billedToParent"] as const;
+    const watched = ["name", "type", "startDate", "endDate", "billingPeriod", "billingMode", "hourlyRateCents", "monthlyRateCents", "ticketRateCents", "fixedPriceCents", "bankedHoursX100", "bankRateCents", "bankRollover", "rebateBps", "bundlePriceCents", "bundleQuantity", "autoApprove", "billedThrough", "description", "sharedWithChildren", "billedToParent"] as const;
     const changes: Record<string, [unknown, unknown]> = {};
     for (const key of watched) if (key in set && before[key] !== row[key]) changes[key] = [before[key], row[key]];
     if (Object.keys(changes).length) await recordContractEvent(row.id, "updated", { changes }, { userId: a.user.id });

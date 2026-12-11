@@ -139,6 +139,8 @@ export const clientContracts = pgTable(
     /** Autotask id, as text (like contact ids elsewhere in the portal) */
     autotaskId: text("autotask_id"),
     name: text("name").notNull(),
+    /** Free text for internal follow-up (never on invoices, emails or the client portal) */
+    description: text("description"),
     type: text("type"),
     active: boolean("active").notNull().default(true),
     isDefault: boolean("is_default").notNull().default(false),

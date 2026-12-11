@@ -99,6 +99,7 @@ export const money = (cents: number, lang: string) => new Intl.NumberFormat(lang
 export type CrmContract = {
   id: string;
   name: string;
+  description?: string | null;
   type: string | null;
   active: boolean;
   isDefault: boolean;

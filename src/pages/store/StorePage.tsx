@@ -771,6 +771,8 @@ type Receipt = { id: string; quantity: number; unitCostCents: number; supplier: 
 function HistoryDialog({ product, onClose }: { product: Product; onClose: () => void }) {
   const { t } = useTranslation();
   const [tab, setTab] = useState<"moves" | "receipts" | "serials">("moves");
+  const can = useCan();
+  const [act, setAct] = useState<{ kind: "return" | "reassign"; row: SerialRow } | null>(null);
   const { data: moves, isLoading } = useQuery({ queryKey: [...KEY, "movements", product.id], queryFn: () => api.get<Movement[]>(`/store/products/${product.id}/movements`) });
   const { data: receipts } = useQuery({ queryKey: [...KEY, "receipts", product.id], queryFn: () => api.get<Receipt[]>(`/store/products/${product.id}/receipts`), enabled: tab === "receipts" });
   const { data: serials } = useQuery({ queryKey: [...KEY, "serials", product.id], queryFn: () => api.get<SerialRow[]>(`/store/products/${product.id}/serials`), enabled: tab === "serials" });
@@ -894,10 +896,91 @@ function HistoryDialog({ product, onClose }: { product: Product; onClose: () => 
                       {s.supplier && ` · ${s.supplier}`}
                       {s.note && ` · ${s.note}`}
                     </span>
+                    {can("store.manage") && s.status === "used" && (
+                      <>
+                        <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => setAct({ kind: "return", row: s })}>
+                          {t("store.serialReturn")}
+                        </Button>
+                        <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={() => setAct({ kind: "reassign", row: s })}>
+                          {t("store.serialReassign")}
+                        </Button>
+                      </>
+                    )}
                   </li>
                 ))}
               </ul>
             ))}
+        </div>
+        {act && <SerialActionDialog act={act} product={product} onClose={() => setAct(null)} />}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** A used unit goes back in stock at a location, or to another ticket. Nothing billed is touched. */
+function SerialActionDialog({ act, product, onClose }: { act: { kind: "return" | "reassign"; row: SerialRow }; product: Product; onClose: () => void }) {
+  const { t } = useTranslation();
+  const qc = useQueryClient();
+  const err = useStoreError();
+  const isReturn = act.kind === "return";
+  const { data } = useQuery({ queryKey: KEY, queryFn: () => api.get<StoreData>("/store"), enabled: isReturn });
+  const locations = (data?.locations ?? []).filter((l) => l.active);
+  const [locationId, setLocationId] = useState(act.row.locationId);
+  const [note, setNote] = useState("");
+  const [ticket, setTicket] = useState("");
+  const save = useMutation({
+    mutationFn: () =>
+      isReturn ? api.post(`/store/serials/${act.row.id}/return`, { locationId, note: note.trim() }) : api.post(`/store/serials/${act.row.id}/reassign`, { ticketNumber: ticket.trim() }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: KEY });
+      void qc.invalidateQueries({ queryKey: [...KEY, "serials", product.id] });
+      onClose();
+    },
+    onError: (e) => toast.error(err(e)),
+  });
+  return (
+    <Dialog open onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{isReturn ? t("store.serialReturnTitle") : t("store.serialReassignTitle")}</DialogTitle>
+          <DialogDescription>
+            <span className="font-mono">{act.row.serial}</span> · {t("store.serialNoCharge")}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-3">
+          {isReturn ? (
+            <>
+              <div className="space-y-1.5">
+                <Label>{t("store.serialLocation")}</Label>
+                <Select value={locationId} onValueChange={setLocationId}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {locations.map((l) => (
+                      <SelectItem key={l.id} value={l.id}>
+                        {l.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label>{t("store.serialNote")}</Label>
+                <Input maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
+              </div>
+            </>
+          ) : (
+            <div className="space-y-1.5">
+              <Label>{t("store.serialTicketNumber")}</Label>
+              <Input value={ticket} onChange={(e) => setTicket(e.target.value)} autoFocus />
+            </div>
+          )}
+          <div className="flex justify-end">
+            <Button type="button" disabled={save.isPending || (isReturn ? !locationId : !ticket.trim())} onClick={() => save.mutate()}>
+              {save.isPending && <Loader2 className="size-4 animate-spin" />} {isReturn ? t("store.serialReturnConfirm") : t("store.serialReassignConfirm")}
+            </Button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>

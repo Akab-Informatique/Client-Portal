@@ -837,7 +837,7 @@ export const TOOLS: Tool[] = [
       const rows: any[] = await call("GET", "/api/crm/contracts");
       const words = fold(a.q ?? "").split(/\s+/).filter(Boolean);
       const hits = rows.filter((k) => (!a.clientId || k.clientId === a.clientId) && (!a.activeOnly || k.active) && words.every((w) => fold(`${k.name} ${k.clientName} ${k.type}`).includes(w)));
-      return { total: hits.length, contracts: hits.slice(0, 80).map((k) => ({ ...pick(k, ["id", "clientId", "clientName", "name", "type", "active", "startDate", "endDate", "endedOn", "billingMode", "billingPeriod", "serviceCount", "autopay"]), bank: k.bank ?? undefined, summary: k.summary })) };
+      return { total: hits.length, contracts: hits.slice(0, 80).map((k) => ({ ...pick(k, ["id", "clientId", "clientName", "name", "description", "type", "active", "startDate", "endDate", "endedOn", "billingMode", "billingPeriod", "serviceCount", "autopay"]), bank: k.bank ?? undefined, summary: k.summary })) };
     },
   },
   {

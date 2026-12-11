@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { db, schema } from "../db/index.ts";
 
 /**
@@ -16,7 +16,7 @@ export type StoreProductView = typeof schema.storeProducts.$inferSelect & { stoc
 
 export class StoreError extends Error {
   constructor(
-    public code: "not_found" | "insufficient_stock" | "serial_exists" | "serial_unavailable" | "serials_required" | "has_stock",
+    public code: "not_found" | "insufficient_stock" | "serial_exists" | "serial_unavailable" | "serials_required" | "has_stock" | "serial_in_stock" | "serial_not_used",
     public detail?: string[],
   ) {
     super(code);
@@ -252,6 +252,37 @@ export async function undoTake(movementId: string): Promise<void> {
         .where(and(eq(schema.storeSerials.productId, m.productId), inArray(schema.storeSerials.serial, m.serials)));
     }
   });
+}
+
+/** Put a used / removed unit back in stock at a location (no charge or billing is touched). */
+export async function returnSerial(p: { serialId: string; locationId: string; note: string; userId: string }) {
+  return db().transaction(async (tx) => {
+    const [s] = await tx.select().from(schema.storeSerials).where(eq(schema.storeSerials.id, p.serialId));
+    if (!s) throw new StoreError("not_found");
+    if (s.status === "in_stock") throw new StoreError("serial_in_stock");
+    const [row] = await tx
+      .update(schema.storeSerials)
+      .set({ status: "in_stock", locationId: p.locationId, ticketId: null, ticketNumber: null, note: p.note, updatedAt: new Date() })
+      .where(and(eq(schema.storeSerials.id, p.serialId), ne(schema.storeSerials.status, "in_stock")))
+      .returning({ productId: schema.storeSerials.productId, serial: schema.storeSerials.serial });
+    if (!row) throw new StoreError("serial_in_stock");
+    await move(tx, { productId: row.productId, locationId: p.locationId, delta: 1, kind: "adjust", note: p.note || "Remis en stock", userId: p.userId, serials: [row.serial] });
+    return { productId: row.productId };
+  });
+}
+
+/** Re-link a used unit to another ticket (stock unchanged). */
+export async function reassignSerial(p: { serialId: string; ticket: { id: number; number: string | null } }) {
+  const [row] = await db()
+    .update(schema.storeSerials)
+    .set({ ticketId: p.ticket.id, ticketNumber: p.ticket.number, updatedAt: new Date() })
+    .where(and(eq(schema.storeSerials.id, p.serialId), eq(schema.storeSerials.status, "used")))
+    .returning({ productId: schema.storeSerials.productId });
+  if (!row) {
+    const [s] = await db().select({ id: schema.storeSerials.id }).from(schema.storeSerials).where(eq(schema.storeSerials.id, p.serialId));
+    throw new StoreError(s ? "serial_not_used" : "not_found");
+  }
+  return { productId: row.productId };
 }
 
 /** Serial numbers of a product (all, or those in stock at a location). */

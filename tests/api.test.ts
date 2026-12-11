@@ -2136,6 +2136,36 @@ describe("tickets: client and contact", () => {
     expect((await admin.get("/api/store/products/00000000-0000-4000-8000-000000000000/label")).status).toBe(404);
   });
 
+  it("serialized units: put back in stock, or moved to another ticket", async () => {
+    const admin = await session("admin@akab.local");
+    const tech = await session("tech@akab.local");
+    const [loc] = (await admin.get("/api/store")).json.locations;
+    const p = (await admin.post("/api/store/products", { sku: "SW-RET", name: "Switch retour", priceCents: 10000, costCents: 5000, serialized: true })).json;
+    expect(p.id, JSON.stringify(p)).toBeTruthy();
+    await admin.post(`/api/store/products/${p.id}/receive`, { locationId: loc.id, serials: ["RET-1"], unitCostCents: 5000 });
+    const items = (await tech.get("/api/tickets?view=all")).json.items;
+    const [t1, t2] = [items[7], items[8]];
+    const total = async () => (await admin.get("/api/store")).json.products.find((x: any) => x.id === p.id).total;
+    const serial = async () => (await admin.get(`/api/store/products/${p.id}/serials`)).json[0];
+    const id = (await serial()).id;
+    expect((await admin.post(`/api/store/serials/${id}/return`, { locationId: loc.id })).json.error).toBe("serial_in_stock");
+    expect((await admin.post(`/api/store/serials/${id}/reassign`, { ticketId: t1.id })).json.error).toBe("serial_not_used");
+    const take = () => tech.post(`/api/tickets/${t1.id}/charges`, { name: p.name, quantity: 1, unitPrice: 100, storeProductId: p.id, locationId: loc.id, serialIds: [id] });
+    expect((await take()).status).toBe(201);
+    expect(await total()).toBe(0);
+    expect((await tech.post(`/api/store/serials/${id}/return`, { locationId: loc.id })).status).toBe(403);
+    const back = await admin.post(`/api/store/serials/${id}/return`, { locationId: loc.id, note: "Retour client" });
+    expect(back.json).toMatchObject({ status: "in_stock", ticketNumber: null });
+    expect(await total()).toBe(1);
+    // taken again (the earlier charge stays on its ticket: nothing billed is touched)
+    expect((await tech.post(`/api/tickets/${t2.id}/charges`, { name: p.name, quantity: 1, unitPrice: 100, storeProductId: p.id, locationId: loc.id, serialIds: [id] })).status).toBe(201);
+    expect((await serial()).ticketNumber).toBe(t2.number);
+    const re = await admin.post(`/api/store/serials/${id}/reassign`, { ticketId: t1.id });
+    expect(re.json).toMatchObject({ status: "used", ticketNumber: t1.number });
+    expect(await total()).toBe(0);
+    expect((await admin.post(`/api/store/serials/${id}/reassign`, { ticketId: 999999999 })).status).toBe(404);
+  });
+
   it("priorities of the day / week: given by an admin, carried over until done, on the calendar", async () => {
     const admin = await session("admin@akab.local");
     const tech = await session("tech@akab.local");
@@ -9761,6 +9791,19 @@ describe("contracts: services when made, charges, activity, stop instead of dele
     expect(by(gone!.id).emailedAt).toBeNull();
     expect(devOutbox).toHaveLength(0);
     expect((await admin.get("/api/billing/cleanup")).json.unsentInvoices).toBe(0);
+  });
+
+  it("contracts: an internal description, kept unless sent", async () => {
+    const admin = await signIn("admin@akab.local");
+    const [client] = await db().insert(schema.clients).values({ name: "Description inc.", autotaskId: 987654351 }).returning();
+    const base = `/api/crm/clients/${client!.id}/contracts`;
+    const made = (await admin.post(base, { name: "Domaines", typeKey: "hourly", hourlyRate: 100, startDate: "2026-11-01", endDate: "2027-10-31", description: "  fklrevetement.ca — renouvellement le 21 décembre  " })).json;
+    expect(made.description).toBe("fklrevetement.ca — renouvellement le 21 décembre");
+    expect((await admin.patch(`${base}/${made.id}`, { description: "autre note" })).json.description).toBe("autre note");
+    expect((await admin.patch(`${base}/${made.id}`, { name: "Domaines 2" })).json.description).toBe("autre note");
+    expect(((await admin.get(base)).json as any[]).find((k) => k.id === made.id).description).toBe("autre note");
+    expect(((await admin.get("/api/crm/contracts")).json as any[]).find((k) => k.id === made.id).description).toBe("autre note");
+    expect((await admin.patch(`${base}/${made.id}`, { description: "   " })).json.description).toBeNull();
   });
 
   it("contracts: a default hourly rate on every contract (0 = included), and the support default chosen when it is made", async () => {

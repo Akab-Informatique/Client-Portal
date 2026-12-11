@@ -21,6 +21,7 @@ type Row = {
   clientId: string;
   clientName: string;
   name: string;
+  description?: string | null;
   type: string | null;
   active: boolean;
   startDate: string | null;
@@ -235,7 +236,7 @@ export function ContractsPage() {
                         </span>
                       )}
                       <Link to={`/crm/${r.clientId}?tab=contracts`} className={cn("flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5 transition-colors hover:bg-accent/40", !r.active && "opacity-60")}>
-                        <span className={cn("min-w-0 flex-1 truncate text-sm", !canSend && "pl-7")}>{r.name}</span>
+                        <span className={cn("flex min-w-0 flex-1 flex-col", !canSend && "pl-7")}><span className="truncate text-sm">{r.name}</span>{r.description && <span title={r.description} className="line-clamp-2 whitespace-pre-line text-xs text-muted-foreground">{r.description}</span>}</span>
                         {r.autopay === "active" && (
                           <span className="flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
                             <CreditCard className="size-3" /> {t("acctContracts.autopayActive")}

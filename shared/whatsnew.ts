@@ -8,6 +8,32 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-11.contract-desc",
+    date: "2026-12-11",
+    sections: [
+      {
+        fr: "Contrats",
+        en: "Contracts",
+        items: [
+          { fr: "Un contrat peut maintenant avoir une description libre (domaines, date de renouvellement, fournisseur…), visible dans la liste des contrats. Suivi interne seulement : jamais sur les factures ni le portail client.", en: "A contract can now have a free-text description (domains, renewal date, vendor…), shown in the contracts list. Internal follow-up only: never on invoices or the client portal." },
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-11.serials",
+    date: "2026-12-11",
+    sections: [
+      {
+        fr: "Inventaire",
+        en: "Inventory",
+        items: [
+          { fr: "Un numéro de série utilisé sur un billet peut être remis en stock (à l'emplacement de votre choix) ou passé à un autre billet, depuis l'onglet Numéros de série de l'historique du produit.", en: "A serial number used on a ticket can be put back in stock (at the location you choose) or moved to another ticket, from the Serial numbers tab of the product history." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-11.orders",
     date: "2026-12-11",
     sections: [

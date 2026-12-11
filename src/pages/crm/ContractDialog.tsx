@@ -245,7 +245,7 @@ export function NewContractDialog({ client, onClose }: { client: CrmDetail; onCl
     const now = new Date();
     const end = new Date(now.getFullYear() + 1, now.getMonth(), now.getDate() - 1, 12);
     const day = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
-    return { name: "", typeKey: "", startDate: day(now), endDate: day(end), figure: "", rate: "", billingPeriod: "monthly" as BillingPeriod, billedThrough: "", supportDefault: false, sharedWithChildren: false, billedToParent: false, bundleOn: false, bundlePrice: "", bundleQty: "1", bankRate: "", bankRollover: "lose" as BankRollover, rebate: "" };
+    return { name: "", typeKey: "", startDate: day(now), endDate: day(end), figure: "", rate: "", billingPeriod: "monthly" as BillingPeriod, billedThrough: "", description: "", supportDefault: false, sharedWithChildren: false, billedToParent: false, bundleOn: false, bundlePrice: "", bundleQty: "1", bankRate: "", bankRollover: "lose" as BankRollover, rebate: "" };
   });
   const [lines, setLines] = useState<Draft[]>([]);
   // the hourly rate starts at the usual one of Admin › Facturation; typing another changes it, 0 means no hourly rate (included)
@@ -288,6 +288,7 @@ export function NewContractDialog({ client, onClose }: { client: CrmDetail; onCl
         endDate: f.endDate,
         billingPeriod: isBank ? "monthly" : f.billingPeriod,
         ...(f.billedThrough ? { billedThrough: f.billedThrough } : {}),
+        ...(f.description.trim() ? { description: f.description.trim() } : {}),
         ...(f.supportDefault ? { supportDefault: true } : {}),
         ...(f.sharedWithChildren ? { sharedWithChildren: true } : {}),
         ...(f.billedToParent ? { billedToParent: true } : {}),
@@ -354,6 +355,9 @@ export function NewContractDialog({ client, onClose }: { client: CrmDetail; onCl
               )}
               <Field label={t("crm.contracts.billedThrough")} hint={t("crm.contracts.billedThroughText")}>
                 <Input type="date" value={f.billedThrough} onChange={set("billedThrough")} />
+              </Field>
+              <Field label={t("crm.contracts.description")} hint={t("crm.contracts.descriptionHint")}>
+                <textarea value={f.description} maxLength={2000} rows={3} placeholder={t("crm.contracts.descriptionPlaceholder")} onChange={(e) => setF({ ...f, description: e.target.value })} className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm" />
               </Field>
               {!isBank && (
                 <Field label={t("crm.contracts.hourlyRate")} hint={t("crm.contracts.hourlyRateHint")}>
@@ -1181,8 +1185,8 @@ function OverviewTab({ client, k, editable, onChanged, onClose }: { client: CrmD
   const bundleNow = { on: k.bundlePriceCents != null, price: show(k.bundlePriceCents ?? null), qty: String(k.bundleQuantity ?? 1) };
   const [bundle, setBundle] = useState(bundleNow);
   useEffect(() => setBundle(bundleNow), [bundleNow.on, bundleNow.price, bundleNow.qty]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [f, setF] = useState({ name: k.name, typeKey: k.typeKey ?? "", startDate: k.startDate ?? "", endDate: k.endDate ?? "", billingPeriod: k.billingPeriod, billedThrough: k.billedThrough ?? "", figure: show(figureValue) });
-  useEffect(() => setF({ name: k.name, typeKey: k.typeKey ?? "", startDate: k.startDate ?? "", endDate: k.endDate ?? "", billingPeriod: k.billingPeriod, billedThrough: k.billedThrough ?? "", figure: show(figureValue) }), [k.name, k.typeKey, k.startDate, k.endDate, k.billingPeriod, k.billedThrough, figureValue]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [f, setF] = useState({ name: k.name, typeKey: k.typeKey ?? "", startDate: k.startDate ?? "", endDate: k.endDate ?? "", billingPeriod: k.billingPeriod, billedThrough: k.billedThrough ?? "", description: k.description ?? "", figure: show(figureValue) });
+  useEffect(() => setF({ name: k.name, typeKey: k.typeKey ?? "", startDate: k.startDate ?? "", endDate: k.endDate ?? "", billingPeriod: k.billingPeriod, billedThrough: k.billedThrough ?? "", description: k.description ?? "", figure: show(figureValue) }), [k.description, k.name, k.typeKey, k.startDate, k.endDate, k.billingPeriod, k.billedThrough, figureValue]); // eslint-disable-line react-hooks/exhaustive-deps
   const patch = useMutation({
     mutationFn: (p: Record<string, unknown>) => api.patch<{ approved?: number }>(base, p),
     onSuccess: () => {
@@ -1200,7 +1204,7 @@ function OverviewTab({ client, k, editable, onChanged, onClose }: { client: CrmD
     },
     onError: (e) => toast.error(contractError(t, e)),
   });
-  const dirty = f.name.trim() !== k.name || f.typeKey !== (k.typeKey ?? "") || f.startDate !== (k.startDate ?? "") || f.endDate !== (k.endDate ?? "") || f.billingPeriod !== k.billingPeriod || f.billedThrough !== (k.billedThrough ?? "") || (figureField !== null && (toCents(f.figure) ?? null) !== (figureValue ?? null)) || rate !== rateNow || Math.round(percentOf(rebate) * 100) !== (k.rebateBps ?? 0) || (isBank && (toCents(bankRate) !== (k.bankRateCents ?? 0) || rollover !== (k.bankRollover ?? "lose"))) || bundle.on !== bundleNow.on || (bundle.on && (bundle.price !== bundleNow.price || bundle.qty !== bundleNow.qty));
+  const dirty = f.name.trim() !== k.name || f.typeKey !== (k.typeKey ?? "") || f.startDate !== (k.startDate ?? "") || f.endDate !== (k.endDate ?? "") || f.billingPeriod !== k.billingPeriod || f.billedThrough !== (k.billedThrough ?? "") || f.description.trim() !== (k.description ?? "") || (figureField !== null && (toCents(f.figure) ?? null) !== (figureValue ?? null)) || rate !== rateNow || Math.round(percentOf(rebate) * 100) !== (k.rebateBps ?? 0) || (isBank && (toCents(bankRate) !== (k.bankRateCents ?? 0) || rollover !== (k.bankRollover ?? "lose"))) || bundle.on !== bundleNow.on || (bundle.on && (bundle.price !== bundleNow.price || bundle.qty !== bundleNow.qty));
   const save = () => {
     const p: Record<string, unknown> = {};
     if (f.name.trim() !== k.name) p.name = f.name.trim();
@@ -1209,6 +1213,7 @@ function OverviewTab({ client, k, editable, onChanged, onClose }: { client: CrmD
     if (f.endDate !== (k.endDate ?? "")) p.endDate = f.endDate || null;
     if (f.billingPeriod !== k.billingPeriod) p.billingPeriod = f.billingPeriod;
     if (f.billedThrough !== (k.billedThrough ?? "")) p.billedThrough = f.billedThrough || null;
+    if (f.description.trim() !== (k.description ?? "")) p.description = f.description.trim();
     if (rate !== rateNow) p.hourlyRate = rate.trim() === "" ? 0 : Number(rate.replace(",", "."));
     if (bundle.on !== bundleNow.on || (bundle.on && (bundle.price !== bundleNow.price || bundle.qty !== bundleNow.qty))) {
       p.bundlePrice = bundle.on ? Number(bundle.price.replace(",", ".")) || 0 : null;
@@ -1270,6 +1275,9 @@ function OverviewTab({ client, k, editable, onChanged, onClose }: { client: CrmD
         )}
         <Field label={t("crm.contracts.billedThrough")} hint={t("crm.contracts.billedThroughText")}>
           <Input type="date" value={f.billedThrough} disabled={!editable} onChange={(e) => setF({ ...f, billedThrough: e.target.value })} />
+        </Field>
+        <Field label={t("crm.contracts.description")} hint={t("crm.contracts.descriptionHint")}>
+          <textarea value={f.description} maxLength={2000} rows={3} disabled={!editable} placeholder={t("crm.contracts.descriptionPlaceholder")} onChange={(e) => setF({ ...f, description: e.target.value })} className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm disabled:opacity-50" />
         </Field>
         {!isBank && (
           <Field label={t("crm.contracts.hourlyRate")} hint={t("crm.contracts.hourlyRateHint")}>

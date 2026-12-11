@@ -8,7 +8,7 @@ import { audit } from "../lib/audit.ts";
 import { body, zUuid } from "../lib/validate.ts";
 import { ticketSource } from "../lib/ticketSource.ts";
 import { hiddenIdsFor, ticketScopeOf } from "../lib/selfManaged.ts";
-import { adjustCount, productsWithStock, receiptsOf, receive, removeSerials, serialsOf, StoreError, suppliers } from "../lib/store.ts";
+import { adjustCount, productsWithStock, receiptsOf, receive, removeSerials, reassignSerial, returnSerial, serialsOf, StoreError, suppliers } from "../lib/store.ts";
 
 const zCents = z.number().int().min(0).max(100_000_000);
 const zProduct = z.object({
@@ -171,6 +171,30 @@ export const storeRoutes = new Hono<AppEnv>()
   })
 
   .get("/products/:id/serials", async (c) => c.json(await serialsOf(zUuid.parse(c.req.param("id")))))
+  /** A used / removed unit goes back in stock at a location (no charge or billing is touched). */
+  .post("/serials/:id/return", requirePermission("store.manage"), async (c) => {
+    const a = auth(c);
+    const id = zUuid.parse(c.req.param("id"));
+    const p = await body(c, z.object({ locationId: zUuid, note: z.string().trim().max(500).default("") }));
+    await location(p.locationId);
+    const { productId } = await store(() => returnSerial({ serialId: id, locationId: p.locationId, note: p.note, userId: a.user.id }));
+    await audit(a.user.id, "store.serial_returned", id, { locationId: p.locationId });
+    return c.json((await serialsOf(productId)).find((s) => s.id === id));
+  })
+  /** A used unit is re-linked to another ticket (stock unchanged, no charge or billing change). */
+  .post("/serials/:id/reassign", requirePermission("store.manage"), async (c) => {
+    const a = auth(c);
+    const id = zUuid.parse(c.req.param("id"));
+    const p = await body(c, z.object({ ticketId: z.number().int().positive().optional(), ticketNumber: z.string().trim().min(1).max(40).optional() }).refine((v) => v.ticketId || v.ticketNumber));
+    const src = await ticketSource(ticketScopeOf(c));
+    let t: { id: number; number: string } | null = null;
+    if (p.ticketId) t = await src.get(p.ticketId).catch(() => null);
+    else t = (await src.list().catch(() => [])).find((x) => x.number.toLowerCase() === p.ticketNumber!.toLowerCase()) ?? null;
+    if (!t) throw new HTTPException(404, { message: "not_found" });
+    const { productId } = await store(() => reassignSerial({ serialId: id, ticket: { id: t!.id, number: t!.number } }));
+    await audit(a.user.id, "store.serial_reassigned", id, { ticketId: t.id, ticketNumber: t.number });
+    return c.json((await serialsOf(productId)).find((s) => s.id === id));
+  })
   /**
    * What the product label needs: the product and where it went — the units (serial numbers) or the stock
    * taken for a ticket, with the ticket's number and client. Newest first.
