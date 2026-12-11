@@ -3,7 +3,7 @@ import { z } from "zod";
 import { auth, requirePermission, type AppEnv } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { BILLING_TEMPLATE_KEYS, REMINDER_LEVELS } from "../lib/emailTemplates.ts";
-import { invoiceSender, mailSettings, saveMailSettings } from "../lib/invoiceMail.ts";
+import { cleanStatementDays, invoiceSender, mailSettings, saveMailSettings } from "../lib/invoiceMail.ts";
 import { body, zEmail } from "../lib/validate.ts";
 import { templateRoutes } from "./emailTemplateRoutes.ts";
 
@@ -25,11 +25,13 @@ export const billingMailRoutes = new Hono<AppEnv>()
         remindersFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
         fromEmail: zEmail.optional(),
         fromName: z.string().trim().max(80).nullable().optional(),
+        statementsAuto: z.boolean().optional(),
+        statementDays: z.array(z.number().int().min(1).max(28)).max(28).optional(),
       }),
     );
     const levels = p.levels?.filter((n) => (REMINDER_LEVELS as readonly number[]).includes(n));
-    const next = await saveMailSettings({ ...(p.autoSend !== undefined ? { autoSend: p.autoSend } : {}), ...(p.remindersAuto !== undefined ? { remindersAuto: p.remindersAuto } : {}), ...(levels ? { levels } : {}), ...(p.remindersFrom !== undefined ? { remindersFrom: p.remindersFrom } : {}), ...(p.fromEmail ? { fromEmail: p.fromEmail } : {}), ...(p.fromName !== undefined ? { fromName: p.fromName || null } : {}) });
-    await audit(a.user.id, "billing.mail_settings", null, { autoSend: next.autoSend, remindersAuto: next.remindersAuto, levels: next.levels, remindersFrom: next.remindersFrom });
+    const next = await saveMailSettings({ ...(p.autoSend !== undefined ? { autoSend: p.autoSend } : {}), ...(p.remindersAuto !== undefined ? { remindersAuto: p.remindersAuto } : {}), ...(levels ? { levels } : {}), ...(p.remindersFrom !== undefined ? { remindersFrom: p.remindersFrom } : {}), ...(p.fromEmail ? { fromEmail: p.fromEmail } : {}), ...(p.fromName !== undefined ? { fromName: p.fromName || null } : {}), ...(p.statementsAuto !== undefined ? { statementsAuto: p.statementsAuto } : {}), ...(p.statementDays ? { statementDays: cleanStatementDays(p.statementDays) } : {}) });
+    await audit(a.user.id, "billing.mail_settings", null, { autoSend: next.autoSend, remindersAuto: next.remindersAuto, levels: next.levels, remindersFrom: next.remindersFrom, statementsAuto: next.statementsAuto, statementDays: next.statementDays });
     return c.json({ ...next, levelsAvailable: REMINDER_LEVELS });
   })
   .route("/", templateRoutes((key) => (BILLING_TEMPLATE_KEYS as string[]).includes(key), invoiceSender));

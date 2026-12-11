@@ -9796,6 +9796,38 @@ describe("contracts: services when made, charges, activity, stop instead of dele
     expect(devOutbox.filter((m) => m.text.includes("R-1"))).toHaveLength(0);
   });
 
+  it("automatic account statements: on a chosen day, once, only when on", async () => {
+    const admin = await signIn("admin@akab.local");
+    const { devOutbox } = await import("../server/lib/mail.ts");
+    const { statementTick } = await import("../server/lib/invoiceMail.ts");
+    expect((await admin.get("/api/billing/email/settings")).json).toMatchObject({ statementsAuto: false, statementDays: [2, 15], statementsLastRun: null });
+    expect((await admin.put("/api/billing/email/settings", { statementDays: [40] })).status).toBe(400);
+    const [c] = await db().insert(schema.clients).values({ name: "Auto relevé inc.", autotaskId: 987659360, email: "auto@rel.example" }).returning();
+    await db().insert(schema.clientInvoices).values({ clientId: c!.id, number: "AUTO-1", issuedOn: "2026-10-01", dueOn: "2026-10-16", totalCents: 12345, source: "portal" });
+    const at = (ymd: string, hhmm = "10:00") => new Date(`${ymd}T${hhmm}:00-05:00`); // December: EST
+    const mine = () => devOutbox.filter((m) => `${m.to}`.includes("auto@rel.example"));
+    // off: nothing
+    devOutbox.length = 0;
+    expect(await statementTick(at("2026-12-15"))).toBeNull();
+    expect(mine()).toHaveLength(0);
+    await admin.put("/api/billing/email/settings", { statementsAuto: true, statementDays: [2, 15] });
+    // another day, or before 8:30: nothing
+    expect(await statementTick(at("2026-12-14"))).toBeNull();
+    expect(await statementTick(at("2026-12-15", "08:00"))).toBeNull();
+    expect(mine()).toHaveLength(0);
+    // the 15th (a weekday or not): sent once
+    const r = await statementTick(at("2026-12-15"));
+    expect(r?.sent).toBeGreaterThanOrEqual(1);
+    expect(mine()).toHaveLength(1);
+    expect((await admin.get("/api/billing/email/settings")).json.statementsLastRun).toBe("2026-12-15");
+    expect(await statementTick(at("2026-12-15", "11:00"))).toBeNull();
+    expect(mine()).toHaveLength(1);
+    // the 2nd of next month: again
+    expect((await statementTick(at("2027-01-02")))?.sent).toBeGreaterThanOrEqual(1);
+    expect(mine()).toHaveLength(2);
+    await admin.put("/api/billing/email/settings", { statementsAuto: false });
+  });
+
   it("temporary clean-up: every invoice marked as sent, on its own date, nothing emailed", async () => {
     const admin = await signIn("admin@akab.local");
     const tech = await signIn("tech@akab.local");

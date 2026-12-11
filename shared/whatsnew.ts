@@ -8,6 +8,19 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-11.statements-auto",
+    date: "2026-12-11",
+    sections: [
+      {
+        fr: "Comptabilité",
+        en: "Accounting",
+        items: [
+          { fr: "États de compte automatiques : à activer dans Admin › Facturation › Courriels. Chaque client avec un solde impayé reçoit son état de compte les jours du mois choisis (le 2 et le 15 par défaut). Désactivé tant que vous ne l'activez pas.", en: "Automatic account statements: turn them on in Admin › Invoicing › Emails. Every client with an unpaid balance gets a statement on the chosen days of the month (the 2nd and the 15th by default). Off until you turn it on." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-11.statement-pay",
     date: "2026-12-11",
     sections: [

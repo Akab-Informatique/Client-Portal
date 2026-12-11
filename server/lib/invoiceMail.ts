@@ -36,13 +36,21 @@ export type MailSettings = {
   fromName: string | null;
   /** The day of the last automatic pass (YYYY-MM-DD) */
   lastRun: string | null;
+  /** Send an account statement to every client with an unpaid balance on the chosen days of the month */
+  statementsAuto: boolean;
+  /** Days of the month (1–28) the statements go out */
+  statementDays: number[];
+  /** The day of the last automatic statements pass (YYYY-MM-DD) */
+  statementsLastRun: string | null;
 };
-export const DEFAULT_MAIL_SETTINGS: MailSettings = { autoSend: false, remindersAuto: false, levels: [...REMINDER_LEVELS], remindersFrom: "2026-11-01", fromEmail: "comptabilite@akab.ca", fromName: null, lastRun: null };
+export const DEFAULT_MAIL_SETTINGS: MailSettings = { autoSend: false, remindersAuto: false, levels: [...REMINDER_LEVELS], remindersFrom: "2026-11-01", fromEmail: "comptabilite@akab.ca", fromName: null, lastRun: null, statementsAuto: false, statementDays: [2, 15], statementsLastRun: null };
+/** Keep only whole days 1–28, once each, sorted */
+export const cleanStatementDays = (d: unknown): number[] => (Array.isArray(d) ? [...new Set(d.filter((n): n is number => Number.isInteger(n) && n >= 1 && n <= 28))].sort((a, b) => a - b) : []);
 
 export async function mailSettings(): Promise<MailSettings> {
   const [row] = await db().select().from(schema.integrations).where(eq(schema.integrations.provider, PROVIDER));
   const c = (row?.config ?? {}) as Partial<MailSettings>;
-  return { ...DEFAULT_MAIL_SETTINGS, ...c, levels: Array.isArray(c.levels) ? c.levels.filter((n) => (REMINDER_LEVELS as readonly number[]).includes(n)) : DEFAULT_MAIL_SETTINGS.levels };
+  return { ...DEFAULT_MAIL_SETTINGS, ...c, levels: Array.isArray(c.levels) ? c.levels.filter((n) => (REMINDER_LEVELS as readonly number[]).includes(n)) : DEFAULT_MAIL_SETTINGS.levels, statementDays: Array.isArray(c.statementDays) ? cleanStatementDays(c.statementDays) : DEFAULT_MAIL_SETTINGS.statementDays };
 }
 export async function saveMailSettings(p: Partial<MailSettings>): Promise<MailSettings> {
   const next = { ...(await mailSettings()), ...p };
@@ -388,6 +396,27 @@ export async function reminderTick(): Promise<void> {
     await audit(null, "billing.reminders_run", null, r);
   } finally {
     ticking = false;
+  }
+}
+
+let statementTicking = false;
+/** Every minute: on a chosen day of the month (Québec), after 8:30, once a day, statements go to every client that owes. `now` is injectable for tests. */
+export async function statementTick(now: Date = new Date()): Promise<{ sent: number; noEmail: number; failed: number } | null> {
+  if (statementTicking) return null;
+  statementTicking = true;
+  try {
+    const s = await mailSettings();
+    if (!s.statementsAuto) return null;
+    const day = now.toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
+    const clock = now.toLocaleTimeString("en-GB", { timeZone: "America/Toronto", hour: "2-digit", minute: "2-digit" });
+    if (!s.statementDays.includes(Number(day.slice(8, 10))) || clock < "08:30" || s.statementsLastRun === day) return null;
+    await saveMailSettings({ statementsLastRun: day }); // claimed before sending: never twice
+    const results = await sendStatements(null, null);
+    const r = { sent: results.filter((x) => x.status === "sent").length, noEmail: results.filter((x) => x.status === "no_email").length, failed: results.filter((x) => x.status === "failed" || x.status === "mail_not_configured").length };
+    await audit(null, "billing.statements_auto", null, r);
+    return r;
+  } finally {
+    statementTicking = false;
   }
 }
 

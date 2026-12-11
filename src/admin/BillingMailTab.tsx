@@ -6,13 +6,14 @@ import { ChevronRight, FileText, Loader2, Mail } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Input } from "@/components/ui/input";
+import { X } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { Card } from "./BillingSection";
 import { TemplateEditor } from "./EmailSection";
 
-type Settings = { autoSend: boolean; remindersAuto: boolean; remindersFrom: string | null; fromEmail: string; fromName: string | null; levels: number[]; levelsAvailable: number[]; lastRun: string | null };
+type Settings = { autoSend: boolean; remindersAuto: boolean; remindersFrom: string | null; fromEmail: string; fromName: string | null; levels: number[]; levelsAvailable: number[]; lastRun: string | null; statementsAuto: boolean; statementDays: number[]; statementsLastRun: string | null };
 type Summary = { key: string; variables: string[]; edited: { fr: boolean; en: boolean } };
 const KEY = ["admin", "billing", "email"];
 const ORDER = ["invoiceSent", "invoicePastDue", "invoiceReminder5", "invoiceReminder15", "invoiceReminder20", "invoiceReminder30", "invoiceReminder60", "invoiceReminder90", "accountStatement"];
@@ -35,7 +36,7 @@ export function BillingMailTab() {
   const settings = useQuery({ queryKey: [...KEY, "settings"], queryFn: () => api.get<Settings>("/billing/email/settings") });
   const templates = useQuery({ queryKey: [...KEY, "templates"], queryFn: () => api.get<Summary[]>("/billing/email/templates") });
   const save = useMutation({
-    mutationFn: (p: Partial<Pick<Settings, "autoSend" | "remindersAuto" | "levels" | "remindersFrom" | "fromEmail" | "fromName">>) => api.put<Settings>("/billing/email/settings", p),
+    mutationFn: (p: Partial<Pick<Settings, "autoSend" | "remindersAuto" | "levels" | "remindersFrom" | "fromEmail" | "fromName" | "statementsAuto" | "statementDays">>) => api.put<Settings>("/billing/email/settings", p),
     onSuccess: (s) => {
       qc.setQueryData([...KEY, "settings"], s);
       toast.success(t("billing.mail.saved"));
@@ -101,6 +102,46 @@ export function BillingMailTab() {
                     </button>
                   );
                 })}
+              </div>
+            </div>
+          </div>
+        )}
+      </Card>
+
+      <Card title={t("stmtAuto.title")} text={t("stmtAuto.text")}>
+        {!s ? (
+          <Loader2 className="size-4 animate-spin text-muted-foreground" />
+        ) : (
+          <div className="space-y-4">
+            <label className="flex items-start gap-3 text-sm">
+              <Switch checked={s.statementsAuto} disabled={save.isPending} onCheckedChange={(v) => save.mutate({ statementsAuto: v })} />
+              <span>
+                <span className="block font-medium">{t("stmtAuto.switch")}</span>
+                {s.statementsLastRun && <span className="mt-0.5 block text-[11px] text-muted-foreground">{t("stmtAuto.lastRun", { date: s.statementsLastRun })}</span>}
+              </span>
+            </label>
+            <div className="space-y-1.5">
+              <p className="text-xs text-muted-foreground">{t("stmtAuto.days")}</p>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {s.statementDays.map((n) => (
+                  <button key={n} type="button" disabled={save.isPending} onClick={() => save.mutate({ statementDays: s.statementDays.filter((x) => x !== n) })} className="inline-flex h-8 items-center gap-1 rounded-full border border-[color:var(--gold)]/50 bg-[color:var(--gold)]/10 px-3 text-xs font-medium">
+                    {n}
+                    <X className="size-3" />
+                  </button>
+                ))}
+                <Input
+                  key={s.statementDays.join(",")}
+                  type="number"
+                  min={1}
+                  max={28}
+                  placeholder={t("stmtAuto.addDay")}
+                  className="h-8 w-36"
+                  onKeyDown={(e) => {
+                    if (e.key !== "Enter") return;
+                    const n = Number((e.target as HTMLInputElement).value);
+                    if (Number.isInteger(n) && n >= 1 && n <= 28 && !s.statementDays.includes(n)) save.mutate({ statementDays: [...s.statementDays, n].sort((a, b) => a - b) });
+                  }}
+                />
               </div>
             </div>
           </div>
