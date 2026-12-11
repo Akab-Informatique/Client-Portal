@@ -2,7 +2,7 @@ import { and, asc, eq, inArray } from "drizzle-orm";
 import { db, schema } from "../db/index.ts";
 import { audit } from "./audit.ts";
 import { billingSettings } from "./billing.ts";
-import { reminderKey, renderTemplate, REMINDER_LEVELS, type Locale, type TemplateKey } from "./emailTemplates.ts";
+import { BUTTON_STYLE, escapeHtml, reminderKey, renderTemplate, REMINDER_LEVELS, type Locale, type TemplateKey } from "./emailTemplates.ts";
 import { mailConfigured, sendMail, smtpSettings, type Mail } from "./mail.ts";
 import { invoicePdf } from "./invoicePdf.ts";
 import { payOnlineFor, payUrlOf, stripePayReady } from "./payLink.ts";
@@ -118,12 +118,12 @@ export async function invoicePdfFor(invoiceId: string): Promise<{ filename: stri
   return a ? { filename: a.filename, content: a.content } : null;
 }
 
-async function deliver(key: TemplateKey, c: Client, vars: Record<string, string>, locale: Locale, attachments?: Mail["attachments"], opts: { to?: string; subjectPrefix?: string } = {}) {
+async function deliver(key: TemplateKey, c: Client, vars: Record<string, string>, locale: Locale, attachments?: Mail["attachments"], opts: { to?: string; subjectPrefix?: string; htmlVars?: Record<string, string> } = {}) {
   const to = opts.to ?? recipientOf(c);
   if (!to) throw new InvoiceMailError("no_email");
   // without a mail server production sends nothing (development keeps the message in memory)
   if (config.production && !(await mailConfigured())) throw new InvoiceMailError("mail_not_configured");
-  const r = await renderTemplate(key, locale, vars);
+  const r = await renderTemplate(key, locale, vars, opts.htmlVars);
   if (opts.subjectPrefix) r.subject = `${opts.subjectPrefix}${r.subject}`;
   if (!(await sendMail({ to, ...r, ...(await invoiceSender()), ...(attachments?.length ? { attachments } : {}) }))) throw new InvoiceMailError("mail_failed");
   return to;
@@ -249,6 +249,29 @@ export async function sendStatement(clientId: string, actorId: string | null, te
       return canPay && i.balanceCents > 0 ? `${row}\n${l === "en" ? "Pay online" : "Payer en ligne"} : ${payUrlOf(i.id)}` : row;
     })
     .join("\n\n");
+  // the HTML version: one block per invoice with a "Pay invoice" button (every value escaped)
+  const blocks = st.items
+    .map((i) => {
+      const en = l === "en";
+      const dates = en ? `Dated ${longDay(i.issuedOn, l)} · due ${i.dueOn ? longDay(i.dueOn, l) : "—"}` : `Du ${longDay(i.issuedOn, l)} · échéance ${i.dueOn ? longDay(i.dueOn, l) : "—"}`;
+      const lateTag = i.daysLate > 0 ? `<span style="color:#b91c1c;font-weight:700">${escapeHtml(en ? `${i.daysLate} days past due` : `${i.daysLate} jours de retard`)}</span>` : "";
+      const btn =
+        canPay && i.balanceCents > 0
+          ? `<p style="margin:12px 0 0"><a href="${escapeHtml(payUrlOf(i.id))}" style="${BUTTON_STYLE}">${escapeHtml(en ? `Pay invoice ${i.number}` : `Payer la facture ${i.number}`)}</a></p>`
+          : "";
+      return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 14px;border:1px solid #e6e6e1;border-radius:12px;background:#fafaf8"><tr><td style="padding:14px 16px;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#16171b;line-height:1.5"><strong style="font-size:15px">${escapeHtml(i.number)}</strong> <span style="float:right;font-weight:700">${escapeHtml(money(i.balanceCents, l))}</span><br><span style="color:#5b5d66">${escapeHtml(dates)}</span>${lateTag ? `<br>${lateTag}` : ""}${btn}</td></tr></table>`;
+    })
+    .join("\n");
+  // an invitation to the client portal (first sign-in = "Forgot password" with the address this email goes to)
+  const portal = `${config.publicUrl}/`;
+  const sentTo = testTo ?? recipientOf(client!) ?? "";
+  const inviteText =
+    l === "en"
+      ? `You can now see all your invoices and pay them online in our new client portal: ${portal}. First sign-in: on the sign-in page, click “Forgot password?” and enter your email address (${sentTo}) to choose your password.`
+      : `Vous pouvez maintenant consulter toutes vos factures et les payer en ligne dans notre nouveau portail client : ${portal}. Première connexion : sur la page de connexion, cliquez sur « Mot de passe oublié ? » et entrez votre adresse courriel (${sentTo}) pour choisir votre mot de passe.`;
+  const inviteHtmlText = l === "en" ? inviteText.replace(`: ${portal}.`, ".") : inviteText.replace(` : ${portal}.`, ".");
+  const inviteBtn = l === "en" ? "View my account in the client portal" : "Consulter mon compte sur le portail client";
+  const inviteHtml = `<p style="margin:18px 0 8px;line-height:1.6;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#16171b">${escapeHtml(inviteHtmlText)}</p><p style="margin:0 0 16px"><a href="${escapeHtml(portal)}" style="display:inline-block;background:#ffffff;color:#1a1204;border:2px solid #f59410;padding:10px 20px;border-radius:12px;text-decoration:none;font-weight:700">${escapeHtml(inviteBtn)}</a></p>`;
   const shown = st.items.slice(0, STATEMENT_MAX_PDFS);
   const attachments: NonNullable<Mail["attachments"]> = [];
   for (const i of shown) {
@@ -263,10 +286,10 @@ export async function sendStatement(clientId: string, actorId: string | null, te
   const to = await deliver(
     "accountStatement",
     client!,
-    { name: client!.name, company: client!.name, date: longDay(st.date, l), count: String(st.count), totalDue: money(st.totalDueCents, l), overdueDue: money(st.overdueCents, l), statementLines: lines + note, portalUrl: config.publicUrl },
+    { name: client!.name, company: client!.name, date: longDay(st.date, l), count: String(st.count), totalDue: money(st.totalDueCents, l), overdueDue: money(st.overdueCents, l), statementLines: lines + note + "\n\n" + inviteText, portalUrl: config.publicUrl },
     l,
     attachments,
-    testTo ? { to: testTo, subjectPrefix: "[TEST] " } : {},
+    { htmlVars: { statementLines: blocks + (note ? `<p style="margin:0 0 16px;line-height:1.6">${escapeHtml(note.trim())}</p>` : "") + inviteHtml }, ...(testTo ? { to: testTo, subjectPrefix: "[TEST] " } : {}) },
   );
   await audit(actorId, "billing.statement_sent", clientId, { to, count: st.count, totalDueCents: st.totalDueCents, attached: attachments.length, payLinks: canPay, ...(testTo ? { test: true } : {}) });
   return { to, count: st.count, totalDueCents: st.totalDueCents };

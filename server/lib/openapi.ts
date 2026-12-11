@@ -45,6 +45,7 @@ const OPS: Array<[string, "get" | "post" | "patch" | "put" | "delete", Op]> = [
   ["/api/inky/teams", "get", { summary: "INKY teams (own team id and the key's teams)", right: "inky.view" }],
   ["/api/inky/usage", "get", { summary: "INKY billable mailboxes per team", right: "inky.view" }],
   ["/api/inky/teams/{team}/overview", "get", { summary: "INKY statistics of one team (days 7 to 90)", right: "inky.view", params: [["team","path","INKY team id"],["days","query","7 to 90"]] }],
+  ["/api/crm/portal/billing-access", "post", { summary: "Make sure the billing contact of each client that owes money has a working client-portal account that sees invoices (no email sent; dryRun writes nothing)", right: "admin.clients", write: true, body: { clientIds: "string[]?", dryRun: "boolean?" } }],
   ["/api/crm/contracts", "get", { summary: "Every contract of every client with what each charges", right: "accounting.view" }],
   ["/api/services", "get", { summary: "Services catalogue (Inventory > Services)", right: "services.view" }],
   ["/api/services/vendors", "get", { summary: "Active vendors (id and name)", right: "services.view" }],

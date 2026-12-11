@@ -9741,7 +9741,16 @@ describe("contracts: services when made, charges, activity, stop instead of dele
     const stLinks = [...stMail.text.matchAll(/Payer en ligne : (https:\/\/portail\.test\/api\/pay\/\S+)/g)].map((m) => m[1]!);
     expect(stLinks).toHaveLength(2);
     expect(stLinks.map((u) => invoiceOfToken(u.split("/api/pay/")[1]!)).sort()).toEqual([i1!.id, i2!.id].sort());
-    expect(stMail.html).toContain(`<a href="${stLinks[0]}"`);
+    for (const u of stLinks) expect(stMail.html).toContain(`<a href="${u}" style="display:inline-block;background:#ffce1a`);
+    expect(stMail.html).toMatch(/Payer la facture R-1</);
+    expect(stMail.html).toMatch(/Payer la facture R-2</);
+    expect(stMail.html).not.toContain("&lt;table");
+    expect(stMail.html).toContain("Consulter mon compte sur le portail client</a>");
+    expect(stMail.html).toContain("Mot de passe oublié ?");
+    expect(stMail.html).toContain("compta@a.example");
+    expect(stMail.text).toContain("Première connexion : sur la page de connexion, cliquez sur « Mot de passe oublié ? » et entrez votre adresse courriel (compta@a.example)");
+    expect(stMail.text).toMatch(/nouveau portail client : https?:\/\/\S+\//);
+    expect(stMail.html).not.toContain("Payer en ligne :");
     expect(stMail.attachments!.map((x) => x.filename).sort()).toEqual(["Facture-AKAB-R-1.pdf", "Facture-AKAB-R-2.pdf"]);
     expect(stMail.attachments![0]!.content.subarray(0, 5).toString()).toBe("%PDF-");
     // a test send goes to the given address only, marked [TEST], and changes nothing on the client
@@ -16156,5 +16165,78 @@ describe("cash brief: are we sinking", () => {
     expect(r.verdict).toBe("sinking");
     expect(r.perMonthCents).toBeLessThan(-500_000);
     expect(r.months[5].inCents).toBeLessThan(99_000_000);
+  });
+});
+
+describe("billing access for clients that owe money", () => {
+  it("makes the billing contact's account with the invoice role, opens the portal, keeps existing users, dry run writes nothing, makes a contact from a billing email", async () => {
+    resetRateLimit("login:ip:unknown");
+    const admin = await signIn("admin@akab.local");
+    const tech = await signIn("tech@akab.local");
+    const d = db();
+    const owe = async (clientId: string, n: string) => d.insert(schema.clientInvoices).values({ clientId, number: n, issuedOn: "2026-10-01", dueOn: "2026-10-31", totalCents: 7000, taxCents: 0, source: "portal" });
+    const mk = async (name: string, invoice: any) => (await d.insert(schema.clients).values({ name, email: null, portalEnabled: false, invoice }).returning())[0];
+    // A: a billing contact with no account
+    const A = await mk("Facture Accès A", {});
+    const [ca] = await d.insert(schema.clientContacts).values({ clientId: A.id, firstName: "Ana", lastName: "Compta", email: "ana.compta@billing-a.test" }).returning();
+    await d.update(schema.clients).set({ invoice: { billingContactId: ca.id, billingEmail: "ana.compta@billing-a.test" } }).where(eq(schema.clients.id, A.id));
+    await owe(A.id, "BA-1");
+    // B: the billing contact already has an active user
+    const B = await mk("Facture Accès B", {});
+    const [cb] = await d.insert(schema.clientContacts).values({ clientId: B.id, firstName: "Bob", lastName: "Déjà", email: "bob@billing-b.test" }).returning();
+    const [ub] = await d.insert(schema.users).values({ email: "bob@billing-b.test", name: "Bob Déjà", kind: "client", clientId: B.id, passwordHash: "keep-this-hash", mustChangePassword: false }).returning();
+    await d.update(schema.clientContacts).set({ userId: ub.id }).where(eq(schema.clientContacts.id, cb.id));
+    await d.update(schema.clients).set({ invoice: { billingContactId: cb.id }, portalEnabled: true }).where(eq(schema.clients.id, B.id));
+    await owe(B.id, "BB-1");
+    // C: only a billing email, no contact at all
+    const C = await mk("Facture Accès C", { billingEmail: "compta@billing-c.test" });
+    await owe(C.id, "BC-1");
+    const ids = [A.id, B.id, C.id];
+
+    expect((await tech.post("/api/crm/portal/billing-access", { clientIds: ids })).status).toBe(403);
+
+    // dry run: same answer, nothing written
+    const dry = (await admin.post("/api/crm/portal/billing-access", { clientIds: ids, dryRun: true })).json;
+    expect(dry.dryRun).toBe(true);
+    expect(dry.results.map((r: any) => r.account).sort()).toEqual(["created", "created", "kept"]);
+    expect((await d.select().from(schema.users).where(eq(schema.users.email, "ana.compta@billing-a.test"))).length).toBe(0);
+    expect((await d.select().from(schema.clientContacts).where(eq(schema.clientContacts.clientId, C.id))).length).toBe(0);
+    expect((await d.select().from(schema.clients).where(eq(schema.clients.id, A.id)))[0].portalEnabled).toBe(false);
+
+    const res = (await admin.post("/api/crm/portal/billing-access", { clientIds: ids })).json;
+    const by = (id: string) => res.results.find((r: any) => r.clientId === id);
+    expect(by(A.id)).toMatchObject({ account: "created", roleGiven: true, portalOpened: true, issue: null, contactCreated: false });
+    expect(by(B.id)).toMatchObject({ account: "kept", portalOpened: false, issue: null });
+    expect(by(C.id)).toMatchObject({ account: "created", contactCreated: true, contactEmail: "compta@billing-c.test", issue: null });
+    expect(res.summary).toMatchObject({ clients: 3, created: 2, kept: 1, contactsCreated: 1, issues: 0 });
+
+    // A: account with the accounting role (invoices + contracts), portal open
+    const [ua] = await d.select().from(schema.users).where(eq(schema.users.email, "ana.compta@billing-a.test"));
+    expect(ua).toMatchObject({ kind: "client", clientId: A.id, active: true });
+    const [role] = await d.select().from(schema.roles).where(eq(schema.roles.id, ua.roleId!));
+    expect(role).toMatchObject({ slug: "client-accounting", clientId: A.id });
+    expect(role.permissions).toEqual(expect.arrayContaining(["clientInvoices.view", "clientContracts.view"]));
+    expect((await d.select().from(schema.clients).where(eq(schema.clients.id, A.id)))[0].portalEnabled).toBe(true);
+    // C: a contact was made and holds the account
+    const [cc] = await d.select().from(schema.clientContacts).where(eq(schema.clientContacts.clientId, C.id));
+    expect(cc.email).toBe("compta@billing-c.test");
+    expect(cc.userId).toBeTruthy();
+
+    // B: the existing user is untouched (same hash), only the rights were added as a group
+    const [ub2] = await d.select().from(schema.users).where(eq(schema.users.id, ub.id));
+    expect(ub2.passwordHash).toBe("keep-this-hash");
+    expect(ub2.mustChangePassword).toBe(false);
+
+    // "Mot de passe oublié" works for the new account: a reset link is emailed
+    const box = (await import("../server/lib/mail.ts")).devOutbox;
+    const before = box.length;
+    expect((await new Agent().post("/api/auth/forgot", { email: "ana.compta@billing-a.test" })).json).toEqual({ ok: true });
+    await new Promise((r) => setTimeout(r, 80));
+    expect(box.length).toBeGreaterThan(before);
+    expect(box[box.length - 1].to).toBe("ana.compta@billing-a.test");
+
+    // a second run changes nothing
+    const again = (await admin.post("/api/crm/portal/billing-access", { clientIds: ids })).json;
+    expect(again.summary).toMatchObject({ created: 0, kept: 3, rolesGiven: 0, portalsOpened: 0, contactsCreated: 0 });
   });
 });

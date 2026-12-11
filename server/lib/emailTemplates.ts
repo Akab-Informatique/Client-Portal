@@ -468,7 +468,14 @@ export function emailLogoPng(): Buffer {
 /** The same message with the logo inlined, for a preview in the browser (which cannot read `cid:`) */
 export const emailLogoForPreview = (html: string) => html.split(EMAIL_LOGO_SRC).join(`data:image/png;base64,${emailLogoPng().toString("base64")}`);
 
-export function render(def: TemplateDef, locale: Locale, tpl: TemplateText, vars: Record<string, string>): Rendered {
+/** The look of the action button, shared by every email that has one (inline styles, Outlook-safe) */
+export const BUTTON_STYLE = "display:inline-block;background:#ffce1a;background-image:linear-gradient(135deg,#ffe24a,#ffce1a 50%,#f59410);color:#1a1204;padding:12px 22px;border-radius:12px;text-decoration:none;font-weight:700";
+
+/**
+ * `htmlVars` gives a variable its own value in the HTML version only: ready-made HTML (the caller escapes what it contains),
+ * put in as is — never escaped again nor linkified. The text version and the subject keep using `vars`.
+ */
+export function render(def: TemplateDef, locale: Locale, tpl: TemplateText, vars: Record<string, string>, htmlVars: Record<string, string> = {}): Rendered {
   const subject = fill(tpl.subject, vars).replace(/[\r\n]+/g, " ").trim();
   const link = def.linkVar ? vars[def.linkVar] : "";
   const action = fill(tpl.action, vars).trim();
@@ -480,10 +487,23 @@ export function render(def: TemplateDef, locale: Locale, tpl: TemplateText, vars
   const paragraphs = tpl.body
     .trim()
     .split(/\n\s*\n/)
-    .map((p) => `<p style="margin:0 0 16px;line-height:1.6">${linkify(fill(escapeHtml(p), vars, escapeHtml).replace(/\n/g, "<br>"))}</p>`)
+    .map((p) => {
+      // a paragraph that is only an HTML variable is that HTML, with no <p> around it
+      const only = /^\{\{\s*(\w+)\s*\}\}$/.exec(p.trim());
+      if (only && only[1]! in htmlVars) return htmlVars[only[1]!]!;
+      // other uses: a placeholder goes through escaping and linkifying, then the HTML takes its place
+      const held: string[] = [];
+      const hv = { ...vars };
+      for (const k of Object.keys(htmlVars)) {
+        held.push(htmlVars[k]!);
+        hv[k] = `\u0001${held.length - 1}\u0001`;
+      }
+      const body = linkify(fill(escapeHtml(p), hv, escapeHtml).replace(/\n/g, "<br>")).replace(/\u0001(\d+)\u0001/g, (_m, i: string) => held[Number(i)]!);
+      return `<p style="margin:0 0 16px;line-height:1.6">${body}</p>`;
+    })
     .join("\n");
   const button = showButton
-    ? `<p style="margin:24px 0 8px"><a href="${escapeHtml(link)}" style="display:inline-block;background:#ffce1a;background-image:linear-gradient(135deg,#ffe24a,#ffce1a 50%,#f59410);color:#1a1204;padding:12px 22px;border-radius:12px;text-decoration:none;font-weight:700">${escapeHtml(action)}</a></p>
+    ? `<p style="margin:24px 0 8px"><a href="${escapeHtml(link)}" style="${BUTTON_STYLE}">${escapeHtml(action)}</a></p>
 <p style="margin:0;font-size:12px;color:#8a8c93;word-break:break-all">${escapeHtml(link)}</p>`
     : "";
   const footer = locale === "en" ? "AKAB Informatique · Lanaudière, Québec" : "AKAB Informatique · Lanaudière, Québec";
@@ -508,6 +528,6 @@ ${button}
 }
 
 /** Render a template with the saved (or default) text. */
-export async function renderTemplate(key: TemplateKey, locale: Locale, vars: Record<string, string>): Promise<Rendered> {
-  return render(templateDef(key)!, locale, await templateText(key, locale), vars);
+export async function renderTemplate(key: TemplateKey, locale: Locale, vars: Record<string, string>, htmlVars: Record<string, string> = {}): Promise<Rendered> {
+  return render(templateDef(key)!, locale, await templateText(key, locale), vars, htmlVars);
 }

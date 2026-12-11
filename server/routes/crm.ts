@@ -6,9 +6,10 @@ import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lte, ne, sql } fro
 import { z } from "zod";
 import { db, schema } from "../db/index.ts";
 import { auth, requirePermission, requireStaff, revokeUserSessions, type AppEnv } from "../lib/auth.ts";
-import { hashPassword, temporaryPassword } from "../lib/crypto.ts";
 import { forgetPasswordLinks, sendPasswordLink } from "../lib/passwordLinks.ts";
 import { sendPortalWelcomes } from "../lib/portalUsers.ts";
+import { findContactUser, provisionContactAccount } from "../lib/portalAccount.ts";
+import { billingAccess } from "../lib/billingAccess.ts";
 import { clientRoleId, ensureClientRoles } from "../lib/clientRoles.ts";
 import { audit } from "../lib/audit.ts";
 import { rateLimit } from "../lib/http.ts";
@@ -670,6 +671,16 @@ export const crmRoutes = new Hono<AppEnv>()
     await audit(a.user.id, "crm.default_contracts_created", null, r);
     return c.json(r);
   })
+  /**
+   * Billing access (admin.clients): makes sure the billing contact of each client that owes money (or of the clients given)
+   * has a working client account that sees invoices and contracts, so they can use "Mot de passe oublié". Nothing is emailed;
+   * an account that exists is never touched. `dryRun` computes the same and writes nothing.
+   */
+  .post("/portal/billing-access", requirePermission("admin.clients"), async (c) => {
+    const a = auth(c);
+    const p = await body(c, z.object({ clientIds: z.array(zUuid).max(1000).optional(), dryRun: z.boolean().default(false) }));
+    return c.json(await billingAccess(a, p));
+  })
   .post("/portal/open-all", requirePermission("admin.clients"), async (c) => {
     const a = auth(c);
     const p = await body(c, z.object({ sendWelcome: z.boolean().default(false) }));
@@ -729,32 +740,9 @@ export const crmRoutes = new Hono<AppEnv>()
     if (!email) throw new HTTPException(400, { message: "portal_no_email" });
     // this client's own role (roles are per client)
     const role = { id: await clientRoleId(client.id, p.role) };
-    let [user] = contact.userId ? await d.select().from(schema.users).where(eq(schema.users.id, contact.userId)) : [];
-    if (!user) {
-      const [same] = await d.select().from(schema.users).where(sql`lower(${schema.users.email}) = ${email}`);
-      if (same) {
-        // an account of this same client that no contact holds yet: theirs; anything else is someone else's
-        const [held] = await d.select({ id: schema.clientContacts.id }).from(schema.clientContacts).where(eq(schema.clientContacts.userId, same.id));
-        if (same.kind !== "client" || same.clientId !== client.id || held) throw new HTTPException(409, { message: "email_taken" });
-        user = same;
-      }
-    }
-    const name = `${contact.firstName} ${contact.lastName}`.trim() || email;
-    const passwordHash = await hashPassword(temporaryPassword());
-    if (user) {
-      [user] = await d
-        .update(schema.users)
-        .set({ active: true, name, roleId: role?.id ?? user.roleId, passwordHash, mustChangePassword: true, failedLogins: 0, lockedUntil: null, updatedAt: new Date() })
-        .where(eq(schema.users.id, user.id))
-        .returning();
-      await revokeUserSessions(user.id);
-    } else {
-      [user] = await d
-        .insert(schema.users)
-        .values({ email, name, kind: "client", clientId: client.id, roleId: role?.id ?? null, title: contact.title, phone: contact.mobile ?? contact.phone, passwordHash, mustChangePassword: true })
-        .returning();
-    }
-    await d.update(schema.clientContacts).set({ userId: user.id, updatedAt: new Date() }).where(eq(schema.clientContacts.id, contact.id));
+    const found = await findContactUser(client, contact);
+    if (found.conflict) throw new HTTPException(409, { message: "email_taken" });
+    const { user } = await provisionContactAccount(client, contact, role?.id ?? null, found.user);
     // the main and the billing contact get the accounting role
     await syncContactRoles(client.id);
     // giving a person access opens the company's door when it was closed

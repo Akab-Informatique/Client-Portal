@@ -15,7 +15,7 @@ export const WHATS_NEW: WhatsNewEntry[] = [
         fr: "Comptabilité",
         en: "Accounting",
         items: [
-          { fr: "Le relevé de compte envoyé au client contient maintenant un lien « Payer en ligne » (Stripe) sous chaque facture impayée et toutes les factures impayées en pièces jointes PDF (20 au maximum). Vous pouvez aussi envoyer un test à une autre adresse depuis la fenêtre du relevé.", en: "The account statement emailed to a client now has a Stripe “Pay online” link under each unpaid invoice and every unpaid invoice attached as a PDF (20 at most). You can also send a test to another address from the statement window." },
+          { fr: "Le relevé de compte envoyé au client présente maintenant chaque facture impayée dans un bloc avec un bouton « Payer la facture » (Stripe) et toutes les factures impayées en pièces jointes PDF (20 au maximum). Il invite aussi le client à consulter son compte dans le portail client. Vous pouvez aussi envoyer un test à une autre adresse depuis la fenêtre du relevé.", en: "The account statement emailed to a client now shows each unpaid invoice in its own block with a Stripe “Pay invoice” button and every unpaid invoice attached as a PDF (20 at most). It also invites the client to the client portal. You can also send a test to another address from the statement window." },
         ],
       },
     ],
