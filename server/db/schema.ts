@@ -918,9 +918,11 @@ export const ticketCharges = pgTable(
     billed: boolean("billed").notNull().default(false),
     /** Where the goods stand: ordered | received (at the office); none = not ordered yet */
     supply: text("supply"),
+    /** The line of an equipment order (orders) this charge was made from: one charge per line, never doubled */
+    orderLineId: uuid("order_line_id"),
     createdAt: created(),
   },
-  (t) => [index("ticket_charges_ticket_idx").on(t.ticketId), index("ticket_charges_proj_idx").on(t.projId), uniqueIndex("ticket_charges_external_idx").on(t.externalId)],
+  (t) => [index("ticket_charges_ticket_idx").on(t.ticketId), index("ticket_charges_proj_idx").on(t.projId), uniqueIndex("ticket_charges_external_idx").on(t.externalId), uniqueIndex("ticket_charges_order_line_idx").on(t.orderLineId)],
 );
 
 /** Files of a portal ticket (base64, 5 MB each at most) */
@@ -4650,4 +4652,79 @@ export const hexapulseDeployKeys = pgTable(
     createdAt: created(),
   },
   (t) => [uniqueIndex("hexapulse_deploy_keys_hash_idx").on(t.keyHash), index("hexapulse_deploy_keys_client_idx").on(t.clientId)],
+);
+
+
+// ── Commandes: equipment ordered for a client's ticket, received, labelled and handed over ──
+export const orders = pgTable(
+  "orders",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    /** "C-1001": the highest + 1 */
+    number: text("number").notNull(),
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "restrict" }),
+    /** The portal ticket it is for (no foreign key, like opps); number and title are a snapshot */
+    ticketId: bigint("ticket_id", { mode: "number" }).notNull(),
+    ticketNumber: text("ticket_number"),
+    ticketTitle: text("ticket_title"),
+    vendorId: uuid("vendor_id").references(() => vendors.id, { onDelete: "set null" }),
+    vendorName: text("vendor_name").notNull().default(""),
+    vendorRef: text("vendor_ref").notNull().default(""),
+    orderedOn: text("ordered_on"),
+    expectedOn: text("expected_on"),
+    tracking: text("tracking").notNull().default(""),
+    notes: text("notes").notNull().default(""),
+    /** draft | ordered | partial | received | canceled */
+    status: text("status").notNull().default("draft"),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [uniqueIndex("orders_number_unique").on(t.number), index("orders_status_idx").on(t.status), index("orders_client_idx").on(t.clientId), index("orders_ticket_idx").on(t.ticketId)],
+);
+
+export const orderLines = pgTable(
+  "order_lines",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orderId: uuid("order_id")
+      .notNull()
+      .references(() => orders.id, { onDelete: "cascade" }),
+    position: integer("position").notNull().default(0),
+    storeProductId: uuid("store_product_id").references(() => storeProducts.id, { onDelete: "set null" }),
+    sku: text("sku"),
+    name: text("name").notNull(),
+    description: text("description").notNull().default(""),
+    quantity: integer("quantity").notNull().default(1),
+    unitCostCents: integer("unit_cost_cents").notNull().default(0),
+    unitPriceCents: integer("unit_price_cents").notNull().default(0),
+    billable: boolean("billable").notNull().default(true),
+    receivedQty: integer("received_qty").notNull().default(0),
+    /** The ticket charge made when the order was placed */
+    chargeId: uuid("charge_id").references(() => ticketCharges.id, { onDelete: "set null" }),
+    canceledAt: timestamp("canceled_at", { withTimezone: true }),
+    createdAt: created(),
+  },
+  (t) => [index("order_lines_order_idx").on(t.orderId)],
+);
+
+/** One unit received: its serial, when and by whom, the stock receipt / serial it became, and whether it left the office */
+export const orderUnits = pgTable(
+  "order_units",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    lineId: uuid("line_id")
+      .notNull()
+      .references(() => orderLines.id, { onDelete: "cascade" }),
+    serial: text("serial"),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+    receivedBy: uuid("received_by").references(() => users.id, { onDelete: "set null" }),
+    receiptId: uuid("receipt_id").references(() => storeReceipts.id, { onDelete: "set null" }),
+    storeSerialId: uuid("store_serial_id").references(() => storeSerials.id, { onDelete: "set null" }),
+    handedOverAt: timestamp("handed_over_at", { withTimezone: true }),
+    labelPrintedAt: timestamp("label_printed_at", { withTimezone: true }),
+  },
+  (t) => [index("order_units_line_idx").on(t.lineId)],
 );

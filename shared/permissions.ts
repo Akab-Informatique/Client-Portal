@@ -358,6 +358,24 @@ export const MODULES = [
     ],
   },
   {
+    key: "orders",
+    audience: "staff",
+    label: { fr: "Commandes", en: "Orders" },
+    permissions: [
+      { key: "orders.view", label: { fr: "Voir les commandes", en: "View orders" }, description: { fr: "Liste et détail des commandes d'équipement pour les clients", en: "List and detail of the equipment orders for clients" } },
+      {
+        key: "orders.edit",
+        label: { fr: "Gérer les commandes", en: "Handle orders" },
+        description: { fr: "Créer, passer, modifier, recevoir, imprimer les étiquettes et remettre au client", en: "Create, place, edit, receive, print labels and hand over to the client" },
+      },
+      {
+        key: "orders.manage",
+        label: { fr: "Annuler les commandes", en: "Cancel orders" },
+        description: { fr: "Annuler une commande ou une ligne", en: "Cancel an order or a line" },
+      },
+    ],
+  },
+  {
     key: "messages",
     audience: "staff",
     label: { fr: "Babillard", en: "Message board" },
@@ -859,7 +877,7 @@ export const ACCESS_LAYOUT: { key: string; audience: Audience; label: Localized;
   { key: "ittools", audience: "staff", label: { fr: "Consoles TI", en: "IT consoles" }, modules: ["itdr", "hexapulse", "unifi", "uniview", "inky", "vault"] },
   { key: "ai", audience: "staff", label: { fr: "IA", en: "AI" }, modules: ["graphify"] },
   { key: "command", audience: "staff", label: { fr: "Centre de commande", en: "Command center" }, modules: ["messages", "tickets", "pipeline", "projects", "proj", "sms", "phone"] },
-  { key: "management", audience: "staff", label: { fr: "Gestion", en: "Management" }, modules: ["crm", "clientview", "store", "services", "reports", "hr"] },
+  { key: "management", audience: "staff", label: { fr: "Gestion", en: "Management" }, modules: ["crm", "clientview", "store", "orders", "services", "reports", "hr"] },
   { key: "sales", audience: "staff", label: { fr: "Vente", en: "Sales" }, modules: ["opps", "opportunities", "quotes"] },
   { key: "marketing", audience: "staff", label: { fr: "Marketing", en: "Marketing" }, modules: ["newsletter"] },
   { key: "accounting", audience: "staff", label: { fr: "Comptabilité", en: "Accounting" }, modules: ["accounting"] },
@@ -967,6 +985,8 @@ export const SYSTEM_ROLES: Array<{
       "messages.email",
       "opps.view",
       "opps.create",
+      "orders.view",
+      "orders.edit",
     ],
     locked: false,
   },

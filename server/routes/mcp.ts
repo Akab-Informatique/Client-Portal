@@ -3,6 +3,7 @@ import { audit } from "../lib/audit.ts";
 import type { AppEnv } from "../lib/auth.ts";
 import { clientIp } from "../lib/http.ts";
 import { inputSchema, McpToolError, TOOLS, type Call, type Tool } from "../lib/mcpTools.ts";
+import { ORDER_TOOLS } from "../lib/mcpOrderTools.ts";
 
 /**
  * The portal as an MCP server (Streamable HTTP, stateless, JSON answers) at /api/mcp. Only an API key (Bearer akab_...) opens it:
@@ -27,7 +28,7 @@ const FR: Record<string, string> = {
 };
 
 function available(a: { permissions: string[]; apiKey?: { write: boolean } }): Tool[] {
-  return TOOLS.filter((t) => a.permissions.includes(t.right) && (!t.write || a.apiKey?.write));
+  return [...TOOLS, ...ORDER_TOOLS].filter((t) => (!t.right || a.permissions.includes(t.right)) && (!t.write || a.apiKey?.write));
 }
 
 export function mcpRoutes(getApp: () => Hono<AppEnv>) {
@@ -127,9 +128,10 @@ export function mcpRoutes(getApp: () => Hono<AppEnv>) {
     };
     let okFlag = true;
     try {
-      const data = await tool.run(parsed.data, call);
+      const data = await tool.run(parsed.data, call, { routes: () => (getApp().routes as { method: string; path: string }[]) });
       let s = JSON.stringify(data ?? { ok: true });
-      if (s.length > 40_000) s = s.slice(0, 40_000) + "...[tronqué : affiner la recherche]";
+      const cap = tool.name.startsWith("portal_api") ? 120_000 : 40_000;
+      if (s.length > cap) s = s.slice(0, cap) + "...[tronqué : affiner la recherche]";
       return text(s);
     } catch (e) {
       okFlag = false;

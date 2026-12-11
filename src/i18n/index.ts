@@ -38,6 +38,7 @@ import * as watchTexts from "./watch";
 import * as devicesTexts from "./devicesPage";
 import * as termTexts from "./term";
 import * as oppsTexts from "./opps";
+import * as ordersTexts from "./orders";
 import * as billTimingTexts from "./billTiming";
 import * as plannedTexts from "./planned";
 import * as hourBankTexts from "./hourBank";
@@ -82,7 +83,7 @@ function applyLocale(lng: string) {
   document.title = TITLE[l];
 }
 // the self-managed clients feature keeps its texts in their own files
-for (const lng of ["fr", "en"] as const) for (const m of [smStaff, smClient, smDelegate, listTexts, reportTexts, assistantTexts, projTexts, projListTexts, projWorkTexts, projDeliverTexts, projBillTexts, projMgmtTexts, watchTexts, devicesTexts, termTexts, oppsTexts, billTimingTexts, plannedTexts, hourBankTexts, invChangeTexts, cashFlowTexts, cashActualsTexts, cashBriefTexts, costCheckTexts, launcherTexts, itdrSettingsTexts, itdrActionTexts, teamsWarnTexts, unifiTexts, hexapulseTexts, itdr2Texts, itdrTexts, itdrAlertTexts, itdrIdentityTexts, itdrRetroTexts, vendorInvoiceTexts, univiewTexts, graphifyTexts, hexalinkGuideTexts, inkyTexts, inkyMsTexts, phoneTexts, clientIntegrationsTexts, clientGoogleTexts, clientO365Texts, nocTexts, vaultTexts, equipLabelTexts]) i18n.addResourceBundle(lng, "translation", m[lng], true, false);
+for (const lng of ["fr", "en"] as const) for (const m of [smStaff, smClient, smDelegate, listTexts, reportTexts, assistantTexts, projTexts, projListTexts, projWorkTexts, projDeliverTexts, projBillTexts, projMgmtTexts, watchTexts, devicesTexts, termTexts, oppsTexts, ordersTexts, billTimingTexts, plannedTexts, hourBankTexts, invChangeTexts, cashFlowTexts, cashActualsTexts, cashBriefTexts, costCheckTexts, launcherTexts, itdrSettingsTexts, itdrActionTexts, teamsWarnTexts, unifiTexts, hexapulseTexts, itdr2Texts, itdrTexts, itdrAlertTexts, itdrIdentityTexts, itdrRetroTexts, vendorInvoiceTexts, univiewTexts, graphifyTexts, hexalinkGuideTexts, inkyTexts, inkyMsTexts, phoneTexts, clientIntegrationsTexts, clientGoogleTexts, clientO365Texts, nocTexts, vaultTexts, equipLabelTexts]) i18n.addResourceBundle(lng, "translation", m[lng], true, false);
 
 applyLocale(i18n.language);
 i18n.on("languageChanged", applyLocale);

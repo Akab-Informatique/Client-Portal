@@ -15,8 +15,8 @@ const FORBIDDEN = /^(admin\.|hr\.|phone\.|tv\.manage$|outlook\.|chat\.|clientvie
 export const keyAllowed = (p: string): p is PermissionKey => isPermissionKey(p) && !FORBIDDEN.test(p);
 
 /** Parts of the API a key never reaches (sign-in, security, the person's own account, integrations' secrets). */
-const BLOCKED_PATHS = ["/api/auth", "/api/admin", "/api/microsoft", "/api/outlook", "/api/chat", "/api/view-as", "/api/pay", "/api/phone/config", "/api/tv/bots", "/api/noc/settings"];
-const blocked = (path: string, method: string) =>
+export const BLOCKED_PATHS = ["/api/auth", "/api/admin", "/api/microsoft", "/api/outlook", "/api/chat", "/api/view-as", "/api/pay", "/api/phone/config", "/api/tv/bots", "/api/noc/settings"];
+export const blocked = (path: string, method: string) =>
   BLOCKED_PATHS.some((p) => path === p || path.startsWith(p + "/")) || (path.startsWith("/api/me") && !(method === "GET" && path === "/api/me"));
 
 /**

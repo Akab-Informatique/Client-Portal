@@ -320,3 +320,38 @@ describe("Claude through MCP: cash actuals", () => {
     expect((await call(ro, "refresh_cash_detections", {})).json.result?.isError ?? true).toBe(true);
   });
 });
+
+describe("Claude through MCP: generic portal API tools", () => {
+  it("lists routes, reads with GET, writes only with a write key, refuses bad paths", async () => {
+    const admin = await signIn("admin@akab.local");
+    const mk = async (name: string, permissions: string[], write: boolean) => (await admin.post("/api/admin/api-keys", { name, permissions, write })).json.key as string;
+    const ro = await mk("Claude API lecture", ["crm.view", "store.view"], false);
+    const rw = await mk("Claude API écriture", ["crm.view", "store.view", "store.manage"], true);
+    const names = async (k: string) => ((await rpc(k, { jsonrpc: "2.0", id: 1, method: "tools/list" })).json.result.tools as any[]).map((t) => t.name);
+    const roNames = await names(ro);
+    expect(roNames).toContain("list_api_routes");
+    expect(roNames).toContain("portal_api_get");
+    expect(roNames).not.toContain("portal_api_call");
+    expect(await names(rw)).toContain("portal_api_call");
+
+    const groups = JSON.parse(toolText(await call(ro, "list_api_routes")));
+    expect(groups.groups.length).toBeGreaterThan(5);
+    const store = JSON.parse(toolText(await call(ro, "list_api_routes", { prefix: "/api/store" })));
+    expect(store.routes).toContain("GET /api/store");
+    const everything = JSON.stringify(JSON.parse(toolText(await call(ro, "list_api_routes", { prefix: "/api/" }))).routes);
+    expect(everything).not.toContain("/api/mcp");
+    expect(everything).not.toContain("/api/admin");
+    expect(everything).not.toContain("/api/auth");
+
+    const got = await call(ro, "portal_api_get", { path: "/api/store" });
+    expect(got.json.result.isError).toBe(false);
+
+    for (const path of ["/etc/passwd", "/api/mcp", "/api/store/../admin/users", "http://x/api/store/products", "/api/admin/users"]) {
+      expect((await call(ro, "portal_api_get", { path })).json.result.isError).toBe(true);
+    }
+    expect((await call(ro, "portal_api_call", { method: "POST", path: "/api/store/products", body: {} })).json.error.code).toBe(-32602);
+
+    const made = await call(rw, "portal_api_call", { method: "POST", path: "/api/store/products", body: { name: "Produit API générique", sku: "GEN-API-1", priceCents: 1000 } });
+    expect(made.json.result.isError, toolText(made)).toBe(false);
+  });
+});

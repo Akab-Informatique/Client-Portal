@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { blocked } from "./apiKeys.ts";
 
 /**
  * The tools of the portal's MCP server (/api/mcp). Each one only calls the portal's own HTTP routes through `call`
@@ -21,14 +22,28 @@ export type Tool = {
   name: string;
   title: string;
   description: string;
-  /** the right the key must carry (the route checks it again) */
+  /** the right the key must carry (the route checks it again); "" = any key */
   right: string;
   write: boolean;
   /** destructive: deletes or voids; openWorld: may email someone or send to QuickBooks */
   destructive?: boolean;
   openWorld?: boolean;
   schema: z.ZodObject<z.ZodRawShape>;
-  run: (a: any, call: Call) => Promise<unknown>;
+  run: (a: any, call: Call, ctx: ToolCtx) => Promise<unknown>;
+};
+
+/** What the server gives a tool besides `call`: the portal's registered routes */
+export type ToolCtx = { routes: () => { method: string; path: string }[] };
+
+const SAFE_PATH = (p: string) => p.startsWith("/api/") && !p.startsWith("/api/mcp") && p.length <= 500 && !p.includes("..") && !/[\s\\#]/.test(p) && !p.includes("?") && !p.includes("//");
+function checkPath(path: string, method: string) {
+  if (!SAFE_PATH(path)) throw new McpToolError("bad_path", "Chemin refusé : il doit commencer par /api/ (sans /api/mcp, '..', '?' ni hôte).", 400);
+  if (blocked(path, method)) throw new McpToolError("api_key_forbidden_path", "Cette partie du portail n'est pas accessible avec une clé.", 403);
+}
+const API_QUERY = z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional();
+const cutJson = (data: unknown) => {
+  const s = JSON.stringify(data ?? { ok: true });
+  return s.length > 100_000 ? { truncated: true, note: "Réponse coupée à 100 Ko : utiliser des filtres / query pour réduire.", partial: s.slice(0, 100_000) } : data ?? { ok: true };
 };
 
 const PRE = "The user speaks French; answer them in French. ";
@@ -324,6 +339,41 @@ export const TOOLS: Tool[] = [
     async run({ q }, call) {
       const r = await call("GET", "/api/tickets/store-products", { query: { q } });
       return (Array.isArray(r) ? r : (r.items ?? [])).slice(0, 20);
+    },
+  },
+  {
+    name: "create_product",
+    title: "Add a product to the inventory",
+    description:
+      PRE +
+      "Create an inventory product (Inventory). Price and cost in dollars. No stock is added (receive units in the Inventory page). Fails with sku_taken when the SKU exists; search_products first to avoid a double.",
+    right: "store.manage",
+    write: true,
+    schema: z.object({
+      name: z.string().trim().min(1).max(200),
+      sku: z.string().trim().max(60).optional(),
+      description: z.string().trim().max(4000).optional(),
+      manufacturer: z.string().trim().max(120).optional(),
+      category: z.string().trim().max(120).optional(),
+      price: z.number().min(0).max(1_000_000).describe("Selling price per unit, in dollars"),
+      cost: z.number().min(0).max(1_000_000).optional().describe("Cost per unit, in dollars"),
+      serialized: z.boolean().default(false).describe("Units tracked by serial number"),
+    }),
+    async run(a, call) {
+      const cents = (v: number) => Math.round(v * 100);
+      const r: any = await call("POST", "/api/store/products", {
+        body: {
+          name: a.name,
+          sku: a.sku ?? null,
+          description: a.description ?? "",
+          manufacturer: a.manufacturer ?? null,
+          category: a.category ?? null,
+          priceCents: cents(a.price),
+          costCents: a.cost === undefined ? 0 : cents(a.cost),
+          serialized: a.serialized,
+        },
+      });
+      return { created: true, product: pick(r, ["id", "sku", "name", "manufacturer", "category", "priceCents", "costCents", "serialized"]) };
     },
   },
   {
@@ -1037,6 +1087,65 @@ export const TOOLS: Tool[] = [
     async run(a, call) {
       const { id, ...rest } = a;
       return call("PATCH", `/api/cash-flow/lines/${encodeURIComponent(id)}`, { body: rest });
+    },
+  },
+  {
+    name: "list_api_routes",
+    title: "List the portal's API routes",
+    description: PRE + "Lists the portal's HTTP API routes (method + path) that an API key can reach, so they can be used with portal_api_get / portal_api_call. Without `prefix` it only returns the top-level groups with counts; pass a prefix such as /api/store to list its routes. /api/openapi.json describes the main routes with their shapes. Amounts in the portal are often in cents.",
+    right: "",
+    write: false,
+    schema: z.object({ prefix: z.string().max(200).optional(), method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]).optional() }),
+    async run(a, _call, ctx) {
+      const seen = new Set<string>();
+      const all: { method: string; path: string }[] = [];
+      for (const r of ctx.routes()) {
+        const m = r.method.toUpperCase();
+        if (m === "ALL" || !["GET", "POST", "PUT", "PATCH", "DELETE"].includes(m)) continue;
+        const path = r.path.replace(/\/\*$/, "");
+        if (!path.startsWith("/api/") || path.startsWith("/api/mcp") || blocked(path, m)) continue;
+        const k = `${m} ${path}`;
+        if (seen.has(k)) continue;
+        seen.add(k);
+        all.push({ method: m, path });
+      }
+      const list = all.filter((r) => (!a.method || r.method === a.method) && (!a.prefix || r.path.startsWith(a.prefix))).sort((x, y) => x.path.localeCompare(y.path) || x.method.localeCompare(y.method));
+      if (!a.prefix) {
+        const groups = new Map<string, number>();
+        for (const r of list) {
+          const g = r.path.split("/").slice(0, 3).join("/");
+          groups.set(g, (groups.get(g) ?? 0) + 1);
+        }
+        return { total: list.length, groups: [...groups].map(([group, routes]) => ({ group, routes })), hint: "Passer prefix (ex. /api/store) pour voir les routes d'un groupe. /api/openapi.json décrit les routes principales." };
+      }
+      const cap = 300;
+      return { total: list.length, routes: list.slice(0, cap).map((r) => `${r.method} ${r.path}`), ...(list.length > cap ? { cut: true, hint: "Affiner le prefix." } : {}) };
+    },
+  },
+  {
+    name: "portal_api_get",
+    title: "Read from any portal API route (GET)",
+    description: PRE + "Calls any portal API route with GET (read only) with the same key, so the route's own rights apply. Find routes with list_api_routes. Amounts are often in cents. Large answers are cut at about 100 KB.",
+    right: "",
+    write: false,
+    schema: z.object({ path: z.string().min(5).max(500), query: API_QUERY }),
+    async run(a, call) {
+      checkPath(a.path, "GET");
+      return cutJson(await call("GET", a.path, { query: a.query }));
+    },
+  },
+  {
+    name: "portal_api_call",
+    title: "Write through any portal API route",
+    description: PRE + "Calls any portal API route with POST, PUT, PATCH or DELETE with the same key (needs the write switch), so the route's own rights, validation and audit apply. May email clients or send to QuickBooks depending on the route; can delete or void. Find routes with list_api_routes. Amounts are often in cents. Large answers are cut at about 100 KB.",
+    right: "",
+    write: true,
+    destructive: true,
+    openWorld: true,
+    schema: z.object({ method: z.enum(["POST", "PUT", "PATCH", "DELETE"]), path: z.string().min(5).max(500), query: API_QUERY, body: z.any().optional() }),
+    async run(a, call) {
+      checkPath(a.path, a.method);
+      return cutJson(await call(a.method, a.path, { query: a.query, body: a.body }));
     },
   },
 ];

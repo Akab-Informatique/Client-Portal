@@ -8,6 +8,28 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-11.orders",
+    date: "2026-12-11",
+    sections: [
+      {
+        fr: "Gestion › Commandes",
+        en: "Management › Orders",
+        items: [
+          { fr: "Suivez l'équipement commandé pour les clients : chaque commande (C-1001…) est liée à un billet. Une fois passée, chaque ligne devient un frais du billet, qui va dans Approbation.", en: "Track equipment ordered for clients: each order (C-1001…) is tied to a ticket. Once placed, each line becomes a charge of the ticket, which goes to Approbation." },
+          { fr: "Réception : une grande recherche (compatible avec un lecteur de code-barres), la réception partielle et les numéros de série. L'équipement entre dans l'inventaire (emplacement « Réservé clients ») et une note interne est ajoutée au billet, sans courriel.", en: "Receiving: a big search (barcode scanner friendly), partial receipts and serial numbers. The equipment goes into the inventory (location \"Réservé clients\") and the ticket gets an internal note, with no email." },
+          { fr: "Étiquettes avec le client, le billet, la commande, le n° de série et un code QR qui ouvre la commande.", en: "Labels with the client, ticket, order, serial number and a QR code that opens the order." },
+        ],
+      },
+      {
+        fr: "Claude (MCP)",
+        en: "Claude (MCP)",
+        items: [
+          { fr: "Claude peut maintenant utiliser toutes les fonctions du portail permises à sa clé d'API, et ajouter des produits à l'inventaire.", en: "Claude can now use every portal feature its API key allows, and add products to the inventory." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-08.itdr2",
     date: "2026-12-08",
     sections: [
