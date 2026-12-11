@@ -1370,9 +1370,10 @@ export const crmRoutes = new Hono<AppEnv>()
   })
   .post("/clients/:id/statement/send", requirePermission("accounting.manage"), async (c) => {
     const client = await clientOr404(c.req.param("id"));
+    const p = await body(c, z.object({ to: z.string().trim().email().max(254).optional() }));
     if (!rateLimit(`statement-mail:${auth(c).user.id}`, 30, 10 * 60_000).ok) throw new HTTPException(429, { message: "rate_limited" });
     try {
-      return c.json(await sendStatement(client.id, auth(c).user.id));
+      return c.json(await sendStatement(client.id, auth(c).user.id, p.to));
     } catch (e) {
       return mailHttp(e);
     }

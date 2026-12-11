@@ -9734,6 +9734,27 @@ describe("contracts: services when made, charges, activity, stop instead of dele
     await admin.post(`/api/crm/invoices/${i1!.id}/mail`, { kind: "sent" });
     expect(payOf(devOutbox[0]!)).toBeNull();
     expect(devOutbox[0]!.attachments).toHaveLength(1);
+    // the statement: a pay link under each unpaid invoice (whatever the client's own email setting), each invoice attached
+    devOutbox.length = 0;
+    await admin.post(`/api/crm/clients/${a!.id}/statement/send`, {});
+    const stMail = devOutbox[0]!;
+    const stLinks = [...stMail.text.matchAll(/Payer en ligne : (https:\/\/portail\.test\/api\/pay\/\S+)/g)].map((m) => m[1]!);
+    expect(stLinks).toHaveLength(2);
+    expect(stLinks.map((u) => invoiceOfToken(u.split("/api/pay/")[1]!)).sort()).toEqual([i1!.id, i2!.id].sort());
+    expect(stMail.html).toContain(`<a href="${stLinks[0]}"`);
+    expect(stMail.attachments!.map((x) => x.filename).sort()).toEqual(["Facture-AKAB-R-1.pdf", "Facture-AKAB-R-2.pdf"]);
+    expect(stMail.attachments![0]!.content.subarray(0, 5).toString()).toBe("%PDF-");
+    // a test send goes to the given address only, marked [TEST], and changes nothing on the client
+    expect((await admin.post(`/api/crm/clients/${a!.id}/statement/send`, { to: "not an email" })).status).toBe(400);
+    devOutbox.length = 0;
+    expect((await admin.post(`/api/crm/clients/${a!.id}/statement/send`, { to: "essai@test.example" })).json).toMatchObject({ to: "essai@test.example", count: 2 });
+    expect(devOutbox).toHaveLength(1);
+    expect(devOutbox[0]).toMatchObject({ to: "essai@test.example" });
+    expect(devOutbox[0]!.subject.startsWith("[TEST] Relevé de compte")).toBe(true);
+    expect(devOutbox[0]!.attachments).toHaveLength(2);
+    expect((await db().select().from(schema.clients).where(eq(schema.clients.id, a!.id)))[0]!.email).toBe("compta@a.example");
+    const stAudit = await db().select().from(schema.auditLog).where(eq(schema.auditLog.action, "billing.statement_sent"));
+    expect(stAudit.some((r) => (r.details as any)?.test === true)).toBe(true);
     await admin.put(`/api/crm/clients/${a!.id}/invoice`, { payOnline: null });
     devOutbox.length = 0;
     await admin.post(`/api/crm/invoices/${i1!.id}/mail`, { kind: "sent" });

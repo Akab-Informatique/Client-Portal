@@ -448,6 +448,9 @@ export function escapeHtml(s: string): string {
 const fill = (s: string, vars: Record<string, string>, map: (v: string) => string = (v) => v) =>
   s.replace(/\{\{\s*(\w+)\s*\}\}/g, (m, k: string) => (k in vars ? map(vars[k]) : m));
 
+/** Web addresses written in an (already escaped) paragraph become clickable links */
+const linkify = (html: string) => html.replace(/(https?:\/\/[^\s<]+?)([.,;:)]*)(?=\s|<|$)/g, (_m, url: string, tail: string) => `<a href="${url}" style="color:#b45309">${url}</a>${tail}`);
+
 export type Rendered = { subject: string; text: string; html: string };
 
 /**
@@ -477,7 +480,7 @@ export function render(def: TemplateDef, locale: Locale, tpl: TemplateText, vars
   const paragraphs = tpl.body
     .trim()
     .split(/\n\s*\n/)
-    .map((p) => `<p style="margin:0 0 16px;line-height:1.6">${fill(escapeHtml(p), vars, escapeHtml).replace(/\n/g, "<br>")}</p>`)
+    .map((p) => `<p style="margin:0 0 16px;line-height:1.6">${linkify(fill(escapeHtml(p), vars, escapeHtml).replace(/\n/g, "<br>"))}</p>`)
     .join("\n");
   const button = showButton
     ? `<p style="margin:24px 0 8px"><a href="${escapeHtml(link)}" style="display:inline-block;background:#ffce1a;background-image:linear-gradient(135deg,#ffe24a,#ffce1a 50%,#f59410);color:#1a1204;padding:12px 22px;border-radius:12px;text-decoration:none;font-weight:700">${escapeHtml(action)}</a></p>

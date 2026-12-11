@@ -8,6 +8,19 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-11.statement-pay",
+    date: "2026-12-11",
+    sections: [
+      {
+        fr: "Comptabilité",
+        en: "Accounting",
+        items: [
+          { fr: "Le relevé de compte envoyé au client contient maintenant un lien « Payer en ligne » (Stripe) sous chaque facture impayée et toutes les factures impayées en pièces jointes PDF (20 au maximum). Vous pouvez aussi envoyer un test à une autre adresse depuis la fenêtre du relevé.", en: "The account statement emailed to a client now has a Stripe “Pay online” link under each unpaid invoice and every unpaid invoice attached as a PDF (20 at most). You can also send a test to another address from the statement window." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-11.contract-desc",
     date: "2026-12-11",
     sections: [

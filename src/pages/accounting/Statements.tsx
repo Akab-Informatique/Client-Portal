@@ -38,11 +38,12 @@ export function ClientStatementDialog({ clientId, onClose }: { clientId: string;
   const can = useCan();
   const m = (c: number) => money(c, i18n.language);
   const { data, isLoading } = useQuery({ queryKey: ["crm", "client", clientId, "statement"], queryFn: () => api.get<Statement>(`/crm/clients/${clientId}/statement`) });
+  const [testTo, setTestTo] = useState("");
   const send = useMutation({
-    mutationFn: () => api.post<{ to: string; count: number }>(`/crm/clients/${clientId}/statement/send`, {}),
-    onSuccess: (r) => {
+    mutationFn: (to?: string) => api.post<{ to: string; count: number }>(`/crm/clients/${clientId}/statement/send`, to ? { to } : {}),
+    onSuccess: (r, to) => {
       toast.success(t("statements.sentTo", { to: r.to }));
-      onClose();
+      if (!to) onClose();
     },
     onError: (e) => toast.error(mailError(t, e)),
   });
@@ -97,11 +98,19 @@ export function ClientStatementDialog({ clientId, onClose }: { clientId: string;
                 <Mail className="size-3.5" /> {data.client.email ?? t("statements.noEmail")}
               </span>
               {can("accounting.manage") && (
-                <Button disabled={send.isPending || !data.count || !data.client.email} onClick={() => send.mutate()} className="bg-grad-gold font-semibold text-[#1a1204] hover:brightness-105">
+                <Button disabled={send.isPending || !data.count || !data.client.email} onClick={() => send.mutate(undefined)} className="bg-grad-gold font-semibold text-[#1a1204] hover:brightness-105">
                   {send.isPending ? <Loader2 className="size-4 animate-spin" /> : <Send className="size-4" />} {t("statements.send")}
                 </Button>
               )}
             </div>
+            {can("accounting.manage") && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Input type="email" value={testTo} onChange={(e) => setTestTo(e.target.value)} placeholder={t("statements.testTo")} className="h-8 max-w-xs" />
+                <Button size="sm" variant="outline" disabled={send.isPending || !data.count || !/^\S+@\S+\.\S+$/.test(testTo.trim())} onClick={() => send.mutate(testTo.trim())}>
+                  {t("statements.sendTest")}
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </DialogContent>

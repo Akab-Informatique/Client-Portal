@@ -5,7 +5,7 @@ import { billingSettings } from "./billing.ts";
 import { reminderKey, renderTemplate, REMINDER_LEVELS, type Locale, type TemplateKey } from "./emailTemplates.ts";
 import { mailConfigured, sendMail, smtpSettings, type Mail } from "./mail.ts";
 import { invoicePdf } from "./invoicePdf.ts";
-import { payOnlineFor, payUrlOf } from "./payLink.ts";
+import { payOnlineFor, payUrlOf, stripePayReady } from "./payLink.ts";
 import { config } from "../config.ts";
 
 /**
@@ -118,12 +118,13 @@ export async function invoicePdfFor(invoiceId: string): Promise<{ filename: stri
   return a ? { filename: a.filename, content: a.content } : null;
 }
 
-async function deliver(key: TemplateKey, c: Client, vars: Record<string, string>, locale: Locale, attachments?: Mail["attachments"]) {
-  const to = recipientOf(c);
+async function deliver(key: TemplateKey, c: Client, vars: Record<string, string>, locale: Locale, attachments?: Mail["attachments"], opts: { to?: string; subjectPrefix?: string } = {}) {
+  const to = opts.to ?? recipientOf(c);
   if (!to) throw new InvoiceMailError("no_email");
   // without a mail server production sends nothing (development keeps the message in memory)
   if (config.production && !(await mailConfigured())) throw new InvoiceMailError("mail_not_configured");
   const r = await renderTemplate(key, locale, vars);
+  if (opts.subjectPrefix) r.subject = `${opts.subjectPrefix}${r.subject}`;
   if (!(await sendMail({ to, ...r, ...(await invoiceSender()), ...(attachments?.length ? { attachments } : {}) }))) throw new InvoiceMailError("mail_failed");
   return to;
 }
@@ -225,27 +226,49 @@ export async function statementOf(clientId: string): Promise<Statement> {
   };
 }
 
-/** Email a client its statement (its unpaid invoices). */
-export async function sendStatement(clientId: string, actorId: string | null): Promise<{ to: string; count: number; totalDueCents: number }> {
+/** The most invoices attached as PDF to one statement */
+export const STATEMENT_MAX_PDFS = 20;
+
+/**
+ * Email a client its statement (its unpaid invoices): a "Pay online" link under each one when Stripe takes payments, and each
+ * invoice attached as a PDF (20 at most). `testTo` sends it only to that address, subject marked [TEST].
+ */
+export async function sendStatement(clientId: string, actorId: string | null, testTo?: string): Promise<{ to: string; count: number; totalDueCents: number }> {
   const st = await statementOf(clientId);
   if (!st.count) throw new InvoiceMailError("nothing_due");
   const [client] = await db().select().from(schema.clients).where(eq(schema.clients.id, clientId));
   const l = await languageOf();
+  const canPay = await stripePayReady();
   const late = (n: number) => (n > 0 ? ` (${l === "en" ? `${n} days past due` : `${n} jours de retard`})` : "");
   const lines = st.items
-    .map((i) =>
-      l === "en"
-        ? `${i.number} · dated ${longDay(i.issuedOn, l)} · due ${i.dueOn ? longDay(i.dueOn, l) : "—"} · balance ${money(i.balanceCents, l)}${late(i.daysLate)}`
-        : `${i.number} · du ${longDay(i.issuedOn, l)} · échéance ${i.dueOn ? longDay(i.dueOn, l) : "—"} · solde ${money(i.balanceCents, l)}${late(i.daysLate)}`,
-    )
-    .join("\n");
+    .map((i) => {
+      const row =
+        l === "en"
+          ? `${i.number} · dated ${longDay(i.issuedOn, l)} · due ${i.dueOn ? longDay(i.dueOn, l) : "—"} · balance ${money(i.balanceCents, l)}${late(i.daysLate)}`
+          : `${i.number} · du ${longDay(i.issuedOn, l)} · échéance ${i.dueOn ? longDay(i.dueOn, l) : "—"} · solde ${money(i.balanceCents, l)}${late(i.daysLate)}`;
+      return canPay && i.balanceCents > 0 ? `${row}\n${l === "en" ? "Pay online" : "Payer en ligne"} : ${payUrlOf(i.id)}` : row;
+    })
+    .join("\n\n");
+  const shown = st.items.slice(0, STATEMENT_MAX_PDFS);
+  const attachments: NonNullable<Mail["attachments"]> = [];
+  for (const i of shown) {
+    const pdf = await invoicePdf(i.id, canPay && i.balanceCents > 0 ? payUrlOf(i.id) : null).catch((e) => {
+      console.warn("[statement mail] PDF not made:", e instanceof Error ? e.message : e);
+      return null;
+    });
+    if (pdf) attachments.push({ filename: pdf.filename, content: pdf.content, contentType: "application/pdf" });
+  }
+  const more = st.items.length - shown.length;
+  const note = more > 0 ? (l === "en" ? `\n\nThe ${shown.length} oldest invoices are attached; ${more} more are listed above only.` : `\n\nLes ${shown.length} plus anciennes factures sont en pièce jointe; ${more} autres sont listées ci-dessus seulement.`) : "";
   const to = await deliver(
     "accountStatement",
     client!,
-    { name: client!.name, company: client!.name, date: longDay(st.date, l), count: String(st.count), totalDue: money(st.totalDueCents, l), overdueDue: money(st.overdueCents, l), statementLines: lines, portalUrl: config.publicUrl },
+    { name: client!.name, company: client!.name, date: longDay(st.date, l), count: String(st.count), totalDue: money(st.totalDueCents, l), overdueDue: money(st.overdueCents, l), statementLines: lines + note, portalUrl: config.publicUrl },
     l,
+    attachments,
+    testTo ? { to: testTo, subjectPrefix: "[TEST] " } : {},
   );
-  await audit(actorId, "billing.statement_sent", clientId, { to, count: st.count, totalDueCents: st.totalDueCents });
+  await audit(actorId, "billing.statement_sent", clientId, { to, count: st.count, totalDueCents: st.totalDueCents, attached: attachments.length, payLinks: canPay, ...(testTo ? { test: true } : {}) });
   return { to, count: st.count, totalDueCents: st.totalDueCents };
 }
 
