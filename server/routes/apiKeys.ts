@@ -39,7 +39,7 @@ export const apiKeyRoutes = new Hono<AppEnv>()
     const rows = await db().select().from(schema.apiKeys).orderBy(desc(schema.apiKeys.createdAt));
     const people = new Map((await db().select({ id: schema.users.id, name: schema.users.name, active: schema.users.active }).from(schema.users)).map((u) => [u.id, u]));
     return c.json(
-      rows.map((r) => ({ ownerId: r.userId, ownerName: people.get(r.userId)?.name ?? null, ownerActive: people.get(r.userId)?.active ?? false, createdByName: people.get(r.createdBy ?? r.userId)?.name ?? null, id: r.id, name: r.name, prefix: r.prefix, permissions: r.permissions, write: r.write, expiresAt: r.expiresAt, lastUsedAt: r.lastUsedAt, lastIp: r.lastIp, revokedAt: r.revokedAt, createdAt: r.createdAt, mine: r.userId === a.user.id })),
+      rows.map((r) => ({ ownerId: r.userId, ownerName: people.get(r.userId)?.name ?? null, ownerActive: people.get(r.userId)?.active ?? false, createdByName: people.get(r.createdBy ?? r.userId)?.name ?? null, id: r.id, name: r.name, prefix: r.prefix, permissions: r.permissions, write: r.write, expiresAt: r.expiresAt, lastUsedAt: r.lastUsedAt, lastIp: r.lastIp, revokedAt: r.revokedAt, createdAt: r.createdAt, mine: r.userId === a.user.id, oauth: Boolean(r.oauthClientId) })),
     );
   })
 

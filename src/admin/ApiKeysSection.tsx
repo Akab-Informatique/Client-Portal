@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { MODULES } from "@shared/permissions";
 import { SectionHeader } from "./sections";
 
-type Key = { id: string; name: string; prefix: string; permissions: string[]; write: boolean; expiresAt: string | null; lastUsedAt: string | null; lastIp: string | null; ownerId: string; ownerName: string | null; ownerActive: boolean; createdByName: string | null; revokedAt: string | null; createdAt: string };
+type Key = { id: string; name: string; prefix: string; permissions: string[]; write: boolean; expiresAt: string | null; lastUsedAt: string | null; lastIp: string | null; ownerId: string; ownerName: string | null; ownerActive: boolean; createdByName: string | null; oauth?: boolean; revokedAt: string | null; createdAt: string };
 const KEY = ["admin", "api-keys"];
 
 /** Admin › Clés d'API: keys (Bearer) for outside tools. Shown once; read only unless write is ticked. */
@@ -194,7 +194,7 @@ export function ApiKeysSection() {
             <li key={k.id} className={cn("flex flex-wrap items-center gap-3 px-3 py-3", (k.revokedAt || expired) && "opacity-50")}>
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">
-                  {k.name} <code className="text-xs text-muted-foreground">{k.prefix}…</code>
+                  {k.name} {k.oauth ? <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary">{t("oauth.badge")}</span> : <code className="text-xs text-muted-foreground">{k.prefix}…</code>}
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {t("apiKeys.owner", { name: k.ownerName ?? "?" })}

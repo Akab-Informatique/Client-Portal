@@ -8,6 +8,19 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-11.mcp-oauth",
+    date: "2026-12-11",
+    sections: [
+      {
+        fr: "Intégrations",
+        en: "Integrations",
+        items: [
+          { fr: "Connecter Claude sans clé : dans Claude (web, bureau ou mobile) › Paramètres › Connecteurs › Ajouter un connecteur personnalisé, nom « AKAB Portail », adresse https://portail.akab.ca/api/mcp, puis connectez-vous au portail et cliquez Autoriser. Chaque employé se connecte avec son propre compte (lecture seule par défaut). Vos connexions se gèrent dans Mon profil › Applications connectées.", en: "Connect Claude without a key: in Claude (web, desktop or mobile) › Settings › Connectors › Add custom connector, name \"AKAB Portail\", address https://portail.akab.ca/api/mcp, then sign in to the portal and click Allow. Each employee connects with their own account (read only by default). Manage your connections in My profile › Connected applications." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-11.api-key-owner",
     date: "2026-12-11",
     sections: [

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { LoginPage } from "@/pages/LoginPage";
 import { PaymentReceivedPage } from "@/pages/PaymentReceivedPage";
 import { CardAutopayPage } from "@/pages/CardAutopayPage";
+import { OAuthConsentPage } from "@/pages/OAuthConsentPage";
 import { UnsubscribePage } from "@/pages/UnsubscribePage";
 import { LegalPage } from "@/pages/LegalPage";
 import { LogoMark } from "@/components/brand/Logo";
@@ -224,6 +225,8 @@ function Root() {
   if (isLoading || !data) return <Splash />;
   if (data.stage !== "ready") return <LoginPage stage={data.stage} email={data.me?.email} push={data.push} />;
   const me = data.me as Me;
+  // an app (claude.ai…) sent this person here to allow access: after the normal sign-in, staff only
+  if (window.location.pathname === "/oauth/consent") return <SessionProvider me={me}><OAuthConsentPage staff={me.kind === "staff"} /></SessionProvider>;
   return (
     <SessionProvider me={me}>
       <Suspense fallback={<Splash />}>

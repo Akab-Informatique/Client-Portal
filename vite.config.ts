@@ -17,6 +17,9 @@ export default defineConfig({
     port: Number(process.env.WEB_PORT || 5173),
     proxy: {
       "/api": { target: `http://127.0.0.1:${API_PORT}`, changeOrigin: false },
+      // OAuth for the MCP connector: discovery and endpoints are the API's; /oauth/consent is the app's own page
+      "/.well-known": { target: `http://127.0.0.1:${API_PORT}`, changeOrigin: false },
+      "/oauth": { target: `http://127.0.0.1:${API_PORT}`, changeOrigin: false, bypass: (req) => (req.url?.startsWith("/oauth/consent") ? req.url : undefined) },
     },
   },
   build: {

@@ -2,6 +2,7 @@ import { Hono, type Context } from "hono";
 import { audit } from "../lib/audit.ts";
 import type { AppEnv } from "../lib/auth.ts";
 import { clientIp } from "../lib/http.ts";
+import { baseUrl, resourceMetadataUrl } from "../lib/oauth.ts";
 import { inputSchema, McpToolError, TOOLS, type Call, type Tool } from "../lib/mcpTools.ts";
 import { ORDER_TOOLS } from "../lib/mcpOrderTools.ts";
 
@@ -40,7 +41,10 @@ export function mcpRoutes(getApp: () => Hono<AppEnv>) {
   routes.post("/", async (c) => {
     const a = c.var.auth;
     // a staff cookie is never enough here (no CSRF surface): the Bearer key is the only way in
-    if (!a?.apiKey) return c.json({ error: "api_key_required", message: "Authorization: Bearer akab_... requis" }, 401, { "WWW-Authenticate": 'Bearer realm="akab-portail"' });
+    if (!a?.apiKey) {
+      const b = baseUrl(c);
+      return c.json({ error: "api_key_required", message: "Authorization: Bearer akab_... requis" }, 401, { "WWW-Authenticate": b ? `Bearer resource_metadata="${resourceMetadataUrl(b)}"` : 'Bearer realm="akab-portail"' });
+    }
     let raw: unknown;
     try {
       raw = await c.req.json();

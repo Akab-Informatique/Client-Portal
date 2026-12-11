@@ -7,6 +7,7 @@ import { clientIp, rateLimit } from "./http.ts";
 import { accountUsable, permissionsOf, type AppEnv, type AuthContext } from "./auth.ts";
 import { isPermissionKey, type PermissionKey } from "../../shared/permissions.ts";
 import { audit } from "./audit.ts";
+import { ACCESS_PREFIX, keyOfAccessToken } from "./oauth.ts";
 
 export const KEY_PREFIX = "akab_";
 
@@ -15,7 +16,7 @@ const FORBIDDEN = /^(admin\.|hr\.|phone\.|tv\.manage$|outlook\.|chat\.|clientvie
 export const keyAllowed = (p: string): p is PermissionKey => isPermissionKey(p) && !FORBIDDEN.test(p);
 
 /** Parts of the API a key never reaches (sign-in, security, the person's own account, integrations' secrets). */
-export const BLOCKED_PATHS = ["/api/auth", "/api/admin", "/api/microsoft", "/api/outlook", "/api/chat", "/api/view-as", "/api/pay", "/api/phone/config", "/api/tv/bots", "/api/noc/settings"];
+export const BLOCKED_PATHS = ["/api/auth", "/api/admin", "/api/microsoft", "/api/outlook", "/api/chat", "/api/view-as", "/api/pay", "/api/oauth", "/api/phone/config", "/api/tv/bots", "/api/noc/settings"];
 export const blocked = (path: string, method: string) =>
   BLOCKED_PATHS.some((p) => path === p || path.startsWith(p + "/")) || (path.startsWith("/api/me") && !(method === "GET" && path === "/api/me"));
 
@@ -48,11 +49,14 @@ export async function authFromKey(c: Parameters<MiddlewareHandler<AppEnv>>[0]): 
   const token = h.slice(7).trim();
   if (!token.startsWith(KEY_PREFIX)) return null;
   const bad = () => new HTTPException(401, { message: "invalid_api_key" });
-  const [row] = await db()
-    .select({ key: schema.apiKeys, user: schema.users })
-    .from(schema.apiKeys)
-    .innerJoin(schema.users, eq(schema.users.id, schema.apiKeys.userId))
-    .where(and(eq(schema.apiKeys.keyHash, sha256(token)), isNull(schema.apiKeys.revokedAt)));
+  // an OAuth access token resolves to its grant (an api_keys row): from here on it is an API key like any other
+  const [row] = token.startsWith(ACCESS_PREFIX)
+    ? [await keyOfAccessToken(token)]
+    : await db()
+        .select({ key: schema.apiKeys, user: schema.users })
+        .from(schema.apiKeys)
+        .innerJoin(schema.users, eq(schema.users.id, schema.apiKeys.userId))
+        .where(and(eq(schema.apiKeys.keyHash, sha256(token)), isNull(schema.apiKeys.revokedAt)));
   if (!row || (row.key.expiresAt && row.key.expiresAt.getTime() < Date.now())) throw bad();
   if (row.user.kind !== "staff" || !(await accountUsable(row.user))) throw bad();
   const rl = rateLimit(`apikey:${row.key.id}`, 120, 60_000);

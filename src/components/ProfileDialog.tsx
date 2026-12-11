@@ -35,6 +35,7 @@ import { LinkMailboxDialog } from "@/pages/outlook/dialogs";
 import { TimeReportCard } from "@/pages/time/TimeReport";
 import { RichEditor, type RichEditorHandle } from "@/pages/outlook/RichEditor";
 import { PhoneSignInCard } from "@/components/PhoneSignInCard";
+import { ConnectedAppsCard } from "@/components/ConnectedAppsCard";
 import { KEY, outlookErrorText, statusKey, type MailAccount, type OutlookStatus } from "@/pages/outlook/shared";
 
 export function ProfileDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
@@ -183,6 +184,7 @@ export function ProfileDialog({ open, onOpenChange }: { open: boolean; onOpenCha
               <HoursCard />
               <NotifyCard />
               <Microsoft365Card onNavigate={() => onOpenChange(false)} />
+              <ConnectedAppsCard />
             </div>
           )}
         </div>

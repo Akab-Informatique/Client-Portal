@@ -97,6 +97,8 @@ import { chatRoutes } from "./routes/chat.ts";
 import { tvRoutes } from "./routes/tv.ts";
 import { nocRoutes } from "./routes/noc.ts";
 import { assistantRoutes } from "./routes/assistant.ts";
+import { oauthApiRoutes, oauthMeRoutes, oauthPublicRoutes } from "./routes/oauth.ts";
+import { baseUrl, resourceMetadataUrl } from "./lib/oauth.ts";
 
 export function createApp() {
   const app = new Hono<AppEnv>();
@@ -168,6 +170,9 @@ export function createApp() {
   api.get("/health", (c) => c.json({ ok: true }));
   api.route("/auth", authRoutes);
   api.route("/auth/push", pushAuthRoutes);
+  // OAuth for the MCP connector: the consent page's API, and the person's own connected apps (before /me)
+  api.route("/oauth", oauthApiRoutes);
+  api.route("/me/oauth-grants", oauthMeRoutes);
   api.route("/me", meRoutes);
   api.route("/view-as", viewAsRoutes);
   api.route("/notifications", notificationRoutes);
@@ -287,6 +292,11 @@ export function createApp() {
 
   api.onError((err, c) => {
     if (err instanceof HTTPException) {
+      // an MCP client that gets a 401 learns where to sign in (RFC 9728)
+      if (err.status === 401 && c.req.path === "/api/mcp") {
+        const b = baseUrl(c);
+        if (b) c.header("WWW-Authenticate", `Bearer resource_metadata="${resourceMetadataUrl(b)}"`);
+      }
       const fields = Array.isArray(err.cause) ? err.cause : undefined;
       return c.json({ error: err.message, ...(fields ? { fields } : {}) }, err.status);
     }
@@ -294,6 +304,8 @@ export function createApp() {
     return c.json({ error: "server_error" }, 500);
   });
 
+  // OAuth discovery, registration, authorization, token and revocation: public, outside /api (see routes/oauth.ts)
+  app.route("/", oauthPublicRoutes);
   app.route("/api", api);
 
   // Production: serve the built SPA from ./dist with an index.html fallback.

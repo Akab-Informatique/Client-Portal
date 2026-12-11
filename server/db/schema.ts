@@ -3595,9 +3595,54 @@ export const apiKeys = pgTable(
     lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
     lastIp: text("last_ip"),
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    /** Set when the key is an OAuth grant (an app such as claude.ai connected by the person): its tokens are in oauth_tokens */
+    oauthClientId: text("oauth_client_id"),
     createdAt: created(),
   },
   (t) => [uniqueIndex("api_keys_hash_idx").on(t.keyHash), index("api_keys_user_idx").on(t.userId)],
+);
+
+/** OAuth 2.1 (MCP connectors): apps registered by themselves (RFC 7591), public clients only. */
+export const oauthClients = pgTable("oauth_clients", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  redirectUris: jsonb("redirect_uris").$type<string[]>().notNull().default([]),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  createdAt: created(),
+});
+
+/** Authorization codes: single use, 60 s, only the hash is kept. */
+export const oauthCodes = pgTable("oauth_codes", {
+  hash: text("hash").primaryKey(),
+  clientId: text("client_id").notNull(),
+  userId: uuid("user_id")
+    .notNull()
+    .references(() => users.id, { onDelete: "cascade" }),
+  redirectUri: text("redirect_uri").notNull(),
+  codeChallenge: text("code_challenge").notNull(),
+  permissions: jsonb("permissions").$type<string[]>().notNull().default([]),
+  write: boolean("write").notNull().default(false),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  usedAt: timestamp("used_at", { withTimezone: true }),
+  createdAt: created(),
+});
+
+/** Access and refresh tokens of an OAuth grant (an api_keys row); only the SHA-256 is kept. */
+export const oauthTokens = pgTable(
+  "oauth_tokens",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    keyId: uuid("key_id")
+      .notNull()
+      .references(() => apiKeys.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    hash: text("hash").notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    replacedBy: uuid("replaced_by"),
+    createdAt: created(),
+  },
+  (t) => [uniqueIndex("oauth_tokens_hash_idx").on(t.hash), index("oauth_tokens_key_idx").on(t.keyId)],
 );
 
 /** Newsletter: addresses that asked to stop receiving it (by its unsubscribe link, or by hand). One row per address. */
