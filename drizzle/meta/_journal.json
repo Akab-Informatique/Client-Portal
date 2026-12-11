@@ -1625,6 +1625,13 @@
       "when": 1797007061826,
       "tag": "0231_handy_tomas",
       "breakpoints": true
+    },
+    {
+      "idx": 232,
+      "version": "7",
+      "when": 1797012679243,
+      "tag": "0232_solid_paibok",
+      "breakpoints": true
     }
   ]
 }

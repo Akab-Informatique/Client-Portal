@@ -3587,6 +3587,8 @@ export const apiKeys = pgTable(
     userId: uuid("user_id")
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
+    /** Who made the key (a master administrator) when it acts as someone else */
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     permissions: jsonb("permissions").$type<string[]>().notNull().default([]),
     write: boolean("write").notNull().default(false),
     expiresAt: timestamp("expires_at", { withTimezone: true }),

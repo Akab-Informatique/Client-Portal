@@ -8,12 +8,13 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { api } from "@/lib/api";
+import { useMe } from "@/lib/session";
 import { dateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { MODULES } from "@shared/permissions";
 import { SectionHeader } from "./sections";
 
-type Key = { id: string; name: string; prefix: string; permissions: string[]; write: boolean; expiresAt: string | null; lastUsedAt: string | null; lastIp: string | null; revokedAt: string | null; createdAt: string };
+type Key = { id: string; name: string; prefix: string; permissions: string[]; write: boolean; expiresAt: string | null; lastUsedAt: string | null; lastIp: string | null; ownerId: string; ownerName: string | null; ownerActive: boolean; createdByName: string | null; revokedAt: string | null; createdAt: string };
 const KEY = ["admin", "api-keys"];
 
 /** Admin › Clés d'API: keys (Bearer) for outside tools. Shown once; read only unless write is ticked. */
@@ -23,7 +24,12 @@ export function ApiKeysSection() {
   const qc = useQueryClient();
   const confirm = useConfirm();
   const keys = useQuery({ queryKey: KEY, queryFn: () => api.get<Key[]>("/admin/api-keys") });
-  const rights = useQuery({ queryKey: [...KEY, "rights"], queryFn: () => api.get<string[]>("/admin/api-keys/rights") });
+  const people = useQuery({ queryKey: [...KEY, "people"], queryFn: () => api.get<{ id: string; name: string; email: string }[]>("/admin/api-keys/people") });
+  const me = { data: { user: { id: useMe().id } } };
+  /** The person the key acts as; "" = me */
+  const [owner, setOwner] = useState("");
+  const forId = owner || me.data?.user?.id || "";
+  const rights = useQuery({ queryKey: [...KEY, "rights", owner], queryFn: () => api.get<string[]>(`/admin/api-keys/rights${owner ? `?userId=${owner}` : ""}`) });
   const allowed = new Set(rights.data ?? []);
   const [name, setName] = useState("");
   const [write, setWrite] = useState(false);
@@ -34,7 +40,7 @@ export function ApiKeysSection() {
   const [editing, setEditing] = useState<Key | null>(null);
   const refresh = () => void qc.invalidateQueries({ queryKey: KEY, exact: true });
   const create = useMutation({
-    mutationFn: () => api.post<{ key: string; name: string }>("/admin/api-keys", { name: name.trim(), permissions: [...picked], write, expiresInDays: days ? Number(days) : null }),
+    mutationFn: () => api.post<{ key: string; name: string }>("/admin/api-keys", { name: name.trim(), permissions: [...picked], write, expiresInDays: days ? Number(days) : null, ...(owner ? { userId: owner } : {}) }),
     onSuccess: (r) => {
       setFresh({ name: r.name, key: r.key });
       setName("");
@@ -60,12 +66,14 @@ export function ApiKeysSection() {
   });
   const stopEditing = () => {
     setEditing(null);
+    setOwner("");
     setName("");
     setPicked(new Set());
     setWrite(false);
   };
   const startEditing = (k: Key) => {
     setEditing(k);
+    setOwner(k.ownerId);
     setName(k.name);
     setPicked(new Set(k.permissions));
     setWrite(k.write);
@@ -106,6 +114,26 @@ export function ApiKeysSection() {
         <h3 className="flex items-center gap-2 font-semibold">
           <KeyRound className="size-4" /> {editing ? t("apiKeys.editing", { name: editing.name }) : t("apiKeys.new")}
         </h3>
+        <label className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="font-medium">{t("apiKeys.for")}</span>
+          <select
+            className="h-9 rounded-md border bg-background px-2 text-sm"
+            value={forId}
+            disabled={!!editing}
+            onChange={(e) => {
+              setOwner(e.target.value === me.data?.user?.id ? "" : e.target.value);
+              setPicked(new Set());
+            }}
+          >
+            {(people.data ?? []).map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+                {p.id === me.data?.user?.id ? ` (${t("apiKeys.me")})` : ""}
+              </option>
+            ))}
+          </select>
+          <span className="text-xs text-muted-foreground">{t("apiKeys.forHelp")}</span>
+        </label>
         <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_10rem]">
           <Input value={name} maxLength={80} placeholder={t("apiKeys.namePh")} onChange={(e) => setName(e.target.value)} aria-label={t("apiKeys.name")} />
           {editing ? <p className="self-center text-xs text-muted-foreground">{t("apiKeys.sameKey")}</p> : null}
@@ -167,6 +195,11 @@ export function ApiKeysSection() {
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-medium">
                   {k.name} <code className="text-xs text-muted-foreground">{k.prefix}…</code>
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {t("apiKeys.owner", { name: k.ownerName ?? "?" })}
+                  {k.createdByName && k.createdByName !== k.ownerName ? ` · ${t("apiKeys.madeBy", { name: k.createdByName })}` : ""}
+                  {!k.ownerActive ? ` · ${t("apiKeys.ownerOff")}` : ""}
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {k.write ? t("apiKeys.modeWrite") : t("apiKeys.modeRead")} · {t("apiKeys.rights", { n: k.permissions.length })} ·{" "}

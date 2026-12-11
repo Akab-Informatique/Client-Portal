@@ -12258,6 +12258,52 @@ describe("API keys for outside tools", () => {
     expect((await robot.req("GET", "/api/tickets", undefined, bearer(key))).status).toBe(401);
   });
 
+  it("a key made for an employee acts as that employee, with their rights, and stops when they are turned off", async () => {
+    const admin = await signIn("admin@akab.local");
+    const tech = await signIn("tech@akab.local");
+    const [techUser] = await db().select().from(schema.users).where(eq(schema.users.email, "tech@akab.local"));
+    const bearer = (k: string) => ({ authorization: `Bearer ${k}` });
+    const robot = new Agent();
+    // a technician cannot make keys, for anyone
+    expect((await tech.post("/api/admin/api-keys", { name: "x", permissions: ["tickets.view"], userId: techUser.id })).status).toBe(403);
+    // unknown or non-staff person
+    expect((await admin.post("/api/admin/api-keys", { name: "x", permissions: ["tickets.view"], userId: "00000000-0000-4000-8000-000000000000" })).status).toBe(400);
+    // a right the technician does not hold is refused at creation (the admin holds it, the technician does not)
+    const techRights: string[] = (await admin.get(`/api/admin/api-keys/rights?userId=${techUser.id}`)).json;
+    const adminRights: string[] = (await admin.get("/api/admin/api-keys/rights")).json;
+    const missing = adminRights.find((r) => !techRights.includes(r));
+    expect(missing).toBeTruthy();
+    expect((await admin.post("/api/admin/api-keys", { name: "x", permissions: [missing], userId: techUser.id })).status).toBe(400);
+    // the key for the technician acts as the technician
+    const made = await admin.post("/api/admin/api-keys", { name: "Claude de Tech", permissions: ["tickets.view", "tickets.edit"], write: true, userId: techUser.id });
+    expect(made.status).toBe(201);
+    const key: string = made.json.key;
+    const [row] = await db().select().from(schema.apiKeys).where(eq(schema.apiKeys.id, made.json.id));
+    expect(row.userId).toBe(techUser.id);
+    expect(row.createdBy).not.toBe(techUser.id);
+    const list = (await admin.get("/api/admin/api-keys")).json.find((x: any) => x.id === made.json.id);
+    expect(list.ownerName).toBe(techUser.name);
+    const created = await db().select().from(schema.auditLog).where(eq(schema.auditLog.action, "api_key.created"));
+    expect(JSON.stringify(created.find((l) => l.target === made.json.id)?.details)).toContain(techUser.id);
+    // a billing right the technician lacks stays closed even though the admin has it
+    expect((await robot.req("GET", "/api/admin/api-keys", undefined, bearer(key))).status).toBe(403);
+    // writes through the key are audited under the technician
+    const list2 = await tech.get("/api/tickets");
+    const tid = (list2.json.tickets ?? list2.json.items ?? list2.json.list ?? [])[0]?.id;
+    if (tid) {
+      expect((await robot.req("POST", `/api/tickets/${tid}/notes`, { text: "Bonjour", internal: true }, bearer(key))).status).toBe(201);
+      const logs = await db().select().from(schema.auditLog).where(eq(schema.auditLog.action, "api_key.write"));
+      expect(logs.some((l) => l.actorId === techUser.id && JSON.stringify(l.details).includes("Claude de Tech"))).toBe(true);
+    }
+    // a patch is checked against the owner's rights
+    expect((await admin.patch(`/api/admin/api-keys/${made.json.id}`, { permissions: [missing] })).status).toBe(400);
+    // turned off: the key stops
+    expect((await robot.req("GET", "/api/tickets", undefined, bearer(key))).status).toBe(200);
+    await db().update(schema.users).set({ active: false }).where(eq(schema.users.id, techUser.id));
+    expect((await robot.req("GET", "/api/tickets", undefined, bearer(key))).status).toBe(401);
+    await db().update(schema.users).set({ active: true }).where(eq(schema.users.id, techUser.id));
+  });
+
   it("a key does not outlive its owner's password or MFA: changed, reset or turned off, every key of that person is revoked", async () => {
     const admin = await signIn("admin@akab.local");
     const { hashPassword } = await import("../server/lib/crypto.ts");

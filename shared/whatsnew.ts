@@ -8,6 +8,19 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-11.api-key-owner",
+    date: "2026-12-11",
+    sections: [
+      {
+        fr: "Intégrations",
+        en: "Integrations",
+        items: [
+          { fr: "Clés d'API : chaque employé peut avoir sa propre clé. Un administrateur principal la crée « pour » l'employé (Admin › Clés d'API › Pour) : elle agit comme lui, avec ses droits à lui, et son nom apparaît dans le journal d'activité. La clé cesse de fonctionner si son compte est désactivé.", en: "API keys: every employee can have their own key. A master administrator makes it \"for\" the employee (Admin › API keys › For): it acts as them, with their own rights, and their name shows in the activity log. The key stops working if their account is turned off." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-11.statements-auto",
     date: "2026-12-11",
     sections: [
