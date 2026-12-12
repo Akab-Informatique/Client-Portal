@@ -113,7 +113,9 @@ class Reader {
 }
 
 function readRecord(r: Reader, ext: boolean): AvlRecord {
-  const ts = new Date(r.ms());
+  let ts = new Date(r.ms());
+  // A 64-bit value above 8.64e15 ms gives an Invalid Date; epoch is replaced by the ingest's received_at rule.
+  if (!Number.isFinite(ts.getTime())) ts = new Date(0);
   const priority = r.u8();
   const lon = r.i32() / 1e7;
   const lat = r.i32() / 1e7;

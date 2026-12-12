@@ -155,4 +155,27 @@ describe("fleet codec8", () => {
   it("builds a 4-byte acknowledgement", () => {
     expect(ackBuffer(3)).toEqual(Buffer.from([0, 0, 0, 3]));
   });
+
+  const patched = (f: Buffer, edit: (data: Buffer) => void) => {
+    const data = Buffer.from(f.subarray(8, f.length - 4));
+    edit(data);
+    return wrapFrame(data);
+  };
+
+  it("turns an out-of-range timestamp into epoch instead of an Invalid Date", () => {
+    const f = patched(buildFrame([{ satellites: 5 }], { codec: 0x08 }), (d) => d.writeBigUInt64BE(2n ** 63n - 1n, 2));
+    const r = parseAvlFrame(f);
+    expect(r.kind).toBe("frame");
+    if (r.kind === "frame") expect(r.records[0].ts.getTime()).toBe(0);
+  });
+
+  it("reports a 0xFFFF IO group count as a truncated record", () => {
+    const f = patched(buildFrame([{}], { codec: 0x8e }), (d) => d.writeUInt16BE(0xffff, 30));
+    expectErr(parseAvlFrame(f), "truncated_record", true);
+  });
+
+  it("reports an NX length larger than the remaining bytes as a truncated record", () => {
+    const f = patched(buildFrame([{ ioX: { 100: "dead" } }], { codec: 0x8e }), (d) => d.writeUInt16BE(0x00ff, d.length - 5));
+    expectErr(parseAvlFrame(f), "truncated_record", true);
+  });
 });
