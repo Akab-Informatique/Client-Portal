@@ -2,7 +2,10 @@ import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
   bigint,
+  bigserial,
   boolean,
+  doublePrecision,
+  real,
   index,
   integer,
   jsonb,
@@ -4797,4 +4800,187 @@ export const orderUnits = pgTable(
     labelPrintedAt: timestamp("label_printed_at", { withTimezone: true }),
   },
   (t) => [index("order_units_line_idx").on(t.lineId)],
+);
+
+// ---------------------------------------------------------------------------
+// Fleet (vehicle tracking, Teltonika over TCP). Settings live in `integrations` (provider "fleet").
+// ---------------------------------------------------------------------------
+
+export const fleetVehicles = pgTable("fleet_vehicles", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  plate: text("plate").notNull().default(""),
+  make: text("make").notNull().default(""),
+  model: text("model").notNull().default(""),
+  year: integer("year"),
+  ev: boolean("ev").notNull().default(false),
+  driverUserId: uuid("driver_user_id").references(() => users.id, { onDelete: "set null" }),
+  homeLat: doublePrecision("home_lat"),
+  homeLon: doublePrecision("home_lon"),
+  homeRadiusM: integer("home_radius_m").notNull().default(150),
+  homeAddress: text("home_address").notNull().default(""),
+  notes: text("notes").notNull().default(""),
+  active: boolean("active").notNull().default(true),
+  createdAt: created(),
+});
+
+export const fleetTrackers = pgTable(
+  "fleet_trackers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    vehicleId: uuid("vehicle_id")
+      .notNull()
+      .references(() => fleetVehicles.id, { onDelete: "cascade" }),
+    imei: text("imei").notNull(),
+    model: text("model").notNull().default(""),
+    active: boolean("active").notNull().default(true),
+    lastSeenAt: timestamp("last_seen_at", { withTimezone: true }),
+    lastIp: text("last_ip"),
+    firmware: text("firmware"),
+  },
+  (t) => [uniqueIndex("fleet_trackers_imei_unique").on(t.imei), index("fleet_trackers_vehicle_idx").on(t.vehicleId)],
+);
+
+export const fleetZones = pgTable("fleet_zones", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  name: text("name").notNull(),
+  lat: doublePrecision("lat").notNull(),
+  lon: doublePrecision("lon").notNull(),
+  radiusM: integer("radius_m").notNull(),
+  active: boolean("active").notNull().default(true),
+});
+
+export const fleetPositions = pgTable(
+  "fleet_positions",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    vehicleId: uuid("vehicle_id")
+      .notNull()
+      .references(() => fleetVehicles.id, { onDelete: "cascade" }),
+    trackerId: uuid("tracker_id")
+      .notNull()
+      .references(() => fleetTrackers.id, { onDelete: "cascade" }),
+    ts: timestamp("ts", { withTimezone: true }).notNull(),
+    receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+    lat: doublePrecision("lat").notNull(),
+    lon: doublePrecision("lon").notNull(),
+    altitude: integer("altitude"),
+    angle: integer("angle"),
+    satellites: integer("satellites"),
+    speedKmh: integer("speed_kmh"),
+    gpsValid: boolean("gps_valid").notNull().default(true),
+    ignition: boolean("ignition"),
+    moving: boolean("moving"),
+    tsFixed: boolean("ts_fixed").notNull().default(false),
+    io: jsonb("io").$type<Record<string, number>>().notNull().default({}),
+  },
+  (t) => [uniqueIndex("fleet_positions_tracker_ts_unique").on(t.trackerId, t.ts), index("fleet_positions_vehicle_ts_idx").on(t.vehicleId, t.ts.desc())],
+);
+
+export const fleetState = pgTable("fleet_state", {
+  vehicleId: uuid("vehicle_id")
+    .primaryKey()
+    .references(() => fleetVehicles.id, { onDelete: "cascade" }),
+  ts: timestamp("ts", { withTimezone: true }).notNull(),
+  receivedAt: timestamp("received_at", { withTimezone: true }).notNull(),
+  lat: doublePrecision("lat"),
+  lon: doublePrecision("lon"),
+  speedKmh: integer("speed_kmh"),
+  angle: integer("angle"),
+  moving: boolean("moving"),
+  ignition: boolean("ignition"),
+  outsideSince: timestamp("outside_since", { withTimezone: true }),
+  values: jsonb("values").$type<Record<string, unknown>>().notNull().default({}),
+  dtcKnown: jsonb("dtc_known").$type<string[]>().notNull().default([]),
+  updatedAt: updated(),
+});
+
+export const fleetTrips = pgTable(
+  "fleet_trips",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    vehicleId: uuid("vehicle_id")
+      .notNull()
+      .references(() => fleetVehicles.id, { onDelete: "cascade" }),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    startLat: doublePrecision("start_lat"),
+    startLon: doublePrecision("start_lon"),
+    endLat: doublePrecision("end_lat"),
+    endLon: doublePrecision("end_lon"),
+    km: real("km").notNull().default(0),
+    durationS: integer("duration_s").notNull().default(0),
+    maxSpeedKmh: integer("max_speed_kmh").notNull().default(0),
+    points: integer("points").notNull().default(0),
+  },
+  (t) => [index("fleet_trips_vehicle_idx").on(t.vehicleId, t.startedAt)],
+);
+
+export const fleetAlerts = pgTable(
+  "fleet_alerts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    vehicleId: uuid("vehicle_id")
+      .notNull()
+      .references(() => fleetVehicles.id, { onDelete: "cascade" }),
+    /** off_zone | unplugged | silence | dtc | soc_low | v12_low */
+    type: text("type").notNull(),
+    key: text("key").notNull().default(""),
+    severity: text("severity").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    lat: doublePrecision("lat"),
+    lon: doublePrecision("lon"),
+    details: jsonb("details").$type<Record<string, unknown>>().notNull().default({}),
+    ackedBy: uuid("acked_by").references(() => users.id, { onDelete: "set null" }),
+    ackedAt: timestamp("acked_at", { withTimezone: true }),
+    closeReason: text("close_reason"),
+  },
+  (t) => [
+    uniqueIndex("fleet_alerts_open_unique").on(t.vehicleId, t.type, t.key).where(sql`${t.endedAt} is null`),
+    index("fleet_alerts_vehicle_idx").on(t.vehicleId, t.startedAt),
+  ],
+);
+
+export const fleetPermits = pgTable(
+  "fleet_permits",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    vehicleId: uuid("vehicle_id")
+      .notNull()
+      .references(() => fleetVehicles.id, { onDelete: "cascade" }),
+    /** period | place */
+    kind: text("kind").notNull(),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    lat: doublePrecision("lat"),
+    lon: doublePrecision("lon"),
+    radiusM: integer("radius_m"),
+    reason: text("reason").notNull(),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: created(),
+    canceledAt: timestamp("canceled_at", { withTimezone: true }),
+    canceledBy: uuid("canceled_by").references(() => users.id, { onDelete: "set null" }),
+  },
+  (t) => [index("fleet_permits_vehicle_idx").on(t.vehicleId, t.startsAt)],
+);
+
+export const fleetDaily = pgTable(
+  "fleet_daily",
+  {
+    vehicleId: uuid("vehicle_id")
+      .notNull()
+      .references(() => fleetVehicles.id, { onDelete: "cascade" }),
+    /** YYYY-MM-DD, Québec day */
+    day: text("day").notNull(),
+    odometerKm: real("odometer_km"),
+    km: real("km").notNull().default(0),
+    maxSpeedKmh: integer("max_speed_kmh"),
+    socMin: real("soc_min"),
+    socMax: real("soc_max"),
+    v12Min: real("v12_min"),
+    v12Max: real("v12_max"),
+    positions: integer("positions").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.vehicleId, t.day] })],
 );
