@@ -98,6 +98,7 @@ export const SECTION_ACCESS: Record<string, string[]> = {
   "Uniview — Datto Backup portal (Mes outils TI › Uniview) (latest)": ["uniview.view", "admin.integrations"],
   "HexaPulse (Mes outils TI › HexaPulse) (latest)": ["hexapulse.view"],
   "HexaLink AI (latest)": ["graphify.view"],
+  "Flotte (suivi des véhicules, Centre de commande › Flotte) (latest)": ["fleet.view"],
   "Mes outils TI › INKY (email security) (latest)": ["inky.view", "admin.integrations"],
   "Newsletter (Gestion › Infolettre) (latest)": ["newsletter.view"],
   "Technical TV dashboard (latest)": ["tv.view", "tv.manage"],

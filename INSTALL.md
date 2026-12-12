@@ -103,6 +103,19 @@ Database migrations run automatically when the app starts.
 
 The lobby TV sign needs no extra setting or service. Migrations run at start-up as usual; the TV PC, the bots' secret links and the checks after an upgrade are in [docs/dashboard-tv.md](docs/dashboard-tv.md).
 
+## Fleet tracker port
+
+The vehicle trackers (Teltonika, Codec 8) connect by plain TCP to port `5027` of the app (`FLEET_TCP_PORT`, default 5027; `off` turns the receiver off). `docker-compose.yml` publishes it with `FLEET_PUBLISH` (default `5027`, every interface; `FLEET_PUBLISH=<LAN ip>:5027` binds one interface).
+
+- **Preferred: a router port forward straight to the Debian host, port 5027.** The receiver then sees each tracker's real IP, so its per-IP limits and temporary bans work per tracker.
+- Nginx Proxy Manager can do it too (**Streams**, incoming TCP 5027, forward to the server `:5027`), but the Stream hides the real IPs: every connection comes from the NPM host, so per-IP limits and bans apply to all trackers at once.
+- Codec 8 has **no authentication**: the tracker's IMEI is its identity (only a known, active IMEI is accepted). Keep the port open only for that.
+- Docker published ports bypass `ufw`: filter in `DOCKER-USER` if the port must be limited (see Firewall).
+- No TLS and no UDP in this version.
+- **Loi 25**: employees must be told in writing that the vehicle is geolocated continuously, and sign a vehicle-use policy, before a tracker is plugged in.
+
+Device setup: [docs/fleet-tracker-setup.md](docs/fleet-tracker-setup.md).
+
 ## Network security
 
 Two settings in `.env`, both required in production. The app trusts the

@@ -8,6 +8,19 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-12.fleet",
+    date: "2026-12-12",
+    sections: [
+      {
+        fr: "Flotte",
+        en: "Fleet",
+        items: [
+          { fr: "Nouvelle section Flotte (suivi des véhicules), réservée aux administrateurs principaux.", en: "New Fleet section (vehicle tracking), reserved for master administrators." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-12.inventory-photos-codes",
     date: "2026-12-12",
     sections: [
