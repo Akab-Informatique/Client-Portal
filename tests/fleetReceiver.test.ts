@@ -5,9 +5,10 @@ process.env.NODE_ENV = "test";
 
 const { initDb, db, schema } = await import("../server/db/index.ts");
 const { eq } = await import("drizzle-orm");
-const { startReceiver, receiverStatus } = await import("../server/lib/fleet/receiver.ts");
+const { startReceiver, receiverStatus, manageReceiver, reconcileReceiver, stopReceiver } = await import("../server/lib/fleet/receiver.ts");
 const { parseImeiHandshake } = await import("../server/lib/fleet/codec8.ts");
 const { ingestRecords } = await import("../server/lib/fleet/ingest.ts");
+const { saveFleetSettings } = await import("../server/lib/fleet/settings.ts");
 const { buildFrame, buildImei } = await import("./helpers/teltonika.ts");
 
 vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -304,5 +305,36 @@ describe("fleet receiver", () => {
     expect(await startReceiver({ port: r.port })).toBeNull();
     await r.close();
     expect(await untilClosed(c)).toBe(true);
+  });
+
+  it("closes the connection with no ack when the tracker was turned off after the handshake", async () => {
+    const [v] = await db().insert(schema.fleetVehicles).values({ name: "Recv3" }).returning();
+    const [tr] = await db().insert(schema.fleetTrackers).values({ vehicleId: v!.id, imei: "860000000000003" }).returning();
+    const r = await start();
+    const c = await connect(r.port);
+    c.s.write(buildImei("860000000000003"));
+    expect((await c.wait(1)).equals(Buffer.from([1]))).toBe(true);
+    await db().update(schema.fleetTrackers).set({ active: false }).where(eq(schema.fleetTrackers.id, tr!.id));
+    c.s.write(frame(2));
+    expect(await untilClosed(c)).toBe(true);
+    expect(Buffer.concat(c.got).length).toBe(1); // only the handshake byte
+    expect((await db().select().from(schema.fleetPositions).where(eq(schema.fleetPositions.vehicleId, v!.id))).length).toBe(0);
+  });
+
+  it("a receiver switched off in the settings does not start at boot; switching it on starts it", async () => {
+    for (const r of toClose) await r.close();
+    await saveFleetSettings({ receiverEnabled: false });
+    manageReceiver(0);
+    await sleep(150);
+    expect(receiverStatus().listening).toBe(false);
+    await saveFleetSettings({ receiverEnabled: true });
+    await reconcileReceiver(true);
+    expect(receiverStatus().listening).toBe(true);
+    await stopReceiver();
+    expect(receiverStatus().listening).toBe(false);
+    manageReceiver(0); // on at boot
+    for (let i = 0; i < 50 && !receiverStatus().listening; i++) await sleep(20);
+    expect(receiverStatus().listening).toBe(true);
+    await stopReceiver();
   });
 });

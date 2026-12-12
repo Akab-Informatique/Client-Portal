@@ -53,7 +53,7 @@ export function decodeIo(io: Record<string, IoValue>): { values: Decoded; unknow
     if (out) values[r.key] = out;
   }
   const unknown = Object.entries(io)
-    .filter(([k]) => !KNOWN.has(Number(k)))
+    .filter(([k]) => !k.startsWith("_") && !KNOWN.has(Number(k)))
     .map(([k, value]) => ({ id: Number(k), value }));
   return { values, unknown };
 }

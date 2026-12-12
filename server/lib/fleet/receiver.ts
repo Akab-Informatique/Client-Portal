@@ -1,6 +1,7 @@
 import net from "node:net";
 import { MAX_RECORDS, ackBuffer, parseAvlFrame, parseImeiHandshake } from "./codec8.ts";
 import { findActiveTracker, ingestRecords } from "./ingest.ts";
+import { getFleetSettings } from "./settings.ts";
 
 /** Defense limits (see the Flotte spec). */
 export const MAX_CONNECTIONS = 20;
@@ -135,7 +136,6 @@ export function startReceiver(o: ReceiverOptions): Promise<Running | null> {
     let buf = Buffer.alloc(0);
     let busy = false;
     let pending = false;
-    let tracker: Awaited<ReturnType<typeof findActiveTracker>> = null;
 
     const pump = async () => {
       if (busy) return;
@@ -162,7 +162,6 @@ export function startReceiver(o: ReceiverOptions): Promise<Running | null> {
             if (isBlocked(c.ip)) return socket.destroy();
             const same = [...conns].filter((x) => x !== c && x.imei === h.imei).sort((a, b) => a.openedAt - b.openedAt);
             while (same.length >= MAX_PER_IMEI) same.shift()!.socket.destroy();
-            tracker = found;
             c.imei = h.imei;
             clearTimeout(hs);
             socket.write(Buffer.from([0x01]));
@@ -186,8 +185,14 @@ export function startReceiver(o: ReceiverOptions): Promise<Running | null> {
           }
           buf = buf.subarray(r.consumed);
           try {
-            const t = tracker!;
-            await serialized(t.vehicleId, () => ingest(t, r.records, { ip: c.ip }));
+            // the tracker may have been turned off or removed since the handshake: re-check before storing
+            const cur = await find(c.imei);
+            if (!cur) {
+              log(`tracker no longer active imei=${mask(c.imei)}`);
+              socket.destroy();
+              return;
+            }
+            await serialized(cur.vehicleId, () => ingest(cur, r.records, { ip: c.ip }));
           } catch {
             log(`ingest failed imei=${mask(c.imei)} (no ack)`);
             continue;
@@ -276,7 +281,12 @@ async function startManaged() {
 export function manageReceiver(port: number | null, host = "127.0.0.1"): void {
   managedPort = port;
   managedHost = host;
-  if (port !== null) void startManaged();
+  // the on / off switch of the settings survives a restart: start only when it is on
+  if (port !== null) {
+    void getFleetSettings()
+      .then((s) => (s.receiverEnabled ? startManaged() : undefined))
+      .catch(() => undefined);
+  }
 }
 
 export async function reconcileReceiver(enabled: boolean): Promise<void> {

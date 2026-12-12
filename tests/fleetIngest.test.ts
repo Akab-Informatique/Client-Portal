@@ -30,6 +30,20 @@ const meta = { ip: "10.0.0.1", receivedAt: NOW };
 const positions = (vid: string) => db().select().from(schema.fleetPositions).where(eq(schema.fleetPositions.vehicleId, vid));
 const state = async (vid: string) => (await db().select().from(schema.fleetState).where(eq(schema.fleetState.vehicleId, vid)))[0];
 
+describe("fleet ingest, out-of-range times", () => {
+  it("two records with a bad time in one batch are both kept (receivedAt + index) and keep their raw time", async () => {
+    const { v, ref } = await setup();
+    const bad = (i: number) => rec(0, { ts: new Date("2001-01-01T00:00:00Z"), lat: 46 + i * 0.001, io: { "239": 1 } });
+    await ingestRecords(ref, [bad(0), bad(1)], meta);
+    const ps = (await positions(v.id)).sort((a, b) => a.ts.getTime() - b.ts.getTime());
+    expect(ps).toHaveLength(2);
+    expect(ps.map((p) => p.ts.getTime())).toEqual([NOW.getTime(), NOW.getTime() + 1]);
+    expect(ps.every((p) => p.tsFixed)).toBe(true);
+    expect((ps[0].io as Record<string, unknown>)._tsRaw).toBe("2001-01-01T00:00:00.000Z");
+    expect((ps[0].io as Record<string, unknown>)["239"]).toBe(1);
+  });
+});
+
 describe("fleet ingest", () => {
   it("stores positions, the state with decoded values, and the tracker's last seen", async () => {
     const { v, ref } = await setup();
@@ -105,8 +119,8 @@ describe("fleet ingest", () => {
     );
     const ps = await positions(v.id);
     const fixed = ps.filter((p) => p.tsFixed);
-    expect(fixed).toHaveLength(1); // the two bad ones collapse on (tracker, receivedAt)
-    expect(fixed[0].ts.getTime()).toBe(NOW.getTime());
+    expect(fixed).toHaveLength(2); // the two bad ones no longer collide: receivedAt + index ms
+    expect(fixed.map((f) => f.ts.getTime()).sort()).toEqual([NOW.getTime(), NOW.getTime() + 2]);
     expect(ps.find((p) => !p.tsFixed)!.ts.getTime()).toBe(NOW.getTime() - 23 * 3600_000);
   });
 

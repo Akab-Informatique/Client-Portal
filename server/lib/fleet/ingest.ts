@@ -29,14 +29,16 @@ type Norm = {
   speedKmh: number; valid: boolean; decoded: Decoded; io: Record<string, number | string>;
 };
 
-function normalize(r: AvlRecord, receivedAt: Date): Norm {
+function normalize(r: AvlRecord, receivedAt: Date, index: number): Norm {
   const t = r.ts.getTime();
   const bad = !Number.isFinite(t) || Math.abs(t - receivedAt.getTime()) > 24 * H;
   const valid =
     r.gpsValid && r.satellites > 0 && Number.isFinite(r.lat) && Number.isFinite(r.lon) && !(r.lat === 0 && r.lon === 0);
   return {
-    ts: bad ? receivedAt : r.ts, tsFixed: bad, lat: r.lat, lon: r.lon, altitude: r.altitude, angle: r.angle,
-    satellites: r.satellites, speedKmh: r.speedKmh, valid, decoded: decodeIo(r.io).values, io: r.io,
+    // a fixed time is receivedAt + index ms so records of one batch never collide on (tracker, ts); the raw time is kept in io
+    ts: bad ? new Date(receivedAt.getTime() + index) : r.ts, tsFixed: bad, lat: r.lat, lon: r.lon, altitude: r.altitude, angle: r.angle,
+    satellites: r.satellites, speedKmh: r.speedKmh, valid, decoded: decodeIo(r.io).values,
+    io: bad ? { ...r.io, _tsRaw: Number.isFinite(t) ? r.ts.toISOString() : "invalid" } : r.io,
   };
 }
 
@@ -48,7 +50,7 @@ export async function ingestRecords(
   meta: { ip: string; receivedAt?: Date },
 ): Promise<{ stored: number }> {
   const receivedAt = meta.receivedAt ?? new Date();
-  const norm = records.map((r) => normalize(r, receivedAt));
+  const norm = records.map((r, i) => normalize(r, receivedAt, i));
   const d = db();
 
   // Read what the transaction needs first (PGlite has one connection).
