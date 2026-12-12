@@ -1,10 +1,11 @@
 import net from "node:net";
-import { ackBuffer, parseAvlFrame, parseImeiHandshake } from "./codec8.ts";
+import { MAX_RECORDS, ackBuffer, parseAvlFrame, parseImeiHandshake } from "./codec8.ts";
 import { findActiveTracker, ingestRecords } from "./ingest.ts";
 
 /** Defense limits (see the Flotte spec). */
 export const MAX_CONNECTIONS = 20;
 export const MAX_PER_IMEI = 2;
+export const MAX_PRE_HANDSHAKE_PER_IP = 4;
 export const IDLE_MS = 15 * 60_000;
 export const HANDSHAKE_MS = 30_000;
 export const FAIL_LIMIT = 10;
@@ -21,6 +22,7 @@ export type ReceiverOptions = {
   now?: () => number;
   ingest?: typeof ingestRecords;
   find?: typeof findActiveTracker;
+  parseHandshake?: typeof parseImeiHandshake;
 };
 
 export type ReceiverStatus = {
@@ -61,6 +63,7 @@ export function startReceiver(o: ReceiverOptions): Promise<Running | null> {
   const now = o.now ?? Date.now;
   const ingest = o.ingest ?? ingestRecords;
   const find = o.find ?? findActiveTracker;
+  const parseHandshake = o.parseHandshake ?? parseImeiHandshake;
 
   const conns = new Set<Conn>();
   const rejected: { imei: string; ip: string; at: string }[] = [];
@@ -78,6 +81,8 @@ export function startReceiver(o: ReceiverOptions): Promise<Running | null> {
   };
   const fail = (ip: string) => {
     const t = now();
+    for (const [k, until] of blocked) if (until <= t) blocked.delete(k);
+    for (const [k, l] of fails) if (!l.some((x) => t - x < failWindowMs)) fails.delete(k);
     const list = (fails.get(ip) ?? []).filter((x) => t - x < failWindowMs);
     list.push(t);
     fails.set(ip, list);
@@ -98,7 +103,17 @@ export function startReceiver(o: ReceiverOptions): Promise<Running | null> {
   const server = net.createServer((socket) => {
     const ip = (socket.remoteAddress ?? "").replace(/^::ffff:/, "");
     socket.on("error", () => undefined);
-    if (conns.size >= MAX_CONNECTIONS || isBlocked(ip)) {
+    if (isBlocked(ip)) {
+      socket.destroy();
+      return;
+    }
+    if (conns.size >= MAX_CONNECTIONS) {
+      fail(ip);
+      socket.destroy();
+      return;
+    }
+    if ([...conns].filter((x) => x.ip === ip && !x.imei).length >= MAX_PRE_HANDSHAKE_PER_IP) {
+      fail(ip);
       socket.destroy();
       return;
     }
@@ -110,12 +125,16 @@ export function startReceiver(o: ReceiverOptions): Promise<Running | null> {
     });
     socket.setTimeout(idleMs, () => socket.destroy());
     const hs = setTimeout(() => {
-      if (!c.imei) socket.destroy();
+      if (!c.imei) {
+        fail(c.ip);
+        socket.destroy();
+      }
     }, handshakeMs);
     hs.unref();
 
     let buf = Buffer.alloc(0);
     let busy = false;
+    let pending = false;
     let tracker: Awaited<ReturnType<typeof findActiveTracker>> = null;
 
     const pump = async () => {
@@ -126,11 +145,19 @@ export function startReceiver(o: ReceiverOptions): Promise<Running | null> {
         for (;;) {
           if (socket.destroyed || socket.writableEnded) return;
           if (!c.imei) {
-            const h = parseImeiHandshake(buf);
+            const h = parseHandshake(buf);
             if (h.kind === "need_more") return;
             if (h.kind === "error") return reject(c, "", h.reason);
             buf = buf.subarray(h.consumed);
-            const found = await find(h.imei).catch(() => null);
+            let found: Awaited<ReturnType<typeof findActiveTracker>>;
+            try {
+              found = await find(h.imei);
+            } catch {
+              // our own database failed: not the tracker's fault, no refusal and no failure count
+              log(`lookup failed imei=${mask(h.imei)}`);
+              socket.destroy();
+              return;
+            }
             if (!found) return reject(c, h.imei, "unknown_or_inactive");
             if (isBlocked(c.ip)) return socket.destroy();
             const same = [...conns].filter((x) => x !== c && x.imei === h.imei).sort((a, b) => a.openedAt - b.openedAt);
@@ -152,6 +179,11 @@ export function startReceiver(o: ReceiverOptions): Promise<Running | null> {
             buf = buf.subarray(r.consumed);
             continue; // bad CRC / count: no ack, the tracker resends
           }
+          if (r.records.length > MAX_RECORDS) {
+            log(`frame refused (too_many_records) imei=${mask(c.imei)}`);
+            socket.destroy();
+            return;
+          }
           buf = buf.subarray(r.consumed);
           try {
             const t = tracker!;
@@ -169,24 +201,30 @@ export function startReceiver(o: ReceiverOptions): Promise<Running | null> {
         busy = false;
         if (!socket.destroyed && !socket.writableEnded) {
           socket.resume();
-          // bytes that arrived while a frame was being stored
-          if (buf.length) setImmediate(() => void pump());
+          // only when bytes arrived while a frame was being stored
+          if (pending) {
+            pending = false;
+            setImmediate(() => void pump());
+          }
         }
       }
     };
 
     socket.on("data", (d) => {
       buf = Buffer.concat([buf, d as Buffer]);
+      if (busy) pending = true;
       void pump();
     });
   });
 
   return new Promise((resolve) => {
-    server.once("error", (e: NodeJS.ErrnoException) => {
-      log(`cannot listen on ${o.port}: ${e.code ?? "error"}`);
-      resolve(null);
+    let listening = false;
+    server.on("error", (e: NodeJS.ErrnoException) => {
+      log(`${listening ? "server error" : `cannot listen on ${o.port}`}: ${e.code ?? "error"}`);
+      if (!listening) resolve(null);
     });
     server.listen(o.port, o.host ?? "127.0.0.1", () => {
+      listening = true;
       const port = (server.address() as net.AddressInfo).port;
       const running: Running = {
         port,

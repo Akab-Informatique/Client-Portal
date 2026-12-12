@@ -6,6 +6,7 @@ process.env.NODE_ENV = "test";
 const { initDb, db, schema } = await import("../server/db/index.ts");
 const { eq } = await import("drizzle-orm");
 const { startReceiver, receiverStatus } = await import("../server/lib/fleet/receiver.ts");
+const { parseImeiHandshake } = await import("../server/lib/fleet/codec8.ts");
 const { ingestRecords } = await import("../server/lib/fleet/ingest.ts");
 const { buildFrame, buildImei } = await import("./helpers/teltonika.ts");
 
@@ -74,6 +75,7 @@ describe("fleet receiver", () => {
     };
     const r = await start({ port: 0, ingest: slow });
     const c = await connect(r.port);
+    const before = await count();
     c.s.write(buildImei(IMEI));
     expect((await c.wait(1)).equals(Buffer.from([1]))).toBe(true);
     c.s.write(frame(2));
@@ -82,7 +84,7 @@ describe("fleet receiver", () => {
     const all = await c.wait(5);
     expect(released).toBe(true);
     expect(all.subarray(1).equals(Buffer.from([0, 0, 0, 2]))).toBe(true);
-    expect(await count()).toBeGreaterThanOrEqual(2);
+    expect((await count()) - before).toBe(2);
     expect(receiverStatus().trackers.map((t) => t.imei)).toContain(IMEI);
   });
 
@@ -196,7 +198,15 @@ describe("fleet receiver", () => {
   it("limits: 20 connections, 2 per IMEI, 10 failures per IP", async () => {
     const r = await start({ port: 0 });
     const many = [];
-    for (let i = 0; i < 20; i++) many.push(await connect(r.port));
+    for (let i = 0; i < 20; i++) {
+      const [v] = await db().insert(schema.fleetVehicles).values({ name: `Bulk${i}` }).returning();
+      const imei = String(870000000000000 + i);
+      await db().insert(schema.fleetTrackers).values({ vehicleId: v.id, imei });
+      const c = await connect(r.port);
+      c.s.write(buildImei(imei));
+      await c.wait(1);
+      many.push(c);
+    }
     const extra = await connect(r.port);
     expect(await untilClosed(extra)).toBe(true);
     for (const c of many) c.s.destroy();
@@ -231,6 +241,61 @@ describe("fleet receiver", () => {
     const again = await connect(r2.port);
     again.s.write(buildImei(IMEI));
     expect((await again.wait(1)).equals(Buffer.from([1]))).toBe(true);
+  });
+
+  it("a partial handshake does not spin the parser", async () => {
+    let calls = 0;
+    const counting: typeof parseImeiHandshake = (b) => {
+      calls++;
+      return parseImeiHandshake(b);
+    };
+    const r = await start({ port: 0, parseHandshake: counting });
+    const c = await connect(r.port);
+    c.s.write(buildImei(IMEI).subarray(0, 5));
+    await sleep(200);
+    expect(calls).toBeLessThanOrEqual(3);
+  });
+
+  it("a database error on the IMEI lookup closes quietly: no 0x00, no failure, no rejected entry", async () => {
+    const before = receiverStatus().rejected.length;
+    const r = await start({ port: 0, find: async () => { throw new Error("db down"); } });
+    const c = await connect(r.port);
+    c.s.write(buildImei(IMEI));
+    expect(await untilClosed(c)).toBe(true);
+    expect(Buffer.concat(c.got).length).toBe(0);
+    expect(receiverStatus().rejected.length).toBe(before);
+    // many of them never ban the IP
+    for (let i = 0; i < 12; i++) {
+      const x = await connect(r.port);
+      x.s.write(buildImei(IMEI));
+      await untilClosed(x);
+    }
+    const y = await connect(r.port);
+    y.s.write(buildImei(IMEI));
+    expect(await untilClosed(y)).toBe(true);
+    expect(y.got.length).toBe(0);
+  });
+
+  it("silent connections count as failures: the limit drop and the handshake timeout ban a flooder, 4 pre-handshake per IP", async () => {
+    // pre-handshake cap: the 5th silent connection is dropped and counted
+    const r = await start({ port: 0, handshakeMs: 60_000 });
+    const silent = [];
+    for (let i = 0; i < 4; i++) silent.push(await connect(r.port));
+    const fifth = await connect(r.port);
+    expect(await untilClosed(fifth)).toBe(true);
+    for (const c of silent) c.s.destroy();
+
+    // handshake timeouts are failures: 10 of them ban the address
+    let t = 5_000_000;
+    const r2 = await start({ port: 0, handshakeMs: 40, now: () => t });
+    for (let i = 0; i < 10; i++) {
+      const c = await connect(r2.port);
+      await untilClosed(c);
+    }
+    const ok = await connect(r2.port);
+    ok.s.write(buildImei(IMEI));
+    expect(await untilClosed(ok)).toBe(true);
+    expect(ok.got.length).toBe(0);
   });
 
   it("close() ends open sockets; EADDRINUSE resolves to null", async () => {

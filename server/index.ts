@@ -66,9 +66,6 @@ setInterval(() => void godaddyTick().catch((e) => console.warn("[godaddy] tick:"
 setInterval(() => void dattoTick().catch((e) => console.warn("[rmm] tick:", e instanceof Error ? e.message : e)), 15 * 60_000).unref();
 
 
-// Teltonika trackers (TCP), same bind rule as the HTTP server
-if (config.fleetTcpPort !== null) manageReceiver(config.fleetTcpPort, host);
-
 const server = serve({ fetch: app.fetch, port: config.port, hostname: host }, (info) => {
   console.log(`AKAB Portal API on http://${info.address}:${info.port}`);
   console.log(`  database : ${config.db.kind}${config.db.kind === "pglite" ? ` (${config.db.pgliteDir})` : ""}`);
@@ -113,6 +110,9 @@ setInterval(() => {
   void purgeExpiredSessions().catch(() => undefined);
   void purgeOldNotifications().catch(() => undefined);
 }, 60 * 60_000).unref();
+
+// Teltonika trackers (TCP), started after the HTTP server, same bind rule as the HTTP server
+if (config.fleetTcpPort !== null) manageReceiver(config.fleetTcpPort, host);
 
 // Docker stops the container with SIGTERM: stop taking requests, let the ones in progress end, close the database
 let stopping = false;
