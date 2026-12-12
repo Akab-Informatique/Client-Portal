@@ -7,6 +7,7 @@ import { pipelineSettings } from "../pipeline.ts";
 import { sendTeamsCard, teamsReady } from "../teams.ts";
 import type { Zone } from "./geo.ts";
 import { ingestHooks } from "./ingest.ts";
+import { receiverStartedAt, receiverStatus } from "./receiver.ts";
 import { evaluate, type AlertType } from "./rules.ts";
 import { getFleetSettings, saveFleetSettings, type FleetSettings } from "./settings.ts";
 
@@ -46,9 +47,8 @@ export async function announce(alert: AlertRow): Promise<void> {
     const link = `/fleet?vehicle=${alert.vehicleId}&tab=alerts`;
     const ids = await usersWith("staff", "fleet.view");
     if (!ids.length) return;
-    if (s.channels.bell) {
-      await notify(ids, { type: "fleet.alert", data: { vehicle: name, kind: alert.type, severity: alert.severity, message }, link });
-    }
+    // the bell is never optional: email and Teams are
+    await notify(ids, { type: "fleet.alert", data: { vehicle: name, kind: alert.type, severity: alert.severity, message }, link });
     const url = `${config.publicUrl}${link}`;
     if (s.channels.email) {
       const users = await db().select({ email: schema.users.email }).from(schema.users).where(inArray(schema.users.id, ids));
@@ -75,12 +75,17 @@ export async function announce(alert: AlertRow): Promise<void> {
 }
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
 
-const startedAt = () => new Date(Date.now() - process.uptime() * 1000);
-
 export async function evaluateVehicle(vehicleId: string, now: Date = new Date()): Promise<void> {
   const d = db();
   const [vehicle] = await d.select().from(schema.fleetVehicles).where(eq(schema.fleetVehicles.id, vehicleId)).limit(1);
-  if (!vehicle || !vehicle.active) return;
+  if (!vehicle) return;
+  if (!vehicle.active) {
+    await d
+      .update(schema.fleetAlerts)
+      .set({ endedAt: now, closeReason: "inactive" })
+      .where(and(eq(schema.fleetAlerts.vehicleId, vehicleId), isNull(schema.fleetAlerts.endedAt)));
+    return;
+  }
   const [state] = await d.select().from(schema.fleetState).where(eq(schema.fleetState.vehicleId, vehicleId)).limit(1);
   if (!state) return;
   const [settings, pipe, zoneRows, permits, openRows] = await Promise.all([
@@ -96,7 +101,8 @@ export async function evaluateVehicle(vehicleId: string, now: Date = new Date())
 
   const actions = evaluate({
     now,
-    processStartedAt: startedAt(),
+    processStartedAt: receiverStartedAt() ?? now,
+    receiverOn: settings.receiverEnabled && receiverStatus().listening,
     settings,
     work: { workStart: pipe.workStart, workEnd: pipe.workEnd },
     vehicle: { id: vehicle.id, ev: vehicle.ev, home, driverId: vehicle.driverUserId },
@@ -141,6 +147,12 @@ export async function purgeOld(now: Date, s: FleetSettings): Promise<void> {
   await d.delete(schema.fleetDaily).where(lt(schema.fleetDaily.day, TZ_DAY.format(cut(s.archiveDays))));
 }
 
+/** Name / code of an error, never its message (it could carry data) */
+export const errName = (e: unknown): string => {
+  const x = e as { code?: unknown; name?: unknown } | null;
+  return String(x?.code ?? x?.name ?? "error").slice(0, 40);
+};
+
 let ticking = false;
 export async function fleetTick(now: Date = new Date()): Promise<void> {
   if (ticking) return;
@@ -151,18 +163,28 @@ export async function fleetTick(now: Date = new Date()): Promise<void> {
       .from(schema.fleetVehicles)
       .innerJoin(schema.fleetTrackers, and(eq(schema.fleetTrackers.vehicleId, schema.fleetVehicles.id), eq(schema.fleetTrackers.active, true)))
       .where(eq(schema.fleetVehicles.active, true));
-    for (const r of rows) {
+    // vehicles turned off while an alert was still open: close them
+    const stale = await db()
+      .selectDistinct({ id: schema.fleetAlerts.vehicleId })
+      .from(schema.fleetAlerts)
+      .innerJoin(schema.fleetVehicles, eq(schema.fleetVehicles.id, schema.fleetAlerts.vehicleId))
+      .where(and(isNull(schema.fleetAlerts.endedAt), eq(schema.fleetVehicles.active, false)));
+    for (const r of [...rows, ...stale]) {
       try {
         await evaluateVehicle(r.id, now);
-      } catch {
-        console.warn("[fleet] evaluation failed");
+      } catch (e) {
+        console.warn(`[fleet] evaluation failed: ${errName(e)}`);
       }
     }
     const s = await getFleetSettings();
     const today = TZ_DAY.format(now);
     if (Number(TZ_HOUR.format(now)) >= 3 && s.lastPurgeDay !== today) {
-      await saveFleetSettings({ lastPurgeDay: today }); // claimed first: once a day
-      await purgeOld(now, s);
+      try {
+        await purgeOld(now, s);
+        await saveFleetSettings({ lastPurgeDay: today }); // once a day, only after a purge that worked
+      } catch (e) {
+        console.warn(`[fleet] purge failed: ${errName(e)}`);
+      }
     }
   } finally {
     ticking = false;
@@ -171,5 +193,5 @@ export async function fleetTick(now: Date = new Date()): Promise<void> {
 
 // After each ingest: evaluate without holding the tracker's acknowledgement.
 ingestHooks.afterIngest = async (vehicleId, now) => {
-  void evaluateVehicle(vehicleId, now).catch(() => console.warn("[fleet] evaluation failed"));
+  void evaluateVehicle(vehicleId, now).catch((e) => console.warn(`[fleet] evaluation failed: ${errName(e)}`));
 };

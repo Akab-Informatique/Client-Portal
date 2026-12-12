@@ -9,7 +9,10 @@ export type StateRow = typeof schema.fleetState.$inferSelect;
 
 export type RuleInput = {
   now: Date;
+  /** When the receiver last started listening: the silence grace counts from here */
   processStartedAt: Date;
+  /** The receiver is listening and enabled; while it is not, silence means nothing (default true) */
+  receiverOn?: boolean;
   settings: FleetSettings;
   work: { workStart: string; workEnd: string };
   vehicle: { id: string; ev: boolean; home: Zone | null; driverId: string | null };
@@ -115,7 +118,7 @@ export function evaluate(i: RuleInput): Action[] {
       if (!open && (moving || ign || outsideNoPermit)) {
         out.push({ op: "open", type: "unplugged", key: "", severity: "critical", lat, lon, details: { volts } });
       }
-    } else if (open && volts !== null && volts >= s.unplugVolts) {
+    } else if (open && (volts === null ? bool(values.unplugged) === false : volts >= s.unplugVolts)) {
       out.push({ op: "close", alertId: open.id, reason: "restored" });
     }
   }
@@ -126,7 +129,7 @@ export function evaluate(i: RuleInput): Action[] {
     const silent = now.getTime() - state.receivedAt.getTime() > s.silenceHours * 3600_000;
     if (!silent) {
       if (open) out.push({ op: "close", alertId: open.id, reason: "message" });
-    } else if (!open && pos && outside && !permit && now.getTime() - i.processStartedAt.getTime() > s.silenceGraceMin * MIN) {
+    } else if (!open && i.receiverOn !== false && pos && outside && !permit && now.getTime() - i.processStartedAt.getTime() > s.silenceGraceMin * MIN) {
       out.push({ op: "open", type: "silence", key: "", severity: "high", lat, lon, details: { lastMessageAt: state.receivedAt.toISOString() } });
     }
   }

@@ -14,7 +14,7 @@ const FRI_1930 = utc("2026-12-12T00:30:00Z");
 const FRI_1600 = utc("2026-12-11T21:00:00Z");
 const PROC = utc("2026-12-01T00:00:00Z");
 
-type Over = { now?: Date; state?: Partial<StateRow> | null; vehicle?: Partial<RuleInput["vehicle"]>; permits?: PermitRow[]; open?: RuleInput["open"]; settings?: Partial<typeof DEFAULT_FLEET>; proc?: Date };
+type Over = { now?: Date; state?: Partial<StateRow> | null; vehicle?: Partial<RuleInput["vehicle"]>; permits?: PermitRow[]; receiverOn?: boolean; open?: RuleInput["open"]; settings?: Partial<typeof DEFAULT_FLEET>; proc?: Date };
 function input(o: Over = {}): RuleInput {
   const now = o.now ?? FRI_1930;
   const state: StateRow | null =
@@ -25,7 +25,7 @@ function input(o: Over = {}): RuleInput {
           outsideSince: FRI_1600, values: {}, dtcKnown: [], updatedAt: now, ...(o.state ?? {}),
         };
   return {
-    now, processStartedAt: o.proc ?? PROC, settings: { ...DEFAULT_FLEET, ...(o.settings ?? {}) },
+    now, processStartedAt: o.proc ?? PROC, receiverOn: o.receiverOn, settings: { ...DEFAULT_FLEET, ...(o.settings ?? {}) },
     work: { workStart: "08:00", workEnd: "17:00" },
     vehicle: { id: "v", ev: false, home: HOME, driverId: "u", ...(o.vehicle ?? {}) },
     zones: [OFFICE], permits: o.permits ?? [], state, open: o.open ?? [],
@@ -128,6 +128,11 @@ describe("fleet rules: unplugged", () => {
     const a = evaluate(input({ open, state: { ...OFFICE_PT, values: ext(12.2) } }));
     expect(a).toEqual([{ op: "close", alertId: "u1", reason: "restored" }]);
   });
+  it("closes when the IO 252 flag reads false and there is no voltage", () => {
+    const open = [{ id: "u1", type: "unplugged" as const, key: "" }];
+    expect(evaluate(input({ open, state: { ...OFFICE_PT, values: { unplugged: val(false) } } }))).toEqual([{ op: "close", alertId: "u1", reason: "restored" }]);
+    expect(evaluate(input({ open, state: { ...OFFICE_PT, values: {} } }))).toEqual([]);
+  });
   it("is not repeated while open", () => {
     const open = [{ id: "u1", type: "unplugged" as const, key: "" }];
     expect(evaluate(input({ open, state: { moving: true, values: ext(0.2) } })).filter((x) => x.op === "open" && x.type === "unplugged")).toHaveLength(0);
@@ -144,6 +149,10 @@ describe("fleet rules: silence", () => {
   });
   it("process started 3 minutes ago (deploy): none", () => {
     expect(opened(evaluate(input({ state: rec(3), proc: new Date(FRI_1930.getTime() - 3 * 60000) })), "silence")).toHaveLength(0);
+  });
+  it("receiver started 3 minutes ago, or receiver off: none", () => {
+    expect(opened(evaluate(input({ state: rec(3), proc: new Date(FRI_1930.getTime() - 3 * 60000) })), "silence")).toHaveLength(0);
+    expect(opened(evaluate(input({ state: rec(3), receiverOn: false })), "silence")).toHaveLength(0);
   });
   it("a permit: none", () => {
     expect(opened(evaluate(input({ state: rec(3), permits: [permit({})] })), "silence")).toHaveLength(0);

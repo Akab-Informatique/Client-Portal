@@ -34,7 +34,7 @@ export type ReceiverStatus = {
 };
 
 type Conn = { socket: net.Socket; ip: string; imei: string | null; lastFrameAt: number | null; openedAt: number };
-type Running = { port: number; close(): Promise<void>; status(): ReceiverStatus };
+type Running = { port: number; startedAt: number; close(): Promise<void>; status(): ReceiverStatus };
 
 let current: Running | null = null;
 
@@ -228,6 +228,7 @@ export function startReceiver(o: ReceiverOptions): Promise<Running | null> {
       const port = (server.address() as net.AddressInfo).port;
       const running: Running = {
         port,
+        startedAt: Date.now(),
         status: () => ({
           listening: true,
           port,
@@ -249,6 +250,11 @@ export function startReceiver(o: ReceiverOptions): Promise<Running | null> {
       resolve(running);
     });
   });
+}
+
+/** When the listener last started (null while it is not listening). */
+export function receiverStartedAt(): Date | null {
+  return current ? new Date(current.startedAt) : null;
 }
 
 export function receiverStatus(): ReceiverStatus {

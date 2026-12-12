@@ -97,6 +97,30 @@ describe("fleet alerts (database)", () => {
     expect(devOutbox[0].text + devOutbox[0].html).not.toMatch(/46\.0|73\.0/);
   });
 
+  it("the bell is sent even when the bell and email channels are off", async () => {
+    await saveFleetSettings({ channels: { bell: false, email: false, teams: false } });
+    const { v } = await vehicle();
+    await dtcState(v.id, "P0777");
+    const n = (await notes()).length;
+    await alerts.evaluateVehicle(v.id, NOW);
+    expect((await notes()).length - n).toBe((await usersWith("staff", "fleet.view")).length);
+  });
+
+  it("turning a vehicle off closes its open alerts as inactive (evaluate and tick)", async () => {
+    const a = await vehicle();
+    const b = await vehicle();
+    for (const x of [a, b]) {
+      await dtcState(x.v.id, "P0888");
+      await alerts.evaluateVehicle(x.v.id, NOW);
+      expect(await openAlerts(x.v.id)).toHaveLength(1);
+      await db().update(schema.fleetVehicles).set({ active: false }).where(eq(schema.fleetVehicles.id, x.v.id));
+    }
+    await alerts.evaluateVehicle(a.v.id, NOW);
+    expect((await allAlerts(a.v.id))[0].closeReason).toBe("inactive");
+    await alerts.fleetTick(NOW);
+    expect((await allAlerts(b.v.id))[0].closeReason).toBe("inactive");
+  });
+
   it("email only when the channel is on; Teams only when on and ready; bell only without an address", async () => {
     const run = async (code: string) => {
       const { v } = await vehicle();
