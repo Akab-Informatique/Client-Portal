@@ -26,6 +26,7 @@ const TITLES: Record<NotificationType, { fr: string; en: string }> = {
   "project.reminder": { fr: "Rappel de projet", en: "Project reminder" },
   "note.reminder": { fr: "Rappel", en: "Reminder" },
   "cashflow.detected": { fr: "Dépenses récurrentes à confirmer", en: "Recurring spending to confirm" },
+  "fleet.alert": { fr: "Alerte flotte", en: "Fleet alert" },
   "ticket.planned": { fr: "Billet planifié créé", en: "Planned ticket created" },
   "project.note": { fr: "Note de projet pour vous", en: "A project note for you" },
   "proj.kickoff": { fr: "Vous dirigez un projet", en: "You lead a project" },
@@ -74,6 +75,9 @@ export function pushText(type: NotificationType, data: Record<string, unknown>, 
     case "ticket.taken":
     case "ticket.sent_back":
       body = join(data.number, data.title, data.preview ?? data.note ?? data.message);
+      break;
+    case "fleet.alert":
+      body = join(data.vehicle, data.message);
       break;
     case "calendar.reminder":
       body = join(data.number, data.title, data.company);

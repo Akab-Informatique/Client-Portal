@@ -31,6 +31,7 @@ import { reminderTick, statementTick } from "./lib/invoiceMail.ts";
 import { mondayTick } from "./lib/mondaySync/index.ts";
 import { reportsTick } from "./lib/reports.ts";
 import { manageReceiver, stopReceiver } from "./lib/fleet/receiver.ts";
+import { fleetTick } from "./lib/fleet/alerts.ts";
 
 await initDb();
 await seed();
@@ -110,6 +111,8 @@ setInterval(() => {
   void purgeExpiredSessions().catch(() => undefined);
   void purgeOldNotifications().catch(() => undefined);
 }, 60 * 60_000).unref();
+
+setInterval(() => void fleetTick().catch(() => console.warn("[fleet] tick failed")), 60_000).unref();
 
 // Teltonika trackers (TCP), started after the HTTP server, same bind rule as the HTTP server
 if (config.fleetTcpPort !== null) manageReceiver(config.fleetTcpPort, host);
