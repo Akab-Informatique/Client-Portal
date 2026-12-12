@@ -102,6 +102,13 @@ export const config = {
   // Production: PORT (default 3000). Development: API_PORT (default 3001) — PORT
   // is ignored there because dev tools often set it for the web server.
   port: Number(production ? env("PORT") || 3000 : env("API_PORT") || 3001),
+  // Teltonika tracker receiver (TCP): FLEET_TCP_PORT, default 5027; "off" or 0 turns it off.
+  fleetTcpPort: ((): number | null => {
+    const raw = env("FLEET_TCP_PORT").toLowerCase();
+    if (!raw) return 5027;
+    const n = Number(raw);
+    return raw === "off" || !Number.isInteger(n) || n <= 0 || n > 65535 ? null : n;
+  })(),
   publicUrl: env("PUBLIC_URL").replace(/\/+$/, ""),
   appSecret: appSecret(),
   cookieSecure,

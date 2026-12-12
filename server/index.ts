@@ -30,6 +30,7 @@ import { plannedTick } from "./lib/plannedTickets.ts";
 import { reminderTick, statementTick } from "./lib/invoiceMail.ts";
 import { mondayTick } from "./lib/mondaySync/index.ts";
 import { reportsTick } from "./lib/reports.ts";
+import { manageReceiver, stopReceiver } from "./lib/fleet/receiver.ts";
 
 await initDb();
 await seed();
@@ -64,6 +65,9 @@ setInterval(() => void itcloudTick().catch((e) => console.warn("[itcloud] tick:"
 setInterval(() => void godaddyTick().catch((e) => console.warn("[godaddy] tick:", e instanceof Error ? e.message : e)), 30 * 60_000).unref();
 setInterval(() => void dattoTick().catch((e) => console.warn("[rmm] tick:", e instanceof Error ? e.message : e)), 15 * 60_000).unref();
 
+
+// Teltonika trackers (TCP), same bind rule as the HTTP server
+if (config.fleetTcpPort !== null) manageReceiver(config.fleetTcpPort, host);
 
 const server = serve({ fetch: app.fetch, port: config.port, hostname: host }, (info) => {
   console.log(`AKAB Portal API on http://${info.address}:${info.port}`);
@@ -120,7 +124,7 @@ for (const sig of ["SIGTERM", "SIGINT"] as const) {
     const force = setTimeout(() => process.exit(0), 8000);
     force.unref();
     server.close(() => {
-      void closeDb().finally(() => process.exit(0));
+      void stopReceiver().catch(() => undefined).then(() => closeDb()).finally(() => process.exit(0));
     });
   });
 }

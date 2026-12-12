@@ -43,6 +43,8 @@ services:
       # (without it, port 3000 is open on every interface), set TRUSTED_PROXY_IPS to the
       # proxy's address, and allow port 3000 from the proxy only (INSTALL.md, "Network security").
       - "${APP_PUBLISH:-3000}:3000"
+      # Fleet trackers (Teltonika, TCP). FLEET_PUBLISH=<LAN ip>:5027 binds one interface only.
+      - "${FLEET_PUBLISH:-5027}:5027"
 
 volumes:
   akab_pgdata:
