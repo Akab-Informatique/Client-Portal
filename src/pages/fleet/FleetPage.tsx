@@ -10,6 +10,8 @@ import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { FleetMap } from "./FleetMap";
 import { VehicleList } from "./VehicleList";
+import { VehicleSheet, type SheetTab } from "./VehicleSheet";
+import { SettingsTab } from "./settings/SettingsTab";
 import type { Overview } from "./types";
 
 type Tab = "map" | "settings";
@@ -32,6 +34,8 @@ export function FleetPage() {
     for (const [k, v] of Object.entries(patch)) v == null ? next.delete(k) : next.set(k, v);
     setParams(next, { replace: true });
   };
+  const socThreshold = Number((q.data?.settings as { socPct?: number } | undefined)?.socPct ?? 20);
+  const openVehicle = vehicles.find((v) => v.id === vehicleId);
   const counts = useMemo(() => {
     const active = vehicles.filter((v) => v.active);
     return {
@@ -76,10 +80,7 @@ export function FleetPage() {
       )}
 
       {tab === "settings" ? (
-        <div className="rounded-2xl border border-dashed border-border p-8">
-          <h2 className="font-display text-lg font-semibold">{t("fleet.settingsSoon.title")}</h2>
-          <p className="mt-1 max-w-[65ch] text-sm text-muted-foreground">{t("fleet.settingsSoon.text")}</p>
-        </div>
+        <SettingsTab />
       ) : q.isLoading ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="size-4 animate-spin" />
@@ -126,6 +127,9 @@ export function FleetPage() {
             </div>
           </div>
         </>
+      )}
+      {tab === "map" && openVehicle && (
+        <VehicleSheet vehicle={openVehicle} zones={zones} canManage={canManage} socThreshold={socThreshold} tab={params.get("vtab") as SheetTab | null} onTab={(v) => set({ vtab: v })} onClose={() => set({ vehicle: null, vtab: null })} />
       )}
     </div>
   );

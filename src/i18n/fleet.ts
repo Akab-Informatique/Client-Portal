@@ -1,3 +1,5 @@
+import { moreEn, moreFr } from "./fleetSheet";
+
 /** Texts of Flotte (vehicle tracking, master administrators): keys under `fleet`, the sidebar name `nav.fleet`. */
 export const fr = {
   nav: { fleet: "Flotte" },
@@ -19,12 +21,11 @@ export const fr = {
     loadError: "Impossible de charger la flotte ({{code}}).",
     loading: "Chargement de la carte…",
     refreshFailed: "Mise à jour impossible, nouvel essai…",
-    settingsSoon: { title: "Réglages de la flotte", text: "Les véhicules, traceurs, zones, seuils d'alerte et permis de sortie se gèrent ici. Cet écran arrive avec la fiche véhicule." },
-    vehicleSoon: "La fiche détaillée de {{name}} (trajets, état, alertes) arrive avec l'écran suivant.",
     zoneTitle: "{{name}} · rayon {{radius}} m",
     attribution: "© contributeurs OpenStreetMap",
     pickHint: "Cliquez sur la carte pour poser le point.",
     alertKind: { off_zone: "Hors zone hors des heures de travail", unplugged: "Traceur débranché", silence: "Plus aucun signal du traceur", dtc: "Code d'erreur du moteur", soc_low: "Batterie du véhicule électrique basse", v12_low: "Batterie 12 V faible" },
+    ...moreFr,
   },
 };
 
@@ -48,11 +49,10 @@ export const en = {
     loadError: "Could not load the fleet ({{code}}).",
     loading: "Loading the map…",
     refreshFailed: "Update failed, trying again…",
-    settingsSoon: { title: "Fleet settings", text: "Vehicles, trackers, zones, alert thresholds and exit permits are managed here. This screen arrives with the vehicle sheet." },
-    vehicleSoon: "The detailed sheet for {{name}} (trips, state, alerts) arrives with the next screen.",
     zoneTitle: "{{name}} · radius {{radius}} m",
     attribution: "© OpenStreetMap contributors",
     pickHint: "Click the map to set the point.",
     alertKind: { off_zone: "Off zone outside work hours", unplugged: "Tracker unplugged", silence: "No signal from the tracker", dtc: "Engine error code", soc_low: "Electric vehicle battery low", v12_low: "12 V battery low" },
+    ...moreEn,
   },
 };
