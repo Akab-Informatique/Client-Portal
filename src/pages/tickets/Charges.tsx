@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Link } from "react-router-dom";
-import { ArrowRightLeft, Boxes, ChevronDown, Loader2, PackagePlus, Plus, Receipt, Search, Tag, Trash2, Wallet, Warehouse, X } from "lucide-react";
+import { ArrowRightLeft, Boxes, ChevronDown, Loader2, PackagePlus, Plus, Receipt, ScanLine, Search, Tag, Trash2, Wallet, Warehouse, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AiTextarea } from "@/components/AiPolish";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -47,6 +47,8 @@ type ChargeOptions = { types: Choice[]; statuses: Choice[]; materialCodes: Choic
 /** A product of the portal inventory, with its stock per location. */
 type StoreProduct = {
   id: string;
+  number?: number;
+  photoId?: string | null;
   name: string;
   description: string;
   sku: string | null;
@@ -251,6 +253,29 @@ export function ChargesDialog({ tk, editable, onClose }: { tk: TicketDetail; edi
       materialCodeId: p.materialCodeId && o?.materialCodes.some((c) => c.value === p.materialCodeId) ? p.materialCodeId : x.materialCodeId,
     }));
   };
+  // A handheld scanner types P1042 + Enter; a technician types 1042, #1042 or a SKU: the same product again adds one
+  const [scanText, setScanText] = useState("");
+  const [scanning, setScanning] = useState(false);
+  const scan = async () => {
+    const code = scanText.trim();
+    if (!code || scanning) return;
+    setScanning(true);
+    try {
+      const p = await api.get<StoreProduct>(`/tickets/store-products/by-code/${encodeURIComponent(code)}`);
+      setMode("inventory");
+      if (product?.id === p.id && !p.serialized) setF((x) => ({ ...x, quantity: String(Math.round(((num(x.quantity) ?? 0) + 1) * 100) / 100) }));
+      else {
+        choose(p);
+        setF((x) => ({ ...x, quantity: "1" }));
+      }
+      setScanText("");
+    } catch {
+      toast.error(t("tickets.charges.codeNotFound", { code }));
+      setScanText("");
+    } finally {
+      setScanning(false);
+    }
+  };
   // Serialized and taken from stock: the quantity is the number of serials ticked
   const bySerial = Boolean(product?.serialized && from !== NO_STOCK);
   const { data: serials } = useQuery({
@@ -356,6 +381,30 @@ export function ChargesDialog({ tk, editable, onClose }: { tk: TicketDetail; edi
                 </button>
               ))}
             </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="charge-search">{t("tickets.charges.scanLabel")}</Label>
+              <div className="relative">
+                <ScanLine className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  id="charge-search"
+                  autoFocus
+                  autoComplete="off"
+                  autoCapitalize="characters"
+                  value={scanText}
+                  onChange={(e) => setScanText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      void scan();
+                    }
+                  }}
+                  placeholder={t("tickets.charges.scanPlaceholder")}
+                  className="pl-9 font-mono"
+                />
+                {scanning && <Loader2 className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />}
+              </div>
+            </div>
             {mode === "oneTime" && (
               <div className="space-y-1.5">
                 <Label htmlFor="ch-name">{t("tickets.charges.oneTimeName")}</Label>
@@ -368,7 +417,7 @@ export function ChargesDialog({ tk, editable, onClose }: { tk: TicketDetail; edi
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{product.name}</span>
                   <span className="block truncate text-[11px] text-muted-foreground">
-                    {[product.sku, product.manufacturer].filter(Boolean).join(" · ")}
+                    {[product.number ? `#${product.number}` : null, product.sku, product.manufacturer].filter(Boolean).join(" · ")}
                   </span>
                 </span>
                 <button type="button" onClick={() => setProduct(null)} className="rounded p-1 text-muted-foreground hover:text-foreground" aria-label={t("tickets.charges.unpick")}>
@@ -497,7 +546,7 @@ function LocalProductSearch({ onPick }: { onPick: (p: StoreProduct) => void }) {
     <div className="space-y-2">
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input id="charge-search" value={text} onChange={(e) => setText(e.target.value)} placeholder={t("tickets.charges.searchLocal")} className="pl-9" />
+        <Input id="charge-search-name" value={text} onChange={(e) => setText(e.target.value)} placeholder={t("tickets.charges.searchLocal")} className="pl-9" />
         {isFetching && <Loader2 className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />}
       </div>
       <ul className="max-h-56 overflow-y-auto rounded-xl border">
@@ -507,7 +556,7 @@ function LocalProductSearch({ onPick }: { onPick: (p: StoreProduct) => void }) {
             <button type="button" onClick={() => onPick(p)} className="flex w-full items-center gap-3 px-3 py-2 text-left text-sm hover:bg-accent">
               <Boxes className="size-4 shrink-0 text-muted-foreground" />
               <span className="min-w-0 flex-1">
-                <span className="block truncate">{p.name}</span>
+                <span className="block truncate">{p.number ? <span className="mr-1.5 font-mono text-xs text-primary">#{p.number}</span> : null}{p.name}</span>
                 <span className="block truncate text-[11px] text-muted-foreground">
                   {[p.sku, p.stock.length ? p.stock.map((s) => `${s.location} ${s.quantity}`).join(" · ") : null].filter(Boolean).join(" · ")}
                 </span>

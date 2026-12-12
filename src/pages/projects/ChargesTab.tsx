@@ -281,7 +281,23 @@ export function ProductSearch({ onPick }: { onPick: (p: StoreProduct) => void })
     <div className="space-y-2">
       <div className="relative">
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input autoFocus value={text} onChange={(e) => setText(e.target.value)} placeholder={t("tickets.charges.searchLocal")} className="pl-9" />
+        <Input
+          autoFocus
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            // a handheld scanner types P1042 + Enter; a number or SKU typed then Enter works too
+            if (e.key !== "Enter" || !text.trim()) return;
+            e.preventDefault();
+            e.stopPropagation();
+            api
+              .get<StoreProduct>(`/tickets/store-products/by-code/${encodeURIComponent(text.trim())}`)
+              .then((x) => onPick(x))
+              .catch(() => toast.error(t("tickets.charges.codeNotFound", { code: text.trim() })));
+          }}
+          placeholder={t("tickets.charges.scanSearchPlaceholder")}
+          className="pl-9"
+        />
         {isFetching && <Loader2 className="absolute right-3 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground" />}
       </div>
       <ul className="max-h-56 overflow-y-auto rounded-xl border">

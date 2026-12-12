@@ -8,8 +8,8 @@ const toBlob = (canvas: HTMLCanvasElement, type: string, quality?: number) =>
   new Promise<Blob>((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob"))), type, quality));
 
 /** Draw any picture source on a canvas no wider than MAX_WIDTH, on white (so a transparent PNG does not turn black) */
-function drawn(src: CanvasImageSource, w: number, h: number): HTMLCanvasElement {
-  const scale = Math.min(1, MAX_WIDTH / w);
+function drawn(src: CanvasImageSource, w: number, h: number, maxWidth = MAX_WIDTH): HTMLCanvasElement {
+  const scale = Math.min(1, maxWidth / w);
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(w * scale));
   canvas.height = Math.max(1, Math.round(h * scale));
@@ -20,16 +20,16 @@ function drawn(src: CanvasImageSource, w: number, h: number): HTMLCanvasElement 
   return canvas;
 }
 
-export async function shotFrom(src: CanvasImageSource, w: number, h: number): Promise<Shot> {
-  const canvas = drawn(src, w, h);
+export async function shotFrom(src: CanvasImageSource, w: number, h: number, maxWidth = MAX_WIDTH): Promise<Shot> {
+  const canvas = drawn(src, w, h, maxWidth);
   return { blob: await toBlob(canvas, "image/jpeg", QUALITY), width: canvas.width, height: canvas.height };
 }
 
 /** A pasted, dropped or chosen picture file */
-export async function shotFromFile(file: Blob): Promise<Shot> {
+export async function shotFromFile(file: Blob, maxWidth = MAX_WIDTH): Promise<Shot> {
   const bmp = await createImageBitmap(file);
   try {
-    return await shotFrom(bmp, bmp.width, bmp.height);
+    return await shotFrom(bmp, bmp.width, bmp.height, maxWidth);
   } finally {
     bmp.close();
   }

@@ -1,4 +1,5 @@
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -7,6 +8,7 @@ import {
   Archive,
   Boxes,
   DollarSign,
+  Image as ImageIcon,
   History,
   Loader2,
   MapPin,
@@ -39,10 +41,14 @@ import { useCan } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { longDateTime } from "@/pages/tickets/shared";
 import { SerialChecklist } from "./SerialChecklist";
+import { ProductPhotos, photoUrl } from "./ProductPhotos";
 
 type Location = { id: string; name: string; active: boolean };
 type Product = {
   id: string;
+  number: number;
+  photoId: string | null;
+  photoCount: number;
   sku: string | null;
   name: string;
   description: string;
@@ -103,13 +109,33 @@ export function StorePage() {
     { kind: "product"; product: Product | null } | { kind: "stock"; product: Product; mode: "receive" | "adjust" } | { kind: "history"; product: Product } | { kind: "label"; product: Product } | { kind: "labels" } | { kind: "locations" } | null
   >(null);
 
+  // /store?product=<id>&photo=1 opens that product (and offers the camera at once)
+  const [params, setParams] = useSearchParams();
+  const wanted = params.get("product");
+  const [autoPhoto, setAutoPhoto] = useState(false);
+  useEffect(() => {
+    if (!wanted || !data) return;
+    const p = data.products.find((x) => x.id === wanted);
+    if (p) {
+      setAutoPhoto(params.get("photo") === "1");
+      setDialog({ kind: "product", product: p });
+    }
+    setParams((prev) => {
+      const n = new URLSearchParams(prev);
+      n.delete("product");
+      n.delete("photo");
+      return n;
+    }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted, data]);
+
   const shown = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     return (data?.products ?? []).filter((p) => {
       if (filter === "archived" ? p.active : !p.active) return false;
       if (filter === "low" && !(p.low && p.total > 0)) return false;
       if (filter === "out" && p.total > 0) return false;
-      return words.every((w) => `${p.name} ${p.sku ?? ""} ${p.manufacturer ?? ""} ${p.category ?? ""}`.toLowerCase().includes(w));
+      return words.every((w) => `${p.name} ${p.sku ?? ""} ${p.manufacturer ?? ""} ${p.category ?? ""} ${p.number} p${p.number}`.toLowerCase().includes(w.replace(/^#/, "")));
     });
   }, [data, q, filter]);
 
@@ -217,7 +243,7 @@ export function StorePage() {
         )}
       </div>
 
-      {dialog?.kind === "product" && <ProductDialog product={dialog.product} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "product" && <ProductDialog product={dialog.product} autoPhoto={autoPhoto} onClose={() => { setAutoPhoto(false); setDialog(null); }} />}
       {dialog?.kind === "stock" && data && dialog.mode === "receive" && (
         <ReceiveDialog product={dialog.product} locations={data.locations} onClose={() => setDialog(null)} onLocations={() => setDialog({ kind: "locations" })} />
       )}
@@ -255,13 +281,19 @@ function ProductRow({ p, manage, open }: { p: Product; manage: boolean; open: Op
   const { t } = useTranslation();
   const margin = p.priceCents > 0 ? Math.round(((p.priceCents - p.costCents) / p.priceCents) * 100) : null;
   return (
-    <li className={cn("grid grid-cols-1 gap-x-3 gap-y-1 px-5 py-3 xl:grid-cols-[minmax(0,1fr)_140px_110px_110px_80px_150px_44px] xl:items-center", !p.active && "opacity-60")}>
-      <span className="min-w-0">
+    <li className={cn("grid grid-cols-1 gap-x-3 gap-y-1 px-3 py-3 sm:px-5 xl:grid-cols-[minmax(0,1fr)_140px_110px_110px_80px_150px_44px] xl:items-center", !p.active && "opacity-60")}>
+      <span className="flex min-w-0 items-center gap-3">
+        <span className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-muted/40 text-muted-foreground">
+          {p.photoId ? <img src={photoUrl(p.id, p.photoId)} alt="" loading="lazy" className="size-full object-cover" /> : <ImageIcon className="size-4 opacity-50" />}
+        </span>
+        <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
+          <span className="shrink-0 font-mono text-xs text-primary">#{p.number}</span>
           <span className="truncate font-medium">{p.name}</span>
           {p.serialized && <span className="shrink-0 rounded border border-[color:var(--gold)]/40 px-1 text-[9px] font-semibold text-primary">{t("store.serializedTag")}</span>}
         </span>
         <span className="block truncate text-xs text-muted-foreground">{[p.sku, p.manufacturer].filter(Boolean).join(" · ") || "—"}</span>
+        </span>
       </span>
       <span className="truncate text-sm text-muted-foreground">{p.category ?? "—"}</span>
       <span className="text-sm xl:text-right">{money(p.priceCents)}</span>
@@ -332,7 +364,7 @@ function Field({ id, label, children, hint }: { id?: string; label: string; chil
 }
 
 /** Create or edit a product. */
-function ProductDialog({ product, onClose }: { product: Product | null; onClose: () => void }) {
+function ProductDialog({ product, onClose, autoPhoto }: { product: Product | null; onClose: () => void; autoPhoto?: boolean }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const err = useStoreError();
@@ -388,9 +420,12 @@ function ProductDialog({ product, onClose }: { product: Product | null; onClose:
   });
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>{product ? t("store.editProduct") : t("store.newProduct")}</DialogTitle>
+          <DialogTitle>
+            {product ? t("store.editProduct") : t("store.newProduct")}
+            {product && <span className="ml-2 font-mono text-base text-primary">#{product.number}</span>}
+          </DialogTitle>
           <DialogDescription>{t("store.productHint")}</DialogDescription>
         </DialogHeader>
         <form
@@ -400,9 +435,10 @@ function ProductDialog({ product, onClose }: { product: Product | null; onClose:
             if (valid) save.mutate();
           }}
         >
+          {product && <ProductPhotos productId={product.id} manage={can("store.manage")} autoOffer={autoPhoto} />}
           <div className="grid gap-3 sm:grid-cols-[1fr_180px]">
             <Field id="sp-name" label={t("store.fields.name")}>
-              <Input id="sp-name" autoFocus value={f.name} maxLength={200} onChange={(e) => set("name")(e.target.value)} />
+              <Input id="sp-name" autoFocus={!autoPhoto} value={f.name} maxLength={200} onChange={(e) => set("name")(e.target.value)} />
             </Field>
             <Field id="sp-sku" label={t("store.fields.sku")}>
               <Input id="sp-sku" value={f.sku} maxLength={60} onChange={(e) => set("sku")(e.target.value)} className="font-mono" />

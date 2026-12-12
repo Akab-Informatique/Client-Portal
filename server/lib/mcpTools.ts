@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { blocked } from "./apiKeys.ts";
+import { config } from "../config.ts";
 
 /**
  * The tools of the portal's MCP server (/api/mcp). Each one only calls the portal's own HTTP routes through `call`
@@ -332,13 +333,15 @@ export const TOOLS: Tool[] = [
   {
     name: "search_products",
     title: "Search inventory products",
-    description: PRE + "Find inventory products (name, SKU) to charge on a ticket. Returns ids for add_ticket_charge.storeProductId.",
+    description:
+      PRE +
+      "Find inventory products by name, SKU or short number (1042, #1042, P1042) to charge on a ticket. Returns ids for add_ticket_charge.storeProductId, each product's number and a photoUploadUrl. Claude cannot upload the user's photo itself: give the user the photoUploadUrl link to tap.",
     right: "tickets.edit",
     write: false,
-    schema: z.object({ q: z.string().trim().min(2).max(60) }),
+    schema: z.object({ q: z.string().trim().min(1).max(60) }),
     async run({ q }, call) {
       const r = await call("GET", "/api/tickets/store-products", { query: { q } });
-      return (Array.isArray(r) ? r : (r.items ?? [])).slice(0, 20);
+      return (Array.isArray(r) ? r : (r.items ?? [])).slice(0, 20).map((p: any) => ({ ...p, photoUploadUrl: `${config.publicUrl}/store?product=${p.id}&photo=1` }));
     },
   },
   {
@@ -346,7 +349,7 @@ export const TOOLS: Tool[] = [
     title: "Add a product to the inventory",
     description:
       PRE +
-      "Create an inventory product (Inventory). Price and cost in dollars. No stock is added (receive units in the Inventory page). Fails with sku_taken when the SKU exists; search_products first to avoid a double.",
+      "Create an inventory product (Inventory). Price and cost in dollars. No stock is added (receive units in the Inventory page). Returns the short number and a photoUploadUrl (Claude cannot upload the user's photo: give them that link to tap). Fails with sku_taken when the SKU exists; search_products first to avoid a double.",
     right: "store.manage",
     write: true,
     schema: z.object({
@@ -373,7 +376,7 @@ export const TOOLS: Tool[] = [
           serialized: a.serialized,
         },
       });
-      return { created: true, product: pick(r, ["id", "sku", "name", "manufacturer", "category", "priceCents", "costCents", "serialized"]) };
+      return { created: true, product: { ...pick(r, ["id", "number", "sku", "name", "manufacturer", "category", "priceCents", "costCents", "serialized"]), photoUploadUrl: `${config.publicUrl}/store?product=${r.id}&photo=1` } };
     },
   },
   {

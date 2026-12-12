@@ -8,14 +8,15 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { api } from "@/lib/api";
 import { currentLocale } from "@/i18n";
 import { cn } from "@/lib/utils";
+import { code128Bars, code128Modules } from "@/lib/code128";
 
 type Label = {
-  product: { id: string; name: string; sku: string | null; priceCents: number; serialized: boolean };
+  product: { id: string; number?: number; name: string; sku: string | null; priceCents: number; serialized: boolean };
   assignments: { ticketId: number; ticketNumber: string | null; client: string | null; serial: string | null; at: string }[];
 };
 type Assigned = Label["assignments"][number];
 /** What a product label shows: enough of a store product. */
-export type LabelProduct = { id: string; name: string; sku: string | null; priceCents: number };
+export type LabelProduct = { id: string; number?: number; name: string; sku: string | null; priceCents: number };
 
 /** The two label sizes: the 4 in × 2 in sheet label and the 1 in × 3.5 in Dymo label. */
 export type LabelFormat = "large" | "dymo";
@@ -48,6 +49,23 @@ const money = (cents: number) => new Intl.NumberFormat(currentLocale() === "en" 
 /** The code a product label carries as a QR code: its SKU, else its id. */
 export const labelCode = (p: LabelProduct) => p.sku ?? p.id;
 export const qrDataUrl = (code: string) => import("qrcode").then((m) => m.default.toDataURL(code, { margin: 0, width: 360, errorCorrectionLevel: "M" }));
+
+/** What a handheld scanner types for a product: P + its number. */
+export const productScanCode = (n: number) => `P${n}`;
+
+/** A Code 128 barcode, pure black bars on white with a 10 module quiet zone each side, stretched to its box. */
+export function Barcode({ text, className }: { text: string; className?: string }) {
+  const quiet = 10;
+  const total = code128Modules(text) + quiet * 2;
+  return (
+    <svg viewBox={`0 0 ${total} 1`} preserveAspectRatio="none" shapeRendering="crispEdges" className={className} role="img" aria-label={text}>
+      <rect width={total} height="1" fill="#fff" />
+      {code128Bars(text).map((b, i) => (
+        <rect key={i} x={b.x + quiet} width={b.w} height="1" fill="#000" />
+      ))}
+    </svg>
+  );
+}
 
 /**
  * Print labels alone, the page being the label's size (e.g. "4in 2in"): while printing, everything in <body> but
@@ -86,7 +104,14 @@ export function printLabel(size: string) {
 export function ProductLabel({ product, qr, format, assigned, id, className }: { product: LabelProduct; qr: string | null; format: LabelFormat; assigned?: Assigned | null; id?: string; className?: string }) {
   const { t } = useTranslation();
   const size = SIZE[format];
-  const code = qr ? <img src={qr} alt="" className={format === "dymo" ? "size-[0.82in]" : "size-[1.45in]"} style={{ imageRendering: "pixelated" }} /> : <Loader2 className="size-5 animate-spin" />;
+  const small = format === "dymo";
+  const code = qr ? <img src={qr} alt="" className={small && product.number ? "size-[0.38in]" : small ? "size-[0.82in]" : "size-[1.2in]"} style={{ imageRendering: "pixelated" }} /> : <Loader2 className="size-5 animate-spin" />;
+  const scan = product.number ? (
+    <>
+      <p className={cn("font-extrabold leading-none", small ? "text-[15px]" : "text-[26px]")}>#{product.number}</p>
+      <Barcode text={productScanCode(product.number)} className={small ? "h-[0.26in] w-[1.05in]" : "h-[0.4in] w-[1.5in]"} />
+    </>
+  ) : null;
   if (format === "dymo")
     return (
       <div
@@ -108,7 +133,10 @@ export function ProductLabel({ product, qr, format, assigned, id, className }: {
             <p className="shrink-0 text-[20px] font-extrabold leading-none">{money(product.priceCents)}</p>
           </div>
         </div>
-        <div className="flex shrink-0 items-center justify-center">{code}</div>
+        <div className="flex shrink-0 flex-col items-center justify-between gap-[0.02in]">
+          {scan}
+          {code}
+        </div>
       </div>
     );
   return (
@@ -137,7 +165,10 @@ export function ProductLabel({ product, qr, format, assigned, id, className }: {
           </div>
         )}
       </div>
-      <div className="flex shrink-0 flex-col items-center justify-center">{code}</div>
+      <div className="flex shrink-0 flex-col items-center justify-center gap-1">
+        {scan}
+        {code}
+      </div>
     </div>
   );
 }

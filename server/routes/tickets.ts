@@ -26,7 +26,7 @@ import { sweepTimers, timerView, elapsedMs } from "../lib/timers.ts";
 import { MAX_TICKET_ATTACHMENT_BYTES, SourceError, ticketSource, type Asset, type NTicket, type Options, type TicketSource } from "../lib/ticketSource.ts";
 import { deleteTicket, mergeTickets, ticketFile, ticketsLocal } from "../lib/localTickets.ts";
 import { hiddenFromCaller, hiddenTickets, isTicketHidden, managedOf, selfManagedClientIds, selfManagedCompanyIds, ticketScopeOf } from "../lib/selfManaged.ts";
-import { searchProducts, serialsOf, StoreError, takeForTicket, undoTake } from "../lib/store.ts";
+import { chargeView, productByCode, searchProducts, serialsOf, StoreError, takeForTicket, undoTake } from "../lib/store.ts";
 import { storeHttp } from "./store.ts";
 import { rememberCompany, rememberContact } from "../lib/crm.ts";
 import { fridayEnd } from "./meetings.ts";
@@ -1440,6 +1440,12 @@ export const ticketRoutes = new Hono<AppEnv>()
   })
   /** Portal inventory products to charge on a ticket (name, SKU, manufacturer, category). */
   .get("/store-products", requirePermission("tickets.edit"), async (c) => c.json(await searchProducts((c.req.query("q") ?? "").slice(0, 60))))
+  /** One inventory product by number (1042, #1042, P1042 as a scanner types it) or exact SKU. */
+  .get("/store-products/by-code/:code", requirePermission("tickets.edit"), async (c) => {
+    const p = await productByCode(decodeURIComponent(c.req.param("code")).slice(0, 80));
+    if (!p || !p.active) throw new HTTPException(404, { message: "product_not_found" });
+    return c.json(chargeView(p));
+  })
   /** Serial numbers of a product in stock at a location (to pick for a charge). */
   .get("/store-products/:pid/serials", requirePermission("tickets.edit"), async (c) => {
     const pid = z.uuid().parse(c.req.param("pid"));

@@ -1639,6 +1639,13 @@
       "when": 1797014374433,
       "tag": "0233_natural_silver_sable",
       "breakpoints": true
+    },
+    {
+      "idx": 234,
+      "version": "7",
+      "when": 1797092204301,
+      "tag": "0234_sloppy_blue_blade",
+      "breakpoints": true
     }
   ]
 }

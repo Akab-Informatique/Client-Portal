@@ -8,6 +8,20 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-12.inventory-photos-codes",
+    date: "2026-12-12",
+    sections: [
+      {
+        fr: "Inventaire",
+        en: "Inventory",
+        items: [
+          { fr: "Chaque produit a un numéro court (#1042) et des photos : sur le téléphone, « Prendre une photo » ouvre l'appareil photo. Les étiquettes portent maintenant un code-barres (P1042) que la douchette lit.", en: "Every product has a short number (#1042) and photos: on a phone, \"Take a photo\" opens the camera. Labels now carry a barcode (P1042) that a handheld scanner reads." },
+          { fr: "Dans les frais d'un billet, le champ « Numéro ou code-barres » ajoute un produit en tapant 1042 ou en scannant P1042 (scanner deux fois = quantité +1).", en: "In a ticket's charges, the \"Number or barcode\" field adds a product when you type 1042 or scan P1042 (scanning twice adds 1 to the quantity)." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-11.mcp-oauth",
     date: "2026-12-11",
     sections: [

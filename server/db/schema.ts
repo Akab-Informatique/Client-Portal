@@ -1277,6 +1277,8 @@ export const storeProducts = pgTable(
   "store_products",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    /** Short product number (1001…), from a sequence: typed or scanned as P1042 */
+    number: integer("number").notNull().default(sql`nextval('store_product_number_seq')`),
     sku: text("sku"),
     name: text("name").notNull(),
     description: text("description").notNull().default(""),
@@ -1298,7 +1300,26 @@ export const storeProducts = pgTable(
     createdAt: created(),
     updatedAt: updated(),
   },
-  (t) => [uniqueIndex("store_products_sku_unique").on(t.sku), index("store_products_name_idx").on(t.name)],
+  (t) => [uniqueIndex("store_products_sku_unique").on(t.sku), uniqueIndex("store_products_number_unique").on(t.number), index("store_products_name_idx").on(t.name)],
+);
+
+/** Photos of a product (JPEG / PNG / WebP as base64). The first by position is the main picture. */
+export const storeProductPhotos = pgTable(
+  "store_product_photos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => storeProducts.id, { onDelete: "cascade" }),
+    mime: text("mime").notNull(),
+    data: text("data").notNull(),
+    width: integer("width").notNull().default(0),
+    height: integer("height").notNull().default(0),
+    position: integer("position").notNull().default(0),
+    createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: created(),
+  },
+  (t) => [index("store_product_photos_product_idx").on(t.productId, t.position)],
 );
 
 /** Where stock is kept (warehouse, a technician's truckâ€¦). */

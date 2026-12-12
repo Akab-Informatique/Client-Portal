@@ -5,6 +5,7 @@ import { clientIp } from "../lib/http.ts";
 import { baseUrl, resourceMetadataUrl } from "../lib/oauth.ts";
 import { inputSchema, McpToolError, TOOLS, type Call, type Tool } from "../lib/mcpTools.ts";
 import { ORDER_TOOLS } from "../lib/mcpOrderTools.ts";
+import { STORE_TOOLS } from "../lib/mcpStoreTools.ts";
 
 /**
  * The portal as an MCP server (Streamable HTTP, stateless, JSON answers) at /api/mcp. Only an API key (Bearer akab_...) opens it:
@@ -29,7 +30,7 @@ const FR: Record<string, string> = {
 };
 
 function available(a: { permissions: string[]; apiKey?: { write: boolean } }): Tool[] {
-  return [...TOOLS, ...ORDER_TOOLS].filter((t) => (!t.right || a.permissions.includes(t.right)) && (!t.write || a.apiKey?.write));
+  return [...TOOLS, ...ORDER_TOOLS, ...STORE_TOOLS].filter((t) => (!t.right || a.permissions.includes(t.right)) && (!t.write || a.apiKey?.write));
 }
 
 export function mcpRoutes(getApp: () => Hono<AppEnv>) {

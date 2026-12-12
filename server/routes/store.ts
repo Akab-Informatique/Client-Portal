@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "../db/index.ts";
 import { auth, requirePermission, requireStaff, type AppEnv } from "../lib/auth.ts";
@@ -8,7 +8,7 @@ import { audit } from "../lib/audit.ts";
 import { body, zUuid } from "../lib/validate.ts";
 import { ticketSource } from "../lib/ticketSource.ts";
 import { hiddenIdsFor, ticketScopeOf } from "../lib/selfManaged.ts";
-import { adjustCount, productsWithStock, receiptsOf, receive, removeSerials, reassignSerial, returnSerial, serialsOf, StoreError, suppliers } from "../lib/store.ts";
+import { adjustCount, chargeView, productByCode, productsWithStock, receiptsOf, receive, removeSerials, reassignSerial, returnSerial, serialsOf, StoreError, suppliers } from "../lib/store.ts";
 
 const zCents = z.number().int().min(0).max(100_000_000);
 const zProduct = z.object({
@@ -24,6 +24,36 @@ const zProduct = z.object({
   serialized: z.boolean().default(false),
   active: z.boolean().default(true),
 });
+
+const MAX_PHOTOS = 12;
+const MAX_PHOTO_BYTES = 4 * 1024 * 1024;
+
+/** The picture's bytes must be what its type says (never trust the label alone). */
+function photoMatches(mime: string, data: Buffer): boolean {
+  if (mime === "image/jpeg") return data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff;
+  if (mime === "image/png") return data[0] === 0x89 && data[1] === 0x50 && data[2] === 0x4e && data[3] === 0x47;
+  if (mime === "image/webp") return data.subarray(0, 4).toString("latin1") === "RIFF" && data.subarray(8, 12).toString("latin1") === "WEBP";
+  return false;
+}
+
+/** Width and height of a JPEG / PNG / WebP when they can be read cheaply, else 0. */
+function sizeOf(mime: string, d: Buffer): { width: number; height: number } {
+  try {
+    if (mime === "image/png") return { width: d.readUInt32BE(16), height: d.readUInt32BE(20) };
+    if (mime === "image/jpeg") {
+      let i = 2;
+      while (i + 9 < d.length) {
+        if (d[i] !== 0xff) { i++; continue; }
+        const m = d[i + 1];
+        if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { height: d.readUInt16BE(i + 5), width: d.readUInt16BE(i + 7) };
+        i += 2 + d.readUInt16BE(i + 2);
+      }
+    }
+  } catch {
+    /* keep 0 */
+  }
+  return { width: 0, height: 0 };
+}
 
 const blank = (v: string | null) => (v && v.trim() ? v.trim() : null);
 
@@ -74,6 +104,72 @@ export const storeRoutes = new Hono<AppEnv>()
         units: active.reduce((s, p) => s + p.total, 0),
       },
     });
+  })
+
+  /** A product by its number (1042, #1042, P1042) or exact SKU. */
+  .get("/products/by-code/:code", async (c) => {
+    const p = await productByCode(decodeURIComponent(c.req.param("code")).slice(0, 80));
+    if (!p || !p.active) throw new HTTPException(404, { message: "product_not_found" });
+    return c.json(chargeView(p));
+  })
+
+  .get("/products/:id/photos", async (c) => {
+    const id = zUuid.parse(c.req.param("id"));
+    return c.json(
+      await db()
+        .select({ id: schema.storeProductPhotos.id, mime: schema.storeProductPhotos.mime, width: schema.storeProductPhotos.width, height: schema.storeProductPhotos.height, position: schema.storeProductPhotos.position })
+        .from(schema.storeProductPhotos)
+        .where(eq(schema.storeProductPhotos.productId, id))
+        .orderBy(asc(schema.storeProductPhotos.position), asc(schema.storeProductPhotos.createdAt)),
+    );
+  })
+  .get("/products/:id/photos/:pid", async (c) => {
+    const id = zUuid.parse(c.req.param("id"));
+    const pid = zUuid.parse(c.req.param("pid"));
+    const [ph] = await db().select().from(schema.storeProductPhotos).where(and(eq(schema.storeProductPhotos.id, pid), eq(schema.storeProductPhotos.productId, id)));
+    if (!ph) throw new HTTPException(404, { message: "not_found" });
+    return new Response(Buffer.from(ph.data, "base64"), {
+      headers: { "Content-Type": ph.mime, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600" },
+    });
+  })
+  .post("/products/:id/photos", requirePermission("store.manage"), async (c) => {
+    const a = auth(c);
+    const id = zUuid.parse(c.req.param("id"));
+    const p = await body(c, z.object({ data: z.string().min(8), mime: z.enum(["image/jpeg", "image/png", "image/webp"]) }));
+    const bytes = Buffer.from(p.data, "base64");
+    if (!bytes.length || bytes.length > MAX_PHOTO_BYTES) throw new HTTPException(400, { message: "bad_image" });
+    if (!photoMatches(p.mime, bytes)) throw new HTTPException(400, { message: "bad_image" });
+    const [prod] = await db().select({ id: schema.storeProducts.id }).from(schema.storeProducts).where(eq(schema.storeProducts.id, id));
+    if (!prod) throw new HTTPException(404, { message: "not_found" });
+    const [n] = await db().select({ n: sql<number>`count(*)::int`, max: sql<number>`coalesce(max(${schema.storeProductPhotos.position}), -1)::int` }).from(schema.storeProductPhotos).where(eq(schema.storeProductPhotos.productId, id));
+    if (n.n >= MAX_PHOTOS) throw new HTTPException(409, { message: "too_many_photos" });
+    const size = sizeOf(p.mime, bytes);
+    const [row] = await db()
+      .insert(schema.storeProductPhotos)
+      .values({ productId: id, mime: p.mime, data: p.data, width: size.width, height: size.height, position: n.max + 1, createdBy: a.user.id })
+      .returning({ id: schema.storeProductPhotos.id, mime: schema.storeProductPhotos.mime, width: schema.storeProductPhotos.width, height: schema.storeProductPhotos.height, position: schema.storeProductPhotos.position });
+    await audit(a.user.id, "store.photo_added", id, { photoId: row.id, bytes: bytes.length });
+    return c.json(row, 201);
+  })
+  .put("/products/:id/photos/order", requirePermission("store.manage"), async (c) => {
+    const id = zUuid.parse(c.req.param("id"));
+    const p = await body(c, z.object({ ids: z.array(zUuid).max(MAX_PHOTOS) }));
+    const have = await db().select({ id: schema.storeProductPhotos.id }).from(schema.storeProductPhotos).where(eq(schema.storeProductPhotos.productId, id));
+    const known = new Set(have.map((h) => h.id));
+    if (p.ids.some((x) => !known.has(x))) throw new HTTPException(400, { message: "Validation failed" });
+    const rest = have.map((h) => h.id).filter((x) => !p.ids.includes(x));
+    const order = [...new Set([...p.ids, ...rest])];
+    for (let i = 0; i < order.length; i++) await db().update(schema.storeProductPhotos).set({ position: i }).where(eq(schema.storeProductPhotos.id, order[i]));
+    return c.json({ ok: true });
+  })
+  .delete("/products/:id/photos/:pid", requirePermission("store.manage"), async (c) => {
+    const a = auth(c);
+    const id = zUuid.parse(c.req.param("id"));
+    const pid = zUuid.parse(c.req.param("pid"));
+    const gone = await db().delete(schema.storeProductPhotos).where(and(eq(schema.storeProductPhotos.id, pid), eq(schema.storeProductPhotos.productId, id))).returning({ id: schema.storeProductPhotos.id });
+    if (!gone.length) throw new HTTPException(404, { message: "not_found" });
+    await audit(a.user.id, "store.photo_removed", id, { photoId: pid });
+    return c.json({ ok: true });
   })
 
   .post("/products", requirePermission("store.manage"), async (c) => {
@@ -236,7 +332,7 @@ export const storeRoutes = new Hono<AppEnv>()
     // a ticket hidden from this caller (self-managed client): no number, no client
     const hidden = await hiddenIdsFor(ticketScopeOf(c));
     return c.json({
-      product: { id: p.id, name: p.name, sku: p.sku, priceCents: p.priceCents, serialized: p.serialized },
+      product: { id: p.id, number: p.number, name: p.name, sku: p.sku, priceCents: p.priceCents, serialized: p.serialized },
       assignments: rows
         .sort((x, y) => y.at.getTime() - x.at.getTime())
         .map((r) =>

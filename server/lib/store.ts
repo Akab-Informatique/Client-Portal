@@ -12,7 +12,7 @@ import { db, schema } from "../db/index.ts";
  */
 export type StockLine = { locationId: string; location: string; quantity: number };
 
-export type StoreProductView = typeof schema.storeProducts.$inferSelect & { stock: StockLine[]; total: number; low: boolean };
+export type StoreProductView = typeof schema.storeProducts.$inferSelect & { stock: StockLine[]; total: number; low: boolean; photoId: string | null; photoCount: number };
 
 export class StoreError extends Error {
   constructor(
@@ -27,7 +27,7 @@ type Tx = Parameters<Parameters<ReturnType<typeof db>["transaction"]>[0]>[0];
 
 /** Every product with its stock per (active) location. */
 export async function productsWithStock(): Promise<StoreProductView[]> {
-  const [products, stock] = await Promise.all([
+  const [products, stock, photos] = await Promise.all([
     db().select().from(schema.storeProducts).orderBy(asc(schema.storeProducts.name)),
     db()
       .select({ productId: schema.storeStock.productId, locationId: schema.storeStock.locationId, location: schema.storeLocations.name, quantity: schema.storeStock.quantity })
@@ -35,11 +35,18 @@ export async function productsWithStock(): Promise<StoreProductView[]> {
       .innerJoin(schema.storeLocations, eq(schema.storeLocations.id, schema.storeStock.locationId))
       .where(eq(schema.storeLocations.active, true))
       .orderBy(asc(schema.storeLocations.name)),
+    db().select({ id: schema.storeProductPhotos.id, productId: schema.storeProductPhotos.productId }).from(schema.storeProductPhotos).orderBy(asc(schema.storeProductPhotos.position), asc(schema.storeProductPhotos.createdAt)),
   ]);
+  const firstPhoto = new Map<string, string>();
+  const photoCount = new Map<string, number>();
+  for (const ph of photos) {
+    if (!firstPhoto.has(ph.productId)) firstPhoto.set(ph.productId, ph.id);
+    photoCount.set(ph.productId, (photoCount.get(ph.productId) ?? 0) + 1);
+  }
   return products.map((p) => {
     const lines = stock.filter((s) => s.productId === p.id).map(({ locationId, location, quantity }) => ({ locationId, location, quantity }));
     const total = lines.reduce((n, s) => n + s.quantity, 0);
-    return { ...p, stock: lines, total, low: p.active && total <= p.minQuantity };
+    return { ...p, stock: lines, total, low: p.active && total <= p.minQuantity, photoId: firstPhoto.get(p.id) ?? null, photoCount: photoCount.get(p.id) ?? 0 };
   });
 }
 
@@ -342,25 +349,53 @@ export async function suppliers(): Promise<string[]> {
   return rows.map((r) => r.s!).filter(Boolean);
 }
 
+/** A typed or scanned product code: "1042", "#1042", "P1042" → 1042; anything else is null (a SKU then). */
+export function productNumberOf(code: string): number | null {
+  const m = /^\s*[#pP]?\s*(\d{1,9})\s*$/.exec(code);
+  return m ? Number(m[1]) : null;
+}
+
+/** One product by its number (1042, #1042, P1042) or its exact SKU (any case). */
+export async function productByCode(code: string): Promise<StoreProductView | null> {
+  const c = code.trim();
+  if (!c) return null;
+  const all = await productsWithStock();
+  const n = productNumberOf(c);
+  if (n !== null) {
+    const hit = all.find((p) => p.number === n);
+    if (hit) return hit;
+  }
+  const lower = c.toLowerCase();
+  return all.find((p) => p.sku && p.sku.toLowerCase() === lower) ?? null;
+}
+
+/** The shape a ticket charge window or a tool needs for a product. */
+export function chargeView(p: StoreProductView) {
+  return {
+    id: p.id,
+    number: p.number,
+    name: p.name,
+    description: p.description,
+    sku: p.sku,
+    manufacturer: p.manufacturer,
+    unitPrice: p.priceCents / 100,
+    unitCost: p.costCents / 100,
+    materialCodeId: p.materialCodeId,
+    serialized: p.serialized,
+    photoId: p.photoId,
+    stock: p.stock.filter((s) => s.quantity > 0),
+    total: p.total,
+  };
+}
+
 /** Active products matching the words, with their stock per location (for a ticket charge). */
 export async function searchProducts(q: string) {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const all = await productsWithStock();
+  const n = productNumberOf(q);
   return all
-    .filter((p) => p.active && words.every((w) => `${p.name} ${p.sku ?? ""} ${p.manufacturer ?? ""} ${p.category ?? ""}`.toLowerCase().includes(w)))
-    .sort((x, y) => Number(y.total > 0) - Number(x.total > 0) || x.name.localeCompare(y.name))
+    .filter((p) => p.active && ((n !== null && p.number === n) || words.every((w) => `${p.name} ${p.sku ?? ""} ${p.manufacturer ?? ""} ${p.category ?? ""} ${p.number} p${p.number}`.toLowerCase().includes(w.replace(/^#/, "")))))
+    .sort((x, y) => Number(n !== null && y.number === n) - Number(n !== null && x.number === n) || Number(y.total > 0) - Number(x.total > 0) || x.name.localeCompare(y.name))
     .slice(0, 25)
-    .map((p) => ({
-      id: p.id,
-      name: p.name,
-      description: p.description,
-      sku: p.sku,
-      manufacturer: p.manufacturer,
-      unitPrice: p.priceCents / 100,
-      unitCost: p.costCents / 100,
-      materialCodeId: p.materialCodeId,
-      serialized: p.serialized,
-      stock: p.stock.filter((s) => s.quantity > 0),
-      total: p.total,
-    }));
+    .map(chargeView);
 }
