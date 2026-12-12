@@ -50,6 +50,7 @@ import { quoteRoutes } from "./routes/quotes.ts";
 import { salesRoutes } from "./routes/sales.ts";
 import { oppsRoutes } from "./routes/opps.ts";
 import { orderRoutes } from "./routes/orders.ts";
+import { fleetRoutes } from "./routes/fleet.ts";
 import { vendorPaymentRoutes } from "./routes/vendorPayments.ts";
 import { cashFlowRoutes } from "./routes/cashFlow.ts";
 import { costCheckRoutes } from "./routes/costCheck.ts";
@@ -224,6 +225,7 @@ export function createApp() {
   api.route("/sales", salesRoutes);
   api.route("/opps", oppsRoutes);
   api.route("/orders", orderRoutes);
+  api.route("/fleet", fleetRoutes);
   api.route("/vendor-payments", vendorPaymentRoutes);
   api.route("/cash-flow", cashFlowRoutes);
   api.route("/cost-check", costCheckRoutes);

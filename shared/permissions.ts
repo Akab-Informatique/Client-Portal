@@ -376,6 +376,15 @@ export const MODULES = [
     ],
   },
   {
+    key: "fleet",
+    audience: "staff",
+    label: { fr: "Flotte", en: "Fleet" },
+    permissions: [
+      { key: "fleet.view", label: { fr: "Voir la flotte", en: "View the fleet" }, description: { fr: "Carte, historique, état des véhicules et alertes", en: "Map, history, vehicle state and alerts" } },
+      { key: "fleet.manage", label: { fr: "Gérer la flotte", en: "Manage the fleet" }, description: { fr: "Véhicules, traceurs, zones, permis et réglages", en: "Vehicles, trackers, zones, permits and settings" } },
+    ],
+  },
+  {
     key: "messages",
     audience: "staff",
     label: { fr: "Babillard", en: "Message board" },
@@ -876,7 +885,7 @@ export const ACCESS_LAYOUT: { key: string; audience: Audience; label: Localized;
   { key: "tools", audience: "staff", label: { fr: "Utilitaires", en: "Utilities" }, modules: ["outlook", "timesheets", "chat", "sops", "kb", "assistant"] },
   { key: "ittools", audience: "staff", label: { fr: "Consoles TI", en: "IT consoles" }, modules: ["itdr", "hexapulse", "unifi", "uniview", "inky", "vault"] },
   { key: "ai", audience: "staff", label: { fr: "IA", en: "AI" }, modules: ["graphify"] },
-  { key: "command", audience: "staff", label: { fr: "Centre de commande", en: "Command center" }, modules: ["messages", "tickets", "pipeline", "projects", "proj", "sms", "phone"] },
+  { key: "command", audience: "staff", label: { fr: "Centre de commande", en: "Command center" }, modules: ["messages", "tickets", "pipeline", "projects", "proj", "sms", "phone", "fleet"] },
   { key: "management", audience: "staff", label: { fr: "Gestion", en: "Management" }, modules: ["crm", "clientview", "store", "orders", "services", "reports", "hr"] },
   { key: "sales", audience: "staff", label: { fr: "Vente", en: "Sales" }, modules: ["opps", "opportunities", "quotes"] },
   { key: "marketing", audience: "staff", label: { fr: "Marketing", en: "Marketing" }, modules: ["newsletter"] },
@@ -912,7 +921,7 @@ export const MASTER_ROLE = "administrator";
  * the portal (roles and rights, secrets of the integrations and mail server,
  * anyone's mailbox or calendar).
  */
-export const MASTER_ONLY: readonly PermissionKey[] = ["admin.roles", "admin.integrations", "admin.email", "admin.o365", "outlook.anyMailbox", "admin.staff", "admin.clients", "clientview.use", "itdr.manage"];
+export const MASTER_ONLY: readonly PermissionKey[] = ["admin.roles", "admin.integrations", "admin.email", "admin.o365", "outlook.anyMailbox", "admin.staff", "admin.clients", "clientview.use", "itdr.manage", "fleet.view", "fleet.manage"];
 
 /** Predefined roles, created on first start. System roles cannot be deleted. */
 export const SYSTEM_ROLES: Array<{
