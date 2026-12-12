@@ -54,6 +54,7 @@ export function VehicleList({ vehicles, selectedId, onSelect }: { vehicles: MapV
                     </span>
                   )}
                 </div>
+                {s && s.lat == null && <p className="mt-1 text-xs text-muted-foreground">{t("fleet.noPosition")}</p>}
                 {v.permit && <p className="mt-1 text-xs text-muted-foreground">{t("fleet.list.permit", { when: relativeTime(v.permit.endsAt) })}</p>}
               </button>
             </li>

@@ -81,7 +81,7 @@ export function FleetMap({ vehicles, zones, path, selectedId, onSelect, pickMode
     const seen = new Set<string>();
     const pts: L.LatLngTuple[] = [];
     for (const v of vehicles) {
-      if (!v.state) continue;
+      if (!v.state || v.state.lat == null || v.state.lon == null) continue; // no fix yet: nothing to draw
       const ll: L.LatLngTuple = [v.state.lat, v.state.lon];
       pts.push(ll);
       seen.add(v.id);
@@ -113,7 +113,7 @@ export function FleetMap({ vehicles, zones, path, selectedId, onSelect, pickMode
   // center on the chosen vehicle
   useEffect(() => {
     const v = vehicles.find((x) => x.id === selectedId);
-    if (v?.state && map.current) map.current.panTo([v.state.lat, v.state.lon], { animate: true });
+    if (v?.state && v.state.lat != null && v.state.lon != null && map.current) map.current.panTo([v.state.lat, v.state.lon], { animate: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedId]);
 

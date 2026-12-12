@@ -7,7 +7,7 @@ export type MapVehicle = {
   active: boolean;
   driver: { id: string; name: string } | null;
   hasHome: boolean;
-  state: { lat: number; lon: number; speedKmh: number | null; moving: boolean; ignition: boolean | null; receivedAt: string; soc: number | null } | null;
+  state: { lat: number | null; lon: number | null; speedKmh: number | null; moving: boolean; ignition: boolean | null; receivedAt: string; soc: number | null } | null;
   silentSince: string | null;
   openAlerts: number;
   permit: { id: string; kind: string; endsAt: string } | null;
