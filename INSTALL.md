@@ -105,7 +105,7 @@ The lobby TV sign needs no extra setting or service. Migrations run at start-up 
 
 ## Fleet tracker port
 
-The vehicle trackers (Teltonika, Codec 8) connect by plain TCP to port `5027` of the app (`FLEET_TCP_PORT`, default 5027; `off` turns the receiver off). `docker-compose.yml` publishes it with `FLEET_PUBLISH` (default `5027`, every interface; `FLEET_PUBLISH=<LAN ip>:5027` binds one interface).
+The vehicle trackers (Teltonika, Codec 8) connect by plain TCP to port `5027` of the app (`FLEET_TCP_PORT`, default 5027; `off` turns the receiver off). `docker-compose.yml` publishes it with `FLEET_PUBLISH` (default `5027`, every interface; `FLEET_PUBLISH=<LAN ip>:5027` binds one interface). **Inside Docker keep `FLEET_TCP_PORT` at 5027** (the container side of the mapping is fixed): to use another port on the server, change only the host side with `FLEET_PUBLISH` (for example `FLEET_PUBLISH=5100:5027`). `FLEET_TCP_PORT=off` stops the receiver, but the host port stays published unless you also remove the `FLEET_PUBLISH` mapping from `docker-compose.yml`. The container will not start if the host port is already used by something else.
 
 - **Preferred: a router port forward straight to the Debian host, port 5027.** The receiver then sees each tracker's real IP, so its per-IP limits and temporary bans work per tracker.
 - Nginx Proxy Manager can do it too (**Streams**, incoming TCP 5027, forward to the server `:5027`), but the Stream hides the real IPs: every connection comes from the NPM host, so per-IP limits and bans apply to all trackers at once.
