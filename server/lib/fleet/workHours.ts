@@ -23,16 +23,40 @@ export function isWorkTime(now: Date, cfg: WorkCfg): boolean {
   return min >= minutesOf(cfg.workStart) - cfg.toleranceMin && min <= minutesOf(cfg.workEnd) + cfg.toleranceMin;
 }
 
-/** Last work minute before the current off-hours window (null while in work time). */
+const ymd = (d: Date) => d.toISOString().slice(0, 10);
+
+/** Instant of a Québec wall-clock time (DST-safe: tries both offsets). */
+function localInstant(day: string, minutes: number): Date {
+  const [y, m, d] = day.split("-").map(Number);
+  for (const off of [4, 5]) {
+    const t = new Date(Date.UTC(y, m - 1, d, 0, minutes + off * 60));
+    const parts = FMT.formatToParts(t);
+    const get = (k: string) => parts.find((p) => p.type === k)?.value ?? "";
+    if (`${get("year")}-${get("month")}-${get("day")}` === day && (Number(get("hour")) % 24) * 60 + Number(get("minute")) === minutes) return t;
+  }
+  return new Date(Date.UTC(y, m - 1, d, 0, minutes + 5 * 60));
+}
+
+/**
+ * Null while in work time. Otherwise the last work minute (work end + tolerance, e.g. Friday 17:45)
+ * of the most recent work day before now, walking back day by day (30 days at most).
+ */
 export function offHoursSince(now: Date, cfg: WorkCfg): Date | null {
   if (isWorkTime(now, cfg)) return null;
-  const minute = Math.floor(now.getTime() / 60000) * 60000;
-  const limit = 4 * 24 * 60 + 60;
-  let last = minute;
-  for (let i = 1; i <= limit; i++) {
-    const t = new Date(minute - i * 60000);
-    if (isWorkTime(t, cfg)) return t;
-    last = t.getTime();
+  const parts = FMT.formatToParts(now);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  const today = `${get("year")}-${get("month")}-${get("day")}`;
+  const nowMin = (Number(get("hour")) % 24) * 60 + Number(get("minute"));
+  const endMin = minutesOf(cfg.workEnd) + cfg.toleranceMin;
+  let cursor = new Date(`${today}T00:00:00Z`);
+  let last = cursor;
+  for (let i = 0; i <= 30; i++) {
+    const day = ymd(cursor);
+    const dow = cursor.getUTCDay();
+    const workDay = dow !== 0 && dow !== 6 && !holidaysBetween(day, day).has(day);
+    if (workDay && (i > 0 || nowMin > endMin)) return localInstant(day, endMin);
+    last = cursor;
+    cursor = new Date(cursor.getTime() - 86400000);
   }
-  return new Date(last);
+  return localInstant(ymd(last), endMin);
 }

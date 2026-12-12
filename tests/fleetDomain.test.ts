@@ -19,7 +19,8 @@ describe("decodeIo", () => {
   it("OBD / EV ids and fallbacks", () => {
     const hex = Buffer.from("P0300, P0171,", "latin1").toString("hex");
     const { values, unknown } = decodeIo({ "51": 12600, "66": 9000, "389": 5000, "16": 1000, "281": hex, "410": 1, "411": 80, "1151": 97, "1381": 3855, "252": 1 });
-    expect(values.externalVoltageV?.value).toBe(12.6);
+    expect(values.vehicleVoltageV?.value).toBe(12.6);
+    expect(values.externalVoltageV?.value).toBe(9);
     expect(values.odometerKm).toEqual({ value: 5000, unit: "km" });
     expect(values.dtcCodes?.value).toEqual(["P0300", "P0171"]);
     expect(values.chargeState?.value).toBe(true);
@@ -30,6 +31,13 @@ describe("decodeIo", () => {
     expect(unknown).toEqual([]);
     const fb = decodeIo({ "66": 12300, "16": 2500, "410": 0, "252": 0 }).values;
     expect(fb.externalVoltageV?.value).toBe(12.3);
+    expect(fb.vehicleVoltageV?.value).toBe(12.3);
+    const unplug = decodeIo({ "51": 12600, "66": 200 }).values;
+    expect(unplug.externalVoltageV?.value).toBe(0.2);
+    expect(unplug.vehicleVoltageV?.value).toBe(12.6);
+    const only66 = decodeIo({ "66": 12400 }).values;
+    expect(only66.externalVoltageV?.value).toBe(12.4);
+    expect(only66.vehicleVoltageV?.value).toBe(12.4);
     expect(fb.odometerKm?.value).toBe(2.5);
     expect(fb.chargeState?.value).toBe(false);
     expect(fb.unplugged?.value).toBe(false);
@@ -86,6 +94,11 @@ describe("work hours", () => {
     // Tuesday 2027-06-29 noon after Monday... use Tuesday after the Monday holiday 2027-06-24? (Thu) -> check Fri 2027-06-25 ok;
     // Saint-Jean 2027-06-24 is a Thursday: noon Thursday is off, window began Wednesday 17:45
     expect(offHoursSince(new Date("2027-06-24T16:00:00Z"), cfg)?.getTime()).toBe(new Date("2027-06-23T21:45:00Z").getTime());
+  });
+  it("Easter stretch: Good Friday to Easter Monday", () => {
+    // Thursday 2027-03-25 17:45 EDT = 21:45Z is the last work minute before Good Friday 2027-03-26
+    expect(offHoursSince(new Date("2027-03-29T16:00:00Z"), cfg)?.getTime()).toBe(new Date("2027-03-25T21:45:00Z").getTime());
+    expect(offHoursSince(new Date("2027-03-30T11:00:00Z"), cfg)?.getTime()).toBe(new Date("2027-03-25T21:45:00Z").getTime());
   });
   it("Monday holiday: Tuesday-morning window starts the Friday before", () => {
     // Victoria Day 2026-05-18 (Monday); Tuesday 07:00 EDT is off, last work minute = Friday 17:45 EDT

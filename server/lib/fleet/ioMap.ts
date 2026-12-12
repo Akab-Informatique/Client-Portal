@@ -3,13 +3,13 @@ import type { IoValue } from "./codec8";
 export type DecodedKey =
   | "externalVoltageV" | "batteryVoltageV" | "ignition" | "movement" | "odometerKm"
   | "socPct" | "chargeState" | "sohPct" | "dtcCount" | "dtcCodes" | "obdSpeedKmh" | "gsmSignal"
-  | "hvBatteryVoltageV" | "unplugged";
+  | "hvBatteryVoltageV" | "unplugged" | "vehicleVoltageV";
 export type Decoded = Partial<Record<DecodedKey, { value: number | string | boolean | string[]; unit?: string }>>;
 
 // Ids from the Teltonika wiki, FMM00A "Teltonika Data Sending Parameters ID":
 // https://wiki.teltonika-gps.com/view/FMM00A_Teltonika_Data_Sending_Parameters_ID
 // Rules are applied in order and a key is set only once: 51 (control module voltage) wins over
-// 66 (external voltage) for externalVoltageV, 389 (OEM total mileage, km) over 16 (odometer, m).
+// 66 for vehicleVoltageV, 389 (OEM total mileage, km) over 16 (odometer, m).
 const num = (v: IoValue): number | null => {
   const n = typeof v === "number" ? v : Number(v);
   return Number.isFinite(n) ? n : null;
@@ -23,8 +23,10 @@ const hexToAscii = (v: IoValue): string[] => {
 };
 
 const RULES: { id: number; key: DecodedKey; map: (raw: IoValue, n: number | null) => Out | null }[] = [
-  { id: 51, key: "externalVoltageV", map: (_, n) => (n === null ? null : { value: n / 1000, unit: "V" }) },
+  // externalVoltageV = IO 66 only (the unplug source); vehicleVoltageV = IO 51, else 66 (the 12 V-low source)
+  { id: 51, key: "vehicleVoltageV", map: (_, n) => (n === null ? null : { value: n / 1000, unit: "V" }) },
   { id: 66, key: "externalVoltageV", map: (_, n) => (n === null ? null : { value: n / 1000, unit: "V" }) },
+  { id: 66, key: "vehicleVoltageV", map: (_, n) => (n === null ? null : { value: n / 1000, unit: "V" }) },
   { id: 67, key: "batteryVoltageV", map: (_, n) => (n === null ? null : { value: n / 1000, unit: "V" }) },
   { id: 239, key: "ignition", map: (_, n) => (n === null ? null : { value: n === 1 }) },
   { id: 240, key: "movement", map: (_, n) => (n === null ? null : { value: n === 1 }) },
