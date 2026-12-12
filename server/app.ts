@@ -123,7 +123,7 @@ export function createApp() {
         defaultSrc: ["'self'"],
         scriptSrc: ["'self'"],
         styleSrc: ["'self'", "'unsafe-inline'"],
-        imgSrc: ["'self'", "data:", "https://i.ytimg.com"],
+        imgSrc: ["'self'", "data:", "https://i.ytimg.com", "https://tile.openstreetmap.org"],
         fontSrc: ["'self'", "data:"],
         // the PBX's secure WebSocket (Admin › Intégrations › Téléphonie) once it is set; the browser softphone registers there
         connectSrc: ["'self'", () => phoneCspOrigin() ?? "'self'"],

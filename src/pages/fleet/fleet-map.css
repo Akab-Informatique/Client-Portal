@@ -1,0 +1,18 @@
+/* Flotte map: dark look for the OSM tiles and our own divIcon markers (no external image). */
+.fleet-map { background: #0a0a0b; }
+.fleet-map .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.82) contrast(0.9) saturate(0.7); }
+.fleet-map .leaflet-control-attribution { background: rgb(10 10 11 / 0.8); color: #a8a8a0; }
+.fleet-map .leaflet-control-attribution a { color: #ffce1a; }
+.fleet-map .leaflet-control-zoom a { background: #17171a; color: #f4f4f1; border-color: #2a2a2e; }
+.fleet-map .leaflet-control-zoom a:hover { background: #222226; }
+.fleet-map.fleet-picking { cursor: crosshair; }
+.fleet-pin { position: relative; width: 26px; height: 26px; }
+.fleet-pin .dot { position: absolute; inset: 5px; border-radius: 9999px; border: 2px solid #0a0a0b; box-shadow: 0 0 0 1px rgb(244 244 241 / 0.55); }
+.fleet-pin.moving .dot { background: #34d399; }
+.fleet-pin.stopped .dot { background: #8a8a85; }
+.fleet-pin.alert .dot { background: #f43f5e; }
+.fleet-pin .ring { position: absolute; inset: 0; border-radius: 9999px; border: 2px dashed #e5e5dc; opacity: 0; }
+.fleet-pin.silent .ring { opacity: 0.9; }
+.fleet-pin.selected .dot { box-shadow: 0 0 0 3px #ffce1a; }
+.fleet-pin .tag { position: absolute; left: 30px; top: 3px; white-space: nowrap; font: 600 11px/1 "Instrument Sans", system-ui, sans-serif; color: #f4f4f1; background: rgb(10 10 11 / 0.85); padding: 3px 6px; border-radius: 6px; }
+.fleet-pin-end { width: 12px; height: 12px; border-radius: 9999px; background: #ffce1a; border: 2px solid #0a0a0b; }

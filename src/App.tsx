@@ -39,6 +39,7 @@ const ItdrPage = lazy(() => pageLoaders.itdr().then((m) => ({ default: m.ItdrPag
 const HexaPulsePage = lazy(() => pageLoaders.hexapulse().then((m) => ({ default: m.HexaPulsePage })));
 const UnifiPage = lazy(() => pageLoaders.unifi().then((m) => ({ default: m.UnifiPage })));
 const GraphifyPage = lazy(() => pageLoaders.graphify().then((m) => ({ default: m.GraphifyPage })));
+const FleetPage = lazy(() => pageLoaders.fleet().then((m) => ({ default: m.FleetPage })));
 const InkyPage = lazy(() => pageLoaders.inky().then((m) => ({ default: m.InkyPage })));
 const UniviewPage = lazy(() => pageLoaders.uniview().then((m) => ({ default: m.UniviewPage })));
 const PhonePage = lazy(() => pageLoaders.voip().then((m) => ({ default: m.PhonePage })));
@@ -180,6 +181,7 @@ function StaffApp() {
         <Route path="it/hexapulse" element={<Guard permission="hexapulse.view"><HexaPulsePage /></Guard>} />
         <Route path="it/unifi" element={<Guard permission="unifi.view"><UnifiPage /></Guard>} />
         <Route path="ai/graphify" element={<Guard permission="graphify.view"><GraphifyPage /></Guard>} />
+        <Route path="fleet" element={<Guard permission="fleet.view"><FleetPage /></Guard>} />
         <Route path="it/inky" element={<Guard permission="inky.view"><InkyPage /></Guard>} />
         <Route path="it/uniview"element={<Guard permission="uniview.view"><UniviewPage /></Guard>} />
         <Route path="voip" element={<Guard permission="phone.use"><PhonePage /></Guard>} />

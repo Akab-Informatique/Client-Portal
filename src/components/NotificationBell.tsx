@@ -3,7 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
-import { Bell, BellOff, BellRing, CalendarClock, Flag, CheckCheck, EyeOff, Hand, LifeBuoy, MapPin, Megaphone, MessageSquareReply, Paperclip, ShieldAlert, Siren, Star, Timer, Undo2, type LucideIcon, MessageSquareText, Swords, Wrench, Workflow } from "lucide-react";
+import { Bell, BellOff, BellRing, CalendarClock, Car, Flag, CheckCheck, EyeOff, Hand, LifeBuoy, MapPin, Megaphone, MessageSquareReply, Paperclip, ShieldAlert, Siren, Star, Timer, Undo2, type LucideIcon, MessageSquareText, Swords, Wrench, Workflow } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
@@ -69,6 +69,8 @@ function useView(n: Notification): { icon: LucideIcon; title: string; body: stri
         body: [`${n.data.number ?? ""} · ${n.data.title ?? ""}`, n.data.company, n.data.message].filter(Boolean).join(" — "),
         tone: "gold",
       };
+    case "fleet.alert":
+      return { icon: Car, title: t("fleet.bell", { vehicle: n.data.vehicle ?? "" }), body: String(n.data.message ?? ""), tone: n.data.severity === "high" || n.data.severity === "critical" ? "alert" : "gold" };
     case "security.alert":
       return {
         icon: ShieldAlert,
