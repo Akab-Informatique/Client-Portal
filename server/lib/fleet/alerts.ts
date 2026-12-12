@@ -86,6 +86,15 @@ export async function evaluateVehicle(vehicleId: string, now: Date = new Date())
       .where(and(eq(schema.fleetAlerts.vehicleId, vehicleId), isNull(schema.fleetAlerts.endedAt)));
     return;
   }
+  // no active tracker left: nothing can confirm an alert any more, so the open ones close
+  const [tracker] = await d.select({ id: schema.fleetTrackers.id }).from(schema.fleetTrackers).where(and(eq(schema.fleetTrackers.vehicleId, vehicleId), eq(schema.fleetTrackers.active, true))).limit(1);
+  if (!tracker) {
+    await d
+      .update(schema.fleetAlerts)
+      .set({ endedAt: now, closeReason: "no_tracker" })
+      .where(and(eq(schema.fleetAlerts.vehicleId, vehicleId), isNull(schema.fleetAlerts.endedAt)));
+    return;
+  }
   const [state] = await d.select().from(schema.fleetState).where(eq(schema.fleetState.vehicleId, vehicleId)).limit(1);
   if (!state) return;
   const [settings, pipe, zoneRows, permits, openRows] = await Promise.all([
@@ -163,12 +172,10 @@ export async function fleetTick(now: Date = new Date()): Promise<void> {
       .from(schema.fleetVehicles)
       .innerJoin(schema.fleetTrackers, and(eq(schema.fleetTrackers.vehicleId, schema.fleetVehicles.id), eq(schema.fleetTrackers.active, true)))
       .where(eq(schema.fleetVehicles.active, true));
-    // vehicles turned off while an alert was still open: close them
-    const stale = await db()
-      .selectDistinct({ id: schema.fleetAlerts.vehicleId })
-      .from(schema.fleetAlerts)
-      .innerJoin(schema.fleetVehicles, eq(schema.fleetVehicles.id, schema.fleetAlerts.vehicleId))
-      .where(and(isNull(schema.fleetAlerts.endedAt), eq(schema.fleetVehicles.active, false)));
+    // vehicles turned off, or left with no active tracker, while an alert was still open: evaluate them so the alert can close
+    const openIds = await db().selectDistinct({ id: schema.fleetAlerts.vehicleId }).from(schema.fleetAlerts).where(isNull(schema.fleetAlerts.endedAt));
+    const tracked = new Set(rows.map((r) => r.id));
+    const stale = openIds.filter((r) => !tracked.has(r.id));
     for (const r of [...rows, ...stale]) {
       try {
         await evaluateVehicle(r.id, now);

@@ -25,7 +25,7 @@ export function isWorkTime(now: Date, cfg: WorkCfg): boolean {
 
 const ymd = (d: Date) => d.toISOString().slice(0, 10);
 
-/** Instant of a Québec wall-clock time (DST-safe: tries both offsets). */
+/** Instant of a QuÃ©bec wall-clock time (DST-safe: tries both offsets). */
 function localInstant(day: string, minutes: number): Date {
   const [y, m, d] = day.split("-").map(Number);
   for (const off of [4, 5]) {
@@ -59,4 +59,25 @@ export function offHoursSince(now: Date, cfg: WorkCfg): Date | null {
     cursor = new Date(cursor.getTime() - 86400000);
   }
   return localInstant(ymd(last), endMin);
+}
+
+/**
+ * The start of the next work window (work start - tolerance) strictly after now: the next Monday-Friday,
+ * non-holiday day (today included when it has not started yet). 30 days at most, then 24 h from now.
+ */
+export function nextWorkStart(now: Date, cfg: WorkCfg): Date {
+  const parts = FMT.formatToParts(now);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  let cursor = new Date(`${get("year")}-${get("month")}-${get("day")}T00:00:00Z`);
+  const startMin = Math.max(0, minutesOf(cfg.workStart) - cfg.toleranceMin);
+  for (let i = 0; i <= 30; i++) {
+    const day = ymd(cursor);
+    const dow = cursor.getUTCDay();
+    if (dow !== 0 && dow !== 6 && !holidaysBetween(day, day).has(day)) {
+      const t = localInstant(day, startMin);
+      if (t.getTime() > now.getTime()) return t;
+    }
+    cursor = new Date(cursor.getTime() + 86400000);
+  }
+  return new Date(now.getTime() + 86400000);
 }

@@ -303,7 +303,11 @@ export function createApp() {
       const fields = Array.isArray(err.cause) ? err.cause : undefined;
       return c.json({ error: err.message, ...(fields ? { fields } : {}) }, err.status);
     }
-    console.error("[api]", c.req.method, logPath(c.req.path), err);
+    // Flotte: database errors carry the query values (coordinates), so only the name or code is logged
+    if (c.req.path.startsWith("/api/fleet")) {
+      const x = err as { code?: unknown; name?: unknown } | null;
+      console.error("[api]", c.req.method, logPath(c.req.path), String(x?.code ?? x?.name ?? "error").slice(0, 40));
+    } else console.error("[api]", c.req.method, logPath(c.req.path), err);
     return c.json({ error: "server_error" }, 500);
   });
 

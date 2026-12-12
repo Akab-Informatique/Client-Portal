@@ -160,6 +160,19 @@ describe("fleet alerts (database)", () => {
     expect(await openAlerts(noTracker.v.id)).toHaveLength(0);
   });
 
+  it("an open alert of a vehicle left with no active tracker is closed by the tick as no_tracker", async () => {
+    const { v, ref } = await vehicle();
+    await dtcState(v.id, "P0600");
+    await alerts.evaluateVehicle(v.id, NOW);
+    expect(await openAlerts(v.id)).toHaveLength(1);
+    await db().update(schema.fleetTrackers).set({ active: false }).where(eq(schema.fleetTrackers.id, ref!.id));
+    await alerts.fleetTick(NOW);
+    const rows = await allAlerts(v.id);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].closeReason).toBe("no_tracker");
+    expect(rows[0].endedAt).not.toBeNull();
+  });
+
   it("purge keeps what is within retention / archive and drops the rest; once a day after 03:00", async () => {
     const { v, ref } = await vehicle();
     const day = (n: number) => new Date(NOW.getTime() - n * 86400000);

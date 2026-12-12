@@ -10,6 +10,8 @@ import { decodeIo } from "../lib/fleet/ioMap.ts";
 import { reconcileReceiver, receiverStatus } from "../lib/fleet/receiver.ts";
 import { getFleetSettings, saveFleetSettings } from "../lib/fleet/settings.ts";
 import { usersWith } from "../lib/notify.ts";
+import { pipelineSettings } from "../lib/pipeline.ts";
+import { nextWorkStart } from "../lib/fleet/workHours.ts";
 import { body, zUuid } from "../lib/validate.ts";
 
 /**
@@ -62,6 +64,10 @@ const vehicleBase = {
   active: z.boolean(),
 };
 const zVehicleCreate = z.object(vehicleBase).partial().required({ name: true });
+/** A home is a point: both coordinates or none. */
+const homePair = (lat: number | null | undefined, lon: number | null | undefined) => {
+  if ((lat == null) !== (lon == null)) throw bad("home_incomplete");
+};
 const zVehiclePatch = z.object(vehicleBase).partial();
 const zTrackerBase = {
   vehicleId: zUuid,
@@ -160,7 +166,13 @@ export const fleetRoutes = new Hono<AppEnv>()
           permit: p ? { id: p.id, kind: p.kind, endsAt: p.endsAt.toISOString() } : null,
         };
       }),
-      zones,
+      zones: [
+        ...zones,
+        // each active vehicle's home is drawn as a zone of its own kind
+        ...vehicles
+          .filter((v) => v.active && v.homeLat != null && v.homeLon != null)
+          .map((v) => ({ id: `home:${v.id}`, name: v.name, lat: v.homeLat!, lon: v.homeLon!, radiusM: v.homeRadiusM, active: true, kind: "home" as const })),
+      ],
       settings: publicSettings(settings),
     });
   })
@@ -274,17 +286,26 @@ export const fleetRoutes = new Hono<AppEnv>()
     const [a] = await db().select().from(schema.fleetAlerts).where(eq(schema.fleetAlerts.id, id));
     if (!a) throw bad("not_found", 404);
     if (a.type !== "off_zone" || a.endedAt) throw bad("alert_not_allowable", 409);
-    await db()
-      .update(schema.fleetAlerts)
-      .set({ endedAt: new Date(), closeReason: `allowed:${reason}` })
-      .where(and(eq(schema.fleetAlerts.id, id), isNull(schema.fleetAlerts.endedAt)));
+    const now = new Date();
+    // closing alone would reopen within a minute: a period permit until the next work start goes with it
+    const [fs, pipe] = await Promise.all([getFleetSettings(), pipelineSettings()]);
+    const until = nextWorkStart(now, { workStart: pipe.workStart, workEnd: pipe.workEnd, toleranceMin: fs.toleranceMin });
+    const [permit] = await db().transaction(async (tx) => {
+      await tx
+        .update(schema.fleetAlerts)
+        .set({ endedAt: now, closeReason: `allowed:${reason}` })
+        .where(and(eq(schema.fleetAlerts.id, id), isNull(schema.fleetAlerts.endedAt)));
+      return tx.insert(schema.fleetPermits).values({ vehicleId: a.vehicleId, kind: "period", startsAt: now, endsAt: until, reason, createdBy: actor(c) }).returning();
+    });
     await audit(actor(c), "fleet.alert_allowed", id, { vehicleId: a.vehicleId, reason });
+    await audit(actor(c), "fleet.permit_created", permit!.id, { vehicleId: a.vehicleId, kind: "period", via: "alert_allowed" });
     return c.json({ ok: true });
   })
 
   // ---- vehicles ----
   .post("/vehicles", manage, async (c) => {
     const p = await body(c, zVehicleCreate);
+    homePair(p.homeLat, p.homeLon);
     await checkDriver(p.driverUserId);
     const [row] = await db().insert(schema.fleetVehicles).values(p).returning();
     await audit(actor(c), "fleet.vehicle_created", row!.id, { name: row!.name });
@@ -294,6 +315,11 @@ export const fleetRoutes = new Hono<AppEnv>()
     const id = idOf(c);
     const p = await body(c, zVehiclePatch);
     if (!Object.keys(p).length) throw bad("nothing_to_change");
+    if (p.homeLat !== undefined || p.homeLon !== undefined) {
+      const [cur] = await db().select({ lat: schema.fleetVehicles.homeLat, lon: schema.fleetVehicles.homeLon }).from(schema.fleetVehicles).where(eq(schema.fleetVehicles.id, id));
+      if (!cur) throw bad("not_found", 404);
+      homePair(p.homeLat !== undefined ? p.homeLat : cur.lat, p.homeLon !== undefined ? p.homeLon : cur.lon);
+    }
     await checkDriver(p.driverUserId);
     const [row] = await db().update(schema.fleetVehicles).set(p).where(eq(schema.fleetVehicles.id, id)).returning();
     if (!row) throw bad("not_found", 404);

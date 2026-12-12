@@ -9,7 +9,9 @@ const { seed } = await import("../server/db/seed.ts");
 const { createApp } = await import("../server/app.ts");
 const { eq, and, like } = await import("drizzle-orm");
 const { resetRateLimit } = await import("../server/lib/http.ts");
-const { ingestRecords } = await import("../server/lib/fleet/ingest.ts");
+const { ingestRecords, ingestHooks } = await import("../server/lib/fleet/ingest.ts");
+const { evaluateVehicle } = await import("../server/lib/fleet/alerts.ts");
+ingestHooks.afterIngest = null; // evaluation is driven by hand here
 
 let app: ReturnType<typeof createApp>;
 const PASSWORD = "akab-dev-password";
@@ -372,5 +374,65 @@ describe("Flotte API: alerts, settings, receiver, audit", () => {
       expect(s, r.action).not.toMatch(/"(lat|lon|homeLat|homeLon|radiusM)"/);
       expect(s, r.action).not.toMatch(/46\.\d|73\.\d/);
     }
+  });
+
+  it("a vehicle whose records have no fix has a null position in the overview; a home is drawn as a zone", async () => {
+    const v = await newVehicle({ homeLat: 46.3, homeLon: -73.3, homeRadiusM: 120 });
+    const t = await newTracker(v.id);
+    await ingestRecords({ id: t.id, vehicleId: v.id, imei: t.imei }, [rec(new Date(), { lat: 0, lon: 0, satellites: 0, gpsValid: false })], { ip: "10.0.0.9" });
+    const ov = (await call("GET", "/api/fleet/overview", { cookie: admin })).json;
+    const row = ov.vehicles.find((x: any) => x.id === v.id);
+    expect(row.state).not.toBeNull();
+    expect(row.state.lat).toBeNull();
+    expect(row.state.lon).toBeNull();
+    expect(ov.zones.find((z: any) => z.id === `home:${v.id}`)).toMatchObject({ kind: "home", lat: 46.3, lon: -73.3, radiusM: 120 });
+    const off = await newVehicle({ homeLat: 46.4, homeLon: -73.4 });
+    await call("PATCH", `/api/fleet/vehicles/${off.id}`, { cookie: admin, body: { active: false } });
+    expect((await call("GET", "/api/fleet/overview", { cookie: admin })).json.zones.some((z: any) => z.id === `home:${off.id}`)).toBe(false);
+  });
+
+  it("a home needs both coordinates or none (create and patch, against the stored row)", async () => {
+    const mk = (body: Record<string, unknown>) => call("POST", "/api/fleet/vehicles", { cookie: admin, body: { name: `H${++n}`, ...body } });
+    expect((await mk({ homeLat: 46 })).json.error).toBe("home_incomplete");
+    expect((await mk({ homeLon: -73 })).status).toBe(400);
+    expect((await mk({ homeLat: 46, homeLon: -73 })).status).toBe(201);
+    expect((await mk({ homeLat: null, homeLon: null })).status).toBe(201);
+    const none = await newVehicle();
+    expect((await call("PATCH", `/api/fleet/vehicles/${none.id}`, { cookie: admin, body: { homeLat: 46 } })).json.error).toBe("home_incomplete");
+    const full = await newVehicle({ homeLat: 46, homeLon: -73 });
+    expect((await call("PATCH", `/api/fleet/vehicles/${full.id}`, { cookie: admin, body: { homeLat: null } })).status).toBe(400);
+    expect((await call("PATCH", `/api/fleet/vehicles/${full.id}`, { cookie: admin, body: { homeLat: 47 } })).status).toBe(200);
+    expect((await call("PATCH", `/api/fleet/vehicles/${full.id}`, { cookie: admin, body: { homeLat: null, homeLon: null } })).status).toBe(200);
+  });
+
+  it("allowing an off-zone alert after the fact also creates a period permit until the next work start, so it does not come back", async () => {
+    const v = await newVehicle();
+    await newTracker(v.id);
+    const t0 = new Date();
+    await db().insert(schema.fleetState).values({ vehicleId: v.id, ts: t0, receivedAt: t0, lat: 46.5, lon: -73.5, outsideSince: new Date("2020-01-01T00:00:00Z") });
+    const [off] = await db().insert(schema.fleetAlerts).values({ vehicleId: v.id, type: "off_zone", severity: "high", startedAt: t0 }).returning();
+    expect((await call("POST", `/api/fleet/alerts/${off!.id}/allow`, { cookie: admin, body: { reason: "Livraison" } })).status).toBe(200);
+    const permits = await db().select().from(schema.fleetPermits).where(eq(schema.fleetPermits.vehicleId, v.id));
+    expect(permits).toHaveLength(1);
+    const p = permits[0]!;
+    const [me] = await db().select().from(schema.users).where(eq(schema.users.email, "admin@akab.local"));
+    expect(p).toMatchObject({ kind: "period", reason: "Livraison", createdBy: me!.id, canceledAt: null });
+    expect(p.endsAt.getTime()).toBeGreaterThan(Date.now());
+    const audits = await db().select().from(schema.auditLog).where(eq(schema.auditLog.target, p.id));
+    expect(audits.some((a) => a.action === "fleet.permit_created")).toBe(true);
+    const setState = (at: Date) => db().update(schema.fleetState).set({ receivedAt: at, ts: at }).where(eq(schema.fleetState.vehicleId, v.id));
+    const offZone = async () => (await db().select().from(schema.fleetAlerts).where(and(eq(schema.fleetAlerts.vehicleId, v.id), eq(schema.fleetAlerts.type, "off_zone"))));
+    // just before the permit ends: still off hours, still outside, no new alert
+    const before = new Date(p.endsAt.getTime() - 60_000);
+    await setState(before);
+    await evaluateVehicle(v.id, before);
+    expect(await offZone()).toHaveLength(1);
+    // that evening, the vehicle still outside: the alert comes back
+    const evening = new Date(p.endsAt.getTime() + 12 * 3_600_000);
+    await setState(evening);
+    await evaluateVehicle(v.id, evening);
+    const rows = await offZone();
+    expect(rows).toHaveLength(2);
+    expect(rows.filter((r) => !r.endedAt)).toHaveLength(1);
   });
 });

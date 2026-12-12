@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decodeIo } from "../server/lib/fleet/ioMap";
 import { haversineM, inZone, inAnyZone } from "../server/lib/fleet/geo";
-import { isWorkTime, offHoursSince } from "../server/lib/fleet/workHours";
+import { isWorkTime, nextWorkStart, offHoursSince } from "../server/lib/fleet/workHours";
 import { segmentTrips, type Pt } from "../server/lib/fleet/trips";
 
 describe("decodeIo", () => {
@@ -94,6 +94,14 @@ describe("work hours", () => {
     // Tuesday 2027-06-29 noon after Monday... use Tuesday after the Monday holiday 2027-06-24? (Thu) -> check Fri 2027-06-25 ok;
     // Saint-Jean 2027-06-24 is a Thursday: noon Thursday is off, window began Wednesday 17:45
     expect(offHoursSince(new Date("2027-06-24T16:00:00Z"), cfg)?.getTime()).toBe(new Date("2027-06-23T21:45:00Z").getTime());
+  });
+  it("nextWorkStart: the next work day's start less the tolerance, weekends and holidays skipped", () => {
+    const sat = new Date("2026-12-12T20:00:00Z");
+    expect(nextWorkStart(sat, cfg).getTime()).toBe(w("07:15", "2026-12-14").getTime()); // Monday 08:00 - 45 min
+    expect(nextWorkStart(w("19:00", "2026-12-10"), cfg).getTime()).toBe(w("07:15", "2026-12-11").getTime());
+    expect(nextWorkStart(w("05:00", "2026-12-10"), cfg).getTime()).toBe(w("07:15", "2026-12-10").getTime()); // same day, not started yet
+    // Good Friday 2027-03-26 and Easter Monday 2027-03-29 are holidays: Thursday evening -> Tuesday
+    expect(nextWorkStart(new Date("2027-03-25T23:00:00Z"), cfg).getTime()).toBe(new Date("2027-03-30T11:15:00Z").getTime());
   });
   it("Easter stretch: Good Friday to Easter Monday", () => {
     // Thursday 2027-03-25 17:45 EDT = 21:45Z is the last work minute before Good Friday 2027-03-26
