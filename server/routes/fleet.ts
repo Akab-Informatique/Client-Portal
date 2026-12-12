@@ -165,6 +165,12 @@ export const fleetRoutes = new Hono<AppEnv>()
     });
   })
 
+  // active staff for the driver select (id + name only)
+  .get("/staff", manage, async (c) => {
+    const rows = await db().select({ id: schema.users.id, name: schema.users.name }).from(schema.users).where(and(eq(schema.users.kind, "staff"), eq(schema.users.active, true))).orderBy(asc(schema.users.name));
+    return c.json(rows);
+  })
+
   // full vehicle rows with their trackers (the admin forms)
   .get("/vehicles", async (c) => {
     const [vehicles, trackers] = await Promise.all([
@@ -211,7 +217,7 @@ export const fleetRoutes = new Hono<AppEnv>()
         .orderBy(asc(schema.fleetPositions.ts)),
       d.select().from(schema.fleetDaily).where(eq(schema.fleetDaily.vehicleId, id)).orderBy(desc(schema.fleetDaily.day)).limit(30),
     ]);
-    const values = (st?.values ?? {}) as Record<string, { value?: unknown }>;
+    const values = (st?.values ?? {}) as Record<string, { value?: unknown; unit?: string; at?: string }>;
     const buckets = new Map<number, { ts: string; soc: number }>();
     for (const r of soc) {
       const v = Number((r.io as Record<string, number>)["411"]);

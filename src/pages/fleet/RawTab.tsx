@@ -36,7 +36,7 @@ export function RawTab({ vehicleId }: { vehicleId: string }) {
                   <span className="tabular-nums text-muted-foreground">
                     {r.lat.toFixed(5)}, {r.lon.toFixed(5)}
                   </span>
-                  {r.speedKmh != null && <span className="tabular-nums text-muted-foreground">{r.speedKmh} km/h</span>}
+                  {r.speedKmh != null && <span className="tabular-nums text-muted-foreground">{t("fleet.list.speed", { speed: r.speedKmh })}</span>}
                   {!r.gpsValid && <span className="text-amber-400">{t("fleet.raw.gpsInvalid")}</span>}
                   {r.tsFixed && <span className="text-amber-400">{t("fleet.raw.fixedTime")}</span>}
                 </div>

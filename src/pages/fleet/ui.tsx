@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ApiError, api } from "@/lib/api";
+import { currentLocale } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { Staff } from "./types";
 
@@ -30,7 +31,7 @@ export function useFleetMutation<A, R>(fn: (a: A) => Promise<R>, opts: { ok?: st
   });
 }
 
-export const useStaff = () => useQuery({ queryKey: ["fleet", "staff"], queryFn: () => api.get<Staff[]>("/quotes/staff"), staleTime: 5 * 60_000 });
+export const useStaff = () => useQuery({ queryKey: ["fleet", "staff"], queryFn: () => api.get<Staff[]>("/fleet/staff"), staleTime: 5 * 60_000 });
 
 export function Field({ label, help, children, className }: { label: string; help?: string; children: ReactNode; className?: string }) {
   return (
@@ -87,3 +88,29 @@ export function CheckRow({ checked, onChange, label, help, disabled }: { checked
     </label>
   );
 }
+
+const QC = "America/Toronto";
+/** Québec wall-clock now as a datetime-local value (YYYY-MM-DDTHH:mm), shifted by plusMs. */
+export function quebecLocalInput(plusMs = 0): string {
+  return new Intl.DateTimeFormat("sv-SE", { timeZone: QC, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(Date.now() + plusMs)).replace(" ", "T");
+}
+const offsetMin = (ms: number) => {
+  const part = new Intl.DateTimeFormat("en-US", { timeZone: QC, timeZoneName: "longOffset" }).formatToParts(new Date(ms)).find((p) => p.type === "timeZoneName")?.value ?? "GMT";
+  const m = /GMT([+-])(\d\d):(\d\d)/.exec(part);
+  return m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 0;
+};
+/** A datetime-local value read as Québec time, as an ISO instant. */
+export function quebecToIso(v: string): string {
+  const [d = "", tm = ""] = v.split("T");
+  const [y, mo, da] = d.split("-").map(Number) as [number, number, number];
+  const [hh, mi] = tm.split(":").map(Number) as [number, number];
+  const guess = Date.UTC(y, mo - 1, da, hh, mi);
+  const first = guess - offsetMin(guess) * 60_000;
+  return new Date(guess - offsetMin(first) * 60_000).toISOString();
+}
+/** Date and time of an instant, always in Québec time. */
+export const quebecDateTime = (iso: string) => new Intl.DateTimeFormat(currentLocale() === "en" ? "en-CA" : "fr-CA", { dateStyle: "medium", timeStyle: "short", timeZone: QC }).format(new Date(iso));
+
+const UNIT_KEY: Record<string, string> = { V: "volt", km: "km", "km/h": "kmh", "%": "pct" };
+/** A unit coming from the server, through i18n. */
+export const unitLabel = (t: (k: string) => string, unit: string) => (UNIT_KEY[unit] ? t(`fleet.units.${UNIT_KEY[unit]}`) : unit);

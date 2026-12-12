@@ -34,7 +34,7 @@ export function FleetPage() {
     for (const [k, v] of Object.entries(patch)) v == null ? next.delete(k) : next.set(k, v);
     setParams(next, { replace: true });
   };
-  const socThreshold = Number((q.data?.settings as { socPct?: number } | undefined)?.socPct ?? 20);
+  const socThreshold = q.data?.settings.socPct ?? 20;
   const openVehicle = vehicles.find((v) => v.id === vehicleId);
   const counts = useMemo(() => {
     const active = vehicles.filter((v) => v.active);

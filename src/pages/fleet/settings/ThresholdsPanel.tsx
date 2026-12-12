@@ -26,16 +26,26 @@ export function ThresholdsPanel() {
   const { t } = useTranslation();
   const q = useQuery({ queryKey: ["fleet", "settings"], queryFn: () => api.get<{ settings: FleetSettings }>("/fleet/settings") });
   const [s, setS] = useState<FleetSettings | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const edit = (n: FleetSettings) => {
+    setDirty(true);
+    setS(n);
+  };
+  // follow the saved values until the user starts editing
   useEffect(() => {
-    if (q.data && !s) setS(q.data.settings);
-  }, [q.data, s]);
+    if (q.data && !dirty) setS(q.data.settings);
+  }, [q.data, dirty]);
   const save = useFleetMutation(
     () => {
       const { receiverEnabled: _r, ...rest } = s!;
       void _r;
       return api.put<{ settings: FleetSettings }>("/fleet/settings", { toleranceMin: rest.toleranceMin, offZoneMin: rest.offZoneMin, silenceHours: rest.silenceHours, socPct: rest.socPct, v12Volts: rest.v12Volts, retentionDays: rest.retentionDays, archiveDays: rest.archiveDays, channels: { email: rest.channels.email, teams: rest.channels.teams } });
     },
-    { ok: "fleet.set.thresholds.saved", after: (r) => setS(r.settings) },
+    { ok: "fleet.set.thresholds.saved", after: (r) => {
+        setDirty(false);
+        setS(r.settings);
+      },
+    },
   );
   if (!s)
     return (
@@ -46,7 +56,7 @@ export function ThresholdsPanel() {
     );
   const num = (k: Num, min: number, max: number, step?: number) => (
     <Field key={k} label={t(`fleet.set.thresholds.${k}`)} help={t(`fleet.set.thresholds.${k === "toleranceMin" ? "toleranceHelp" : k === "offZoneMin" ? "offZoneHelp" : k === "silenceHours" ? "silenceHelp" : k === "socPct" ? "socHelp" : k === "v12Volts" ? "v12Help" : k === "retentionDays" ? "retentionHelp" : "archiveHelp"}`)}>
-      <Input type="number" min={min} max={max} step={step} value={s[k]} onChange={(e) => setS({ ...s, [k]: Number(e.target.value) })} className="max-w-40" />
+      <Input type="number" min={min} max={max} step={step} value={s[k]} onChange={(e) => edit({ ...s, [k]: Number(e.target.value) })} className="max-w-40" />
     </Field>
   );
   const bad = [...NUMS, ...KEEP].some(({ key, min, max }) => !(s[key] >= min && s[key] <= max));
@@ -63,8 +73,8 @@ export function ThresholdsPanel() {
           <p className="text-xs text-muted-foreground">{t("fleet.set.thresholds.channelsHelp")}</p>
         </div>
         <CheckRow checked disabled onChange={() => undefined} label={t("fleet.set.thresholds.bellAlways")} />
-        <CheckRow checked={s.channels.email} onChange={(v) => setS({ ...s, channels: { ...s.channels, email: v } })} label={t("fleet.set.thresholds.email")} />
-        <CheckRow checked={s.channels.teams} onChange={(v) => setS({ ...s, channels: { ...s.channels, teams: v } })} label={t("fleet.set.thresholds.teams")} />
+        <CheckRow checked={s.channels.email} onChange={(v) => edit({ ...s, channels: { ...s.channels, email: v } })} label={t("fleet.set.thresholds.email")} />
+        <CheckRow checked={s.channels.teams} onChange={(v) => edit({ ...s, channels: { ...s.channels, teams: v } })} label={t("fleet.set.thresholds.teams")} />
       </section>
       <section className="space-y-4">
         <h3 className="font-display font-semibold">{t("fleet.set.thresholds.retentionTitle")}</h3>

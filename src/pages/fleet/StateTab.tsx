@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
 import { api } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
+import { unitLabel } from "./ui";
 import type { StateData, StateValue } from "./types";
 
 const ORDER = ["vehicleVoltageV", "externalVoltageV", "batteryVoltageV", "ignition", "movement", "obdSpeedKmh", "odometerKm", "socPct", "chargeState", "sohPct", "hvBatteryVoltageV", "dtcCount", "gsmSignal", "unplugged"];
@@ -26,7 +27,7 @@ function SocChart({ series, threshold }: { series: StateData["socSeries7d"]; thr
           <g key={g}>
             <line x1={L} x2={W - 6} y1={y(g)} y2={y(g)} stroke="currentColor" strokeOpacity="0.12" />
             <text x={L - 6} y={y(g) + 4} textAnchor="end" className="fill-muted-foreground" fontSize="10">
-              {g} %
+              {t("fleet.units.pctValue", { n: g })}
             </text>
           </g>
         ))}
@@ -55,12 +56,12 @@ function show(v: StateValue, t: (k: string) => string): string {
   const x = v.value;
   if (typeof x === "boolean") return x ? t("fleet.common.yes") : t("fleet.common.no");
   if (Array.isArray(x)) return x.join(", ");
-  if (typeof x === "number") return `${Number.isInteger(x) ? x : x.toFixed(2)}${v.unit ? ` ${v.unit}` : ""}`;
+  if (typeof x === "number") return `${Number.isInteger(x) ? x : x.toFixed(2)}${v.unit ? ` ${unitLabel(t, v.unit)}` : ""}`;
   return String(x ?? "");
 }
 
 /** Latest OBD values, error codes and the 7-day battery charge chart. */
-export function StateTab({ vehicleId, ev, receivedAt, socThreshold }: { vehicleId: string; ev: boolean; receivedAt: string | null; socThreshold: number }) {
+export function StateTab({ vehicleId, ev, socThreshold }: { vehicleId: string; ev: boolean; socThreshold: number }) {
   const { t } = useTranslation();
   const q = useQuery({ queryKey: ["fleet", "state", vehicleId], queryFn: () => api.get<StateData>(`/fleet/vehicles/${vehicleId}/state`), refetchInterval: 30_000 });
   if (q.isLoading)
@@ -77,7 +78,6 @@ export function StateTab({ vehicleId, ev, receivedAt, socThreshold }: { vehicleI
     <div className="space-y-6">
       <section>
         <h3 className="font-display text-base font-semibold">{t("fleet.stateTab.valuesTitle")}</h3>
-        {receivedAt && <p className="text-xs text-muted-foreground">{t("fleet.stateTab.updatedAt", { when: relativeTime(receivedAt) })}</p>}
         {rows.length === 0 ? (
           <p className="mt-2 rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">{t("fleet.stateTab.never")}</p>
         ) : (
@@ -86,6 +86,7 @@ export function StateTab({ vehicleId, ev, receivedAt, socThreshold }: { vehicleI
               <div key={k} className="rounded-xl border border-border bg-card/60 px-3 py-2">
                 <dt className="text-xs text-muted-foreground">{t(`fleet.stateTab.keys.${k}`)}</dt>
                 <dd className="font-display text-lg font-semibold tabular-nums">{show(d.values[k]!, t)}</dd>
+                {d.values[k]!.at && <dd className="text-xs text-muted-foreground">{t("fleet.stateTab.readAt", { when: relativeTime(d.values[k]!.at!) })}</dd>}
               </div>
             ))}
           </dl>

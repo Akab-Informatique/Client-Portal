@@ -6,13 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api } from "@/lib/api";
-import { dateTime, relativeTime } from "@/lib/format";
+import { relativeTime } from "@/lib/format";
 import { AlertsTab } from "./AlertsTab";
 import { PermitDialog } from "./PermitDialog";
 import { RawTab } from "./RawTab";
 import { StateTab } from "./StateTab";
 import { TripsTab } from "./TripsTab";
-import { Confirm, useAsk, useFleetMutation } from "./ui";
+import { Confirm, quebecDateTime, useAsk, useFleetMutation } from "./ui";
 import type { MapVehicle, Permit, Zone } from "./types";
 
 export type SheetTab = "trips" | "state" | "alerts" | "raw";
@@ -68,7 +68,7 @@ export function VehicleSheet({ vehicle, zones, canManage, socThreshold, tab, onT
               {live.map((p) => (
                 <div key={p.id} className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-sm">
                   <div className="min-w-0 flex-1">
-                    <p className="font-medium">{t(p.kind === "period" ? "fleet.sheet.permitPeriod" : "fleet.sheet.permitPlace", { when: dateTime(p.endsAt) })}</p>
+                    <p className="font-medium">{t(p.kind === "period" ? "fleet.sheet.permitPeriod" : "fleet.sheet.permitPlace", { when: quebecDateTime(p.endsAt) })}</p>
                     <p className="text-xs text-muted-foreground">{t("fleet.sheet.permitReason", { reason: p.reason })}</p>
                   </div>
                   {canManage && (
@@ -92,7 +92,7 @@ export function VehicleSheet({ vehicle, zones, canManage, socThreshold, tab, onT
             ))}
           </TabsList>
           <TabsContent value="trips">{current === "trips" && <TripsTab vehicleId={vehicle.id} zones={zones} />}</TabsContent>
-          <TabsContent value="state">{current === "state" && <StateTab vehicleId={vehicle.id} ev={vehicle.ev} receivedAt={vehicle.state?.receivedAt ?? null} socThreshold={socThreshold} />}</TabsContent>
+          <TabsContent value="state">{current === "state" && <StateTab vehicleId={vehicle.id} ev={vehicle.ev} socThreshold={socThreshold} />}</TabsContent>
           <TabsContent value="alerts">{current === "alerts" && <AlertsTab vehicleId={vehicle.id} canManage={canManage} />}</TabsContent>
           <TabsContent value="raw">{current === "raw" && <RawTab vehicleId={vehicle.id} />}</TabsContent>
         </Tabs>

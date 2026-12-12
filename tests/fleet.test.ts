@@ -278,6 +278,15 @@ describe("Flotte API: reads", () => {
     expect(d2.json.trips.some((x: any) => x.km === 12)).toBe(false);
   });
 
+  it("staff list for the driver select: active staff, id and name only, manage only", async () => {
+    const r = await call("GET", "/api/fleet/staff", { cookie: admin });
+    expect(r.status).toBe(200);
+    expect(r.json.length).toBeGreaterThan(0);
+    for (const u of r.json) expect(Object.keys(u).sort()).toEqual(["id", "name"]);
+    expect(r.json.some((u: any) => u.id === techId)).toBe(true);
+    expect((await call("GET", "/api/fleet/staff", { cookie: tech })).status).toBe(403);
+  });
+
   it("state, alerts and raw", async () => {
     const v = await newVehicle({ ev: true });
     const t = await newTracker(v.id);
@@ -287,6 +296,7 @@ describe("Flotte API: reads", () => {
     const st = await call("GET", `/api/fleet/vehicles/${v.id}/state`, { cookie: admin });
     expect(st.status).toBe(200);
     expect(st.json.values.socPct.value).toBe(55);
+    expect(new Date(st.json.values.socPct.at).getTime()).not.toBeNaN();
     expect(st.json.unknown).toEqual(expect.arrayContaining([{ id: 999, value: 7 }]));
     expect(Array.isArray(st.json.dtc)).toBe(true);
     expect(st.json.socSeries7d.length).toBeGreaterThanOrEqual(3);

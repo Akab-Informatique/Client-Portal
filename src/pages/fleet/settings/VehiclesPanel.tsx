@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, MapPinOff, Pencil, Plus, Trash2, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -69,6 +69,7 @@ function VehicleForm({ vehicle, onClose }: { vehicle: VehicleFull | null; onClos
   const { t } = useTranslation();
   const [d, setD] = useState<Draft>(vehicle ? draftOf(vehicle) : blank);
   const staff = useStaff();
+  const qc = useQueryClient();
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((x) => ({ ...x, [k]: v }));
   const save = useFleetMutation(
     async () => {
@@ -87,10 +88,15 @@ function VehicleForm({ vehicle, onClose }: { vehicle: VehicleFull | null; onClos
         notes: d.notes.trim(),
         active: d.active,
       };
-      if (d.id) return api.patch(`/fleet/vehicles/${d.id}`, body);
-      const r = await api.post<{ vehicle: { id: string } }>("/fleet/vehicles", body);
-      if (d.imei) await api.post("/fleet/trackers", { vehicleId: r.vehicle.id, imei: d.imei });
-      return r;
+      let id = d.id;
+      if (id) await api.patch(`/fleet/vehicles/${id}`, body);
+      else {
+        id = (await api.post<{ vehicle: { id: string } }>("/fleet/vehicles", body)).vehicle.id;
+        // keep the new id: if the tracker fails below, a retry only adds the tracker
+        setD((x) => ({ ...x, id }));
+        void qc.invalidateQueries({ queryKey: ["fleet"] });
+      }
+      if (!vehicle && d.imei) await api.post("/fleet/trackers", { vehicleId: id, imei: d.imei });
     },
     { ok: vehicle ? "fleet.common.saved" : "fleet.set.vehicles.created", after: onClose },
   );
@@ -122,6 +128,7 @@ function VehicleForm({ vehicle, onClose }: { vehicle: VehicleFull | null; onClos
           <Field label={t("fleet.set.vehicles.driver")} help={t("fleet.set.vehicles.driverHelp")}>
             <select className={selectClass} value={d.driverUserId} onChange={(e) => set("driverUserId", e.target.value)}>
               <option value="">{t("fleet.set.vehicles.driverNone")}</option>
+              {d.driverUserId && !(staff.data ?? []).some((u) => u.id === d.driverUserId) && <option value={d.driverUserId}>{t("fleet.set.vehicles.driverInactive")}</option>}
               {(staff.data ?? []).map((u) => (
                 <option key={u.id} value={u.id}>
                   {u.name}
@@ -227,7 +234,7 @@ export function VehiclesPanel() {
               </div>
               <p className="flex items-center gap-1 text-sm">
                 <UserRound className="size-4 text-muted-foreground" />
-                {v.driverUserId ? nameOf.get(v.driverUserId) ?? "" : t("fleet.set.vehicles.noDriver")}
+                {v.driverUserId ? nameOf.get(v.driverUserId) ?? t("fleet.set.vehicles.driverInactive") : t("fleet.set.vehicles.noDriver")}
               </p>
               <p className="text-xs text-muted-foreground">{v.homeLat != null ? t("fleet.set.vehicles.homeSet", { radius: v.homeRadiusM }) : t("fleet.set.vehicles.noHome")}</p>
               <p className="font-mono text-xs text-muted-foreground">{v.trackers.length ? v.trackers.map((x) => x.imei).join(", ") : t("fleet.set.vehicles.noTracker")}</p>

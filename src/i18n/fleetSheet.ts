@@ -1,5 +1,6 @@
 /** Texts of the Flotte vehicle sheet, permits and settings (merged into `fleet` by ./fleet.ts). */
 export const moreFr = {
+  units: { volt: "V", km: "km", kmh: "km/h", pct: "%", pctValue: "{{n}} %" },
   common: { save: "Enregistrer", cancel: "Annuler", delete: "Supprimer", add: "Ajouter", edit: "Modifier", close: "Fermer", yes: "Oui", no: "Non", saved: "Enregistré.", deleted: "Supprimé." },
   errors: {
     imei_taken: "Ce numéro IMEI est déjà utilisé par un autre traceur.",
@@ -40,9 +41,9 @@ export const moreFr = {
   },
   stateTab: {
     never: "Aucune donnée reçue de ce véhicule pour l'instant.",
-    updatedAt: "Dernier message du traceur {{when}}",
+    readAt: "lu {{when}}",
     valuesTitle: "Dernières valeurs lues",
-    valuesCaption: "Ce sont les dernières valeurs envoyées par le traceur, au moment de son dernier message. Une valeur absente n'a simplement pas été envoyée.",
+    valuesCaption: "Ce sont les dernières valeurs envoyées par le traceur. L'heure sous chaque valeur dit quand elle a été lue ; une valeur absente n'a simplement pas été envoyée.",
     keys: {
       externalVoltageV: "Tension de la prise OBD",
       vehicleVoltageV: "Batterie 12 V du véhicule",
@@ -100,6 +101,7 @@ export const moreFr = {
   permit: {
     title: "Autoriser la sortie de {{name}}",
     description: "Pendant la permission, aucune alerte hors zone ni de silence pour ce véhicule.",
+    tzHint: "Les heures sont en heure du Québec.",
     kindPeriod: "Une période",
     kindPlace: "Un lieu temporaire",
     periodHelp: "Tout endroit est permis entre le début et la fin (par exemple samedi de 8 h à 18 h).",
@@ -142,6 +144,7 @@ export const moreFr = {
       evHelp: "Active le suivi de la charge de la batterie et l'alerte « batterie basse ».",
       driver: "Conducteur",
       driverNone: "Aucun",
+      driverInactive: "(inactif)",
       driverHelp: "Un employé actif. Sert à savoir qui conduit, rien d'autre.",
       notes: "Notes",
       active: "Véhicule actif",
@@ -238,6 +241,7 @@ export const moreFr = {
 };
 
 export const moreEn = {
+  units: { volt: "V", km: "km", kmh: "km/h", pct: "%", pctValue: "{{n}} %" },
   common: { save: "Save", cancel: "Cancel", delete: "Delete", add: "Add", edit: "Edit", close: "Close", yes: "Yes", no: "No", saved: "Saved.", deleted: "Deleted." },
   errors: {
     imei_taken: "This IMEI is already used by another tracker.",
@@ -278,9 +282,9 @@ export const moreEn = {
   },
   stateTab: {
     never: "No data received from this vehicle yet.",
-    updatedAt: "Tracker's last message {{when}}",
+    readAt: "read {{when}}",
     valuesTitle: "Latest values read",
-    valuesCaption: "These are the latest values the tracker sent, as of its last message. A missing value simply was not sent.",
+    valuesCaption: "These are the latest values the tracker sent. The time under each value says when it was read; a missing value simply was not sent.",
     keys: {
       externalVoltageV: "OBD socket voltage",
       vehicleVoltageV: "Vehicle 12 V battery",
@@ -338,6 +342,7 @@ export const moreEn = {
   permit: {
     title: "Allow an exit for {{name}}",
     description: "During the permit, no off-zone or silence alert for this vehicle.",
+    tzHint: "Times are Québec time.",
     kindPeriod: "A period",
     kindPlace: "A temporary place",
     periodHelp: "Anywhere is allowed between the start and the end (for example Saturday 8 am to 6 pm).",
@@ -380,6 +385,7 @@ export const moreEn = {
       evHelp: "Turns on battery charge tracking and the \"low battery\" alert.",
       driver: "Driver",
       driverNone: "None",
+      driverInactive: "(inactive)",
       driverHelp: "An active employee. Only used to know who drives, nothing else.",
       notes: "Notes",
       active: "Vehicle active",

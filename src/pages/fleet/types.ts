@@ -13,7 +13,7 @@ export type MapVehicle = {
   permit: { id: string; kind: string; endsAt: string } | null;
 };
 export type Zone = { id?: string; name: string; lat: number; lon: number; radiusM: number; active?: boolean; kind?: "office" | "home" };
-export type Overview = { vehicles: MapVehicle[]; zones: Zone[]; settings: Record<string, unknown> };
+export type Overview = { vehicles: MapVehicle[]; zones: Zone[]; settings: Partial<FleetSettings> };
 export type LatLon = { lat: number; lon: number };
 
 export type VehicleTone = "moving" | "stopped" | "alert";
@@ -52,7 +52,7 @@ export type VehicleFull = {
 };
 export type Trip = { id: string; startedAt: string; endedAt: string | null; km: number; durationS: number; maxSpeedKmh: number };
 export type DayData = { trips: Trip[]; points: { ts: string; lat: number; lon: number; speedKmh: number }[] };
-export type StateValue = { value?: number | string | boolean | string[]; unit?: string };
+export type StateValue = { value?: number | string | boolean | string[]; unit?: string; at?: string };
 export type StateData = { values: Record<string, StateValue>; unknown: { id: number; value: number | string }[]; dtc: string[]; socSeries7d: { ts: string; soc: number }[] };
 export type FleetAlert = {
   id: string;

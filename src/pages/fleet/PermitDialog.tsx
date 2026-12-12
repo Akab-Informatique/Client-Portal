@@ -7,18 +7,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { FleetMap } from "./FleetMap";
-import { Field, useFleetMutation } from "./ui";
+import { Field, quebecLocalInput, quebecToIso, useFleetMutation } from "./ui";
 import type { LatLon } from "./types";
-
-/** `datetime-local` value (browser time) for a date. */
-const local = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 
 /** "Autoriser la sortie": a period (anywhere) or a temporary place (point + radius), with a required reason. */
 export function PermitDialog({ vehicleId, vehicleName, onClose }: { vehicleId: string; vehicleName: string; onClose: () => void }) {
   const { t } = useTranslation();
   const [kind, setKind] = useState<"period" | "place">("period");
-  const [from, setFrom] = useState(() => local(new Date()));
-  const [to, setTo] = useState(() => local(new Date(Date.now() + 8 * 3_600_000)));
+  const [from, setFrom] = useState(() => quebecLocalInput());
+  const [to, setTo] = useState(() => quebecLocalInput(8 * 3_600_000));
   const [reason, setReason] = useState("");
   const [radius, setRadius] = useState(150);
   const [point, setPoint] = useState<LatLon | null>(null);
@@ -26,15 +23,15 @@ export function PermitDialog({ vehicleId, vehicleName, onClose }: { vehicleId: s
     () =>
       api.post(`/fleet/vehicles/${vehicleId}/permits`, {
         kind,
-        startsAt: new Date(from).toISOString(),
-        endsAt: new Date(to).toISOString(),
+        startsAt: quebecToIso(from),
+        endsAt: quebecToIso(to),
         reason: reason.trim(),
         ...(kind === "place" ? { lat: point!.lat, lon: point!.lon, radiusM: radius } : {}),
       }),
     { ok: "fleet.permit.created", after: onClose },
   );
   const zones = useMemo(() => (point ? [{ name: "", lat: point.lat, lon: point.lon, radiusM: radius, kind: "home" as const }] : []), [point, radius]);
-  const valid = reason.trim() && from && to && new Date(to) > new Date(from) && (kind === "period" || (point && radius >= 20 && radius <= 5000));
+  const valid = reason.trim() && from && to && quebecToIso(to) > quebecToIso(from) && (kind === "period" || (point && radius >= 20 && radius <= 5000));
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
@@ -65,6 +62,7 @@ export function PermitDialog({ vehicleId, vehicleName, onClose }: { vehicleId: s
             <Input type="datetime-local" value={to} onChange={(e) => setTo(e.target.value)} />
           </Field>
         </div>
+        <p className="text-xs text-muted-foreground">{t("fleet.permit.tzHint")}</p>
         {kind === "place" && (
           <div className="space-y-2">
             <Field label={t("fleet.permit.radius")} className="max-w-40">
