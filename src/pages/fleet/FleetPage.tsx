@@ -85,7 +85,7 @@ export function FleetPage() {
           <Loader2 className="size-4 animate-spin" />
           {t("fleet.loading")}
         </div>
-      ) : q.isError ? (
+      ) : q.isError && !q.data ? (
         <p className="text-sm text-rose-400">{t("fleet.loadError", { code: q.error instanceof ApiError ? q.error.message : "?" })}</p>
       ) : vehicles.length === 0 ? (
         <div className="flex flex-col items-center rounded-2xl border border-dashed border-border px-6 py-16 text-center">
@@ -100,6 +100,11 @@ export function FleetPage() {
         </div>
       ) : (
         <>
+          {q.isError && (
+            <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-300">
+              {t("fleet.refreshFailed")}
+            </p>
+          )}
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
             {(["vehicles", "moving", "stopped", "alerts"] as const).map((k) => {
               const n = k === "vehicles" ? counts.all : counts[k];

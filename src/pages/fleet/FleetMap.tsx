@@ -44,6 +44,7 @@ export function FleetMap({ vehicles, zones, path, selectedId, onSelect, pickMode
   const layers = useRef<{ pins: L.LayerGroup; zones: L.LayerGroup; path: L.LayerGroup; pick: L.LayerGroup } | null>(null);
   const markers = useRef(new Map<string, L.Marker>());
   const fitted = useRef(false);
+  const attributionRef = useRef(t("fleet.attribution"));
   // the latest callbacks, so the map and its handlers are created once
   const cb = useRef({ onSelect, pickMode });
   cb.current = { onSelect, pickMode };
@@ -51,7 +52,7 @@ export function FleetMap({ vehicles, zones, path, selectedId, onSelect, pickMode
   useEffect(() => {
     if (!host.current) return;
     const m = L.map(host.current, { center: [46.2, -73.6], zoom: 8, zoomControl: true, attributionControl: true });
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(m);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: attributionRef.current }).addTo(m);
     layers.current = { zones: L.layerGroup().addTo(m), path: L.layerGroup().addTo(m), pins: L.layerGroup().addTo(m), pick: L.layerGroup().addTo(m) };
     m.on("click", (e: L.LeafletMouseEvent) => {
       const p = cb.current.pickMode;
@@ -72,22 +73,35 @@ export function FleetMap({ vehicles, zones, path, selectedId, onSelect, pickMode
     };
   }, []);
 
-  // vehicles
+  // vehicles: markers are updated in place (position, icon), added when new and removed when gone
   useEffect(() => {
     const l = layers.current;
     const m = map.current;
     if (!l || !m) return;
-    l.pins.clearLayers();
-    markers.current.clear();
+    const seen = new Set<string>();
     const pts: L.LatLngTuple[] = [];
     for (const v of vehicles) {
       if (!v.state) continue;
       const ll: L.LatLngTuple = [v.state.lat, v.state.lon];
       pts.push(ll);
-      const mk = L.marker(ll, { icon: pinIcon(v, v.id === selectedId, v.name), keyboard: false, title: v.name });
-      mk.on("click", () => cb.current.onSelect?.(v.id));
-      mk.addTo(l.pins);
-      markers.current.set(v.id, mk);
+      seen.add(v.id);
+      const icon = pinIcon(v, v.id === selectedId, v.name);
+      const have = markers.current.get(v.id);
+      if (have) {
+        have.setLatLng(ll);
+        have.setIcon(icon);
+      } else {
+        const mk = L.marker(ll, { icon, keyboard: false, title: v.name });
+        mk.on("click", () => cb.current.onSelect?.(v.id));
+        mk.addTo(l.pins);
+        markers.current.set(v.id, mk);
+      }
+    }
+    for (const [id, mk] of markers.current) {
+      if (!seen.has(id)) {
+        mk.remove();
+        markers.current.delete(id);
+      }
     }
     if (!fitted.current && pts.length && !path?.length) {
       fitted.current = true;
