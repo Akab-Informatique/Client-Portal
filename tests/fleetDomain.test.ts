@@ -16,6 +16,25 @@ describe("decodeIo", () => {
     expect(values.obdSpeedKmh?.value).toBe(55);
     expect(unknown).toEqual([{ id: 9999, value: 7 }]);
   });
+  it("OBD / EV ids and fallbacks", () => {
+    const hex = Buffer.from("P0300, P0171,", "latin1").toString("hex");
+    const { values, unknown } = decodeIo({ "51": 12600, "66": 9000, "389": 5000, "16": 1000, "281": hex, "410": 1, "411": 80, "1151": 97, "1381": 3855, "252": 1 });
+    expect(values.externalVoltageV?.value).toBe(12.6);
+    expect(values.odometerKm).toEqual({ value: 5000, unit: "km" });
+    expect(values.dtcCodes?.value).toEqual(["P0300", "P0171"]);
+    expect(values.chargeState?.value).toBe(true);
+    expect(values.socPct?.value).toBe(80);
+    expect(values.sohPct?.value).toBe(97);
+    expect(values.hvBatteryVoltageV?.value).toBeCloseTo(385.5);
+    expect(values.unplugged?.value).toBe(true);
+    expect(unknown).toEqual([]);
+    const fb = decodeIo({ "66": 12300, "16": 2500, "410": 0, "252": 0 }).values;
+    expect(fb.externalVoltageV?.value).toBe(12.3);
+    expect(fb.odometerKm?.value).toBe(2.5);
+    expect(fb.chargeState?.value).toBe(false);
+    expect(fb.unplugged?.value).toBe(false);
+    expect(decodeIo({ "281": "" }).values.dtcCodes?.value).toEqual([]);
+  });
   it("never produces a key for a missing io", () => {
     const { values } = decodeIo({ "67": 4000 });
     expect("externalVoltageV" in values).toBe(false);
