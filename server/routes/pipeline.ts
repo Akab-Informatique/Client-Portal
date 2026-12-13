@@ -718,11 +718,13 @@ export const pipelineRoutes = new Hono<AppEnv>()
     if (!l || (!l.shared && l.ownerId !== a.user.id)) throw new HTTPException(404, { message: "not_found" });
     if (l.ownerId !== a.user.id && !a.permissions.includes("pipeline.manage")) throw new HTTPException(403, { message: "forbidden" });
     const [{ n }] = await db().select({ n: sql<number>`count(*)`.mapWith(Number) }).from(schema.pipelineTasks).where(eq(schema.pipelineTasks.listId, id));
-    // a list with tasks (even done ones, even ones this person cannot see) is never deleted: move them first
-    if (n > 0) throw new HTTPException(409, { message: "list_not_empty" });
+    // a shared list with tasks (even done ones, even ones this person cannot see) is never deleted: move them first.
+    // A personal list is its owner's own tool: its to-dos are kept and simply go back to "no list" (still private).
+    if (n > 0 && l.shared) throw new HTTPException(409, { message: "list_not_empty" });
+    if (n > 0) await db().update(schema.pipelineTasks).set({ listId: null, updatedAt: new Date() }).where(eq(schema.pipelineTasks.listId, id));
     await db().delete(schema.pipelineLists).where(eq(schema.pipelineLists.id, id));
-    await audit(a.user.id, "pipeline.list_deleted", id, { name: l.name });
-    return c.json({ ok: true });
+    await audit(a.user.id, "pipeline.list_deleted", id, { name: l.name, moved: n });
+    return c.json({ ok: true, moved: n });
   })
 
   .get("/tasks", async (c) => {

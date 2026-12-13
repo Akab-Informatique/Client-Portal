@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
-import { SquareCheckBig } from "lucide-react";
+import { Lock, SquareCheckBig } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { api } from "@/lib/api";
 import { useCan } from "@/lib/session";
@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { PersonalNotes } from "./PersonalNotes";
 import type { TaskCard } from "./shared";
 import { TaskDialog } from "./TaskDialog";
-import { TodoTab } from "./TodoTab";
+import { TodoPanel } from "./TodoPanel";
 
 const KEY = "akab.todobar.top";
 const HEIGHT = 56;
@@ -75,19 +75,23 @@ export function TodoBar() {
         <span className="rounded-full bg-foreground/10 px-1.5 font-mono text-[10px] leading-4 text-foreground">{todos.data?.length ?? 0}</span>
       </button>
       <Sheet open={open && task === null} onOpenChange={setOpen}>
-        <SheetContent side="right" className="flex w-full flex-col gap-0 overflow-y-auto p-0 sm:max-w-xl">
-          <SheetHeader className="border-b px-4 py-3">
-            <SheetTitle className="text-base">{t("pipeline.todo.title")}</SheetTitle>
-            <SheetDescription className="text-xs">{t("pipeline.todo.private")}</SheetDescription>
-            <div className="flex gap-1 pt-1" role="tablist">
+        <SheetContent side="right" className="flex w-full flex-col gap-0 overflow-y-auto p-0 sm:max-w-md">
+          <SheetHeader className="space-y-3 border-b px-5 pb-3 pt-4 pr-12">
+            <div>
+              <SheetTitle className="text-lg">{t("todo.title")}</SheetTitle>
+              <SheetDescription className="flex items-center gap-1.5 text-xs">
+                <Lock className="size-3" /> {t("todo.private")}
+              </SheetDescription>
+            </div>
+            <div className="grid grid-cols-2 gap-1 rounded-xl bg-foreground/[0.05] p-1" role="tablist">
               {(["todo", "notes"] as const).map((k) => (
-                <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={cn("rounded-lg px-3 py-1.5 text-xs font-medium transition-colors", tab === k ? "bg-[color:var(--gold)]/15 text-primary" : "text-muted-foreground hover:text-foreground")}>
-                  {t(k === "todo" ? "pipeline.todo.title" : "pipeline.notes.title")}
+                <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={cn("rounded-lg py-1.5 text-sm font-medium transition-colors", tab === k ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")}>
+                  {t(k === "todo" ? "todo.tabTodo" : "todo.tabNotes")}
                 </button>
               ))}
             </div>
           </SheetHeader>
-          <div className="p-4">{tab === "todo" ? <TodoTab compact onOpenTask={(id) => setTask(id)} /> : <PersonalNotes />}</div>
+          <div className="px-5 py-4">{tab === "todo" ? <TodoPanel onOpenTask={(id) => setTask(id)} /> : <PersonalNotes />}</div>
         </SheetContent>
       </Sheet>
       {task && <TaskDialog key={task} taskId={task} onClose={() => setTask(null)} onOpenTask={(id) => setTask(id)} />}

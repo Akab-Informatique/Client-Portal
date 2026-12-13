@@ -13382,9 +13382,20 @@ describe("task lists (shared, with a timer) and private to-dos", () => {
     const down = await tech.patch(`/api/pipeline/tasks/${todo.json.id}`, { listId: null });
     expect(down.json.todo).toBe(true);
     expect(down.json.visibility).toBe("private");
-    // a list with tasks cannot be deleted; an empty one can
+    // a shared list with tasks cannot be deleted
     expect((await tech.del(`/api/pipeline/lists/${team.json.id}`)).json.error).toBe("list_not_empty");
-    expect((await tech.del(`/api/pipeline/lists/${perso.json.id}`)).json.error).toBe("list_not_empty");
+    // a personal list can: its to-dos (done ones too) are kept, back to no list, still private
+    expect((await tech.patch(`/api/pipeline/tasks/${inList.json.id}`, { status: "done" })).status).toBe(200);
+    const gone = await tech.del(`/api/pipeline/lists/${perso.json.id}`);
+    expect(gone.status).toBe(200);
+    expect(gone.json.moved).toBe(1);
+    const kept = await tech.get(`/api/pipeline/tasks/${inList.json.id}`);
+    expect(kept.json.listId).toBeNull();
+    expect(kept.json.todo).toBe(true);
+    expect((await tech2.get(`/api/pipeline/tasks/${inList.json.id}`)).status).toBe(404);
+    // and nobody else can delete someone's personal list
+    const other = await tech.post("/api/pipeline/lists", { name: "Encore à moi", shared: false });
+    expect((await tech2.del(`/api/pipeline/lists/${other.json.id}`)).status).toBe(404);
   });
 });
 
