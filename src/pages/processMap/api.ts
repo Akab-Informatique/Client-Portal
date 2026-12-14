@@ -83,7 +83,7 @@ export const pm = {
   createNode: (b: { parentId: string; kind: Kind; title: string }) => api.post<MapNode>("/process-map/nodes", b),
   patchNode: ({ id, ...b }: NodePatch & { id: string }) => api.patch<MapNode>(`/process-map/nodes/${id}`, b),
   deleteNode: ({ id, cascade }: { id: string; cascade: boolean }) => api.del<{ deleted: number }>(`/process-map/nodes/${id}${cascade ? "?cascade=1" : ""}`),
-  layout: (nodes: { id: string; x: number; y: number }[]) => api.put("/process-map/layout", { nodes }),
+  layout: (nodes: { id: string; x: number; y: number }[], o?: { keepalive?: boolean }) => api.put("/process-map/layout", { nodes }, o),
   createEdge: (b: { sourceId: string; targetId: string; label?: string | null }) => api.post<MapEdge>("/process-map/edges", b),
   patchEdge: ({ id, ...b }: { id: string; label?: string | null; kind?: MapEdge["kind"] }) => api.patch<MapEdge>(`/process-map/edges/${id}`, b),
   deleteEdge: (id: string) => api.del(`/process-map/edges/${id}`),

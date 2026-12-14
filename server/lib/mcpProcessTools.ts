@@ -234,6 +234,7 @@ export const PROCESS_TOOLS: Tool[] = [
     title: "Turn an idea into a to-do task",
     description: PRE + "Transforme une idée en tâche (liste « Automatisations » de Tâches). La clé doit porter processMap.edit ET pipeline.edit, sinon le portail refuse.",
     right: "processMap.edit",
+    alsoRights: ["pipeline.edit"],
     write: true,
     schema: z.object({ id: uuid }),
     async run(a, call) {

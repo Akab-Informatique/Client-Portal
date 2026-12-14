@@ -131,7 +131,7 @@ function Canvas({ data, filters, selectedId, canEdit, onSelect, onAdd, onDelete 
       clearTimeout(timer.current);
       const items = [...pending.current.values()];
       pending.current.clear();
-      if (items.length) void pm.layout(items).catch(() => undefined);
+      if (items.length) void pm.layout(items, { keepalive: true }).catch(() => undefined);
     };
     window.addEventListener("pagehide", save);
     return () => {

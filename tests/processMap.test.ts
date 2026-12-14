@@ -362,3 +362,53 @@ describe("process map: ideas, links, tasks", () => {
     expect(res.json.position).toBe(2);
   });
 });
+
+describe("process map: the request's rights, not only the owner's", () => {
+  it("a key with processMap.view alone never sees task titles; with pipeline.view it does", async () => {
+    const adminId = (await db().select().from(schema.users).where(eq(schema.users.email, "admin@akab.local")))[0]!.id;
+    const { ensureProcessRoot } = await import("../server/lib/processMap.ts");
+    const rootId = await ensureProcessRoot();
+    const [n] = await db().insert(schema.processNodes).values({ kind: "branch", title: "Droits", parentId: rootId }).returning();
+    const [t] = await db().insert(schema.pipelineTasks).values({ title: "Titre secret de tâche", createdBy: adminId, assigneeId: adminId }).returning();
+    const mk = async (permissions: string[]) => (await call("POST", "/api/admin/api-keys", { cookie: admin, body: { name: `rights-${permissions.join("+")}`, permissions } })).json.key as string;
+    const added = await call("POST", `/api/process-map/nodes/${n!.id}/links`, { cookie: admin, body: { kind: "task", ref: t!.id } });
+    expect(added.status).toBe(201);
+    const narrow = await mk(["processMap.view"]);
+    const wide = await mk(["processMap.view", "pipeline.view"]);
+    expect((await call("GET", "/api/process-map/link-targets?kind=task", { bearer: narrow })).json).toEqual([]);
+    const linkOf = async (key: string) => (await call("GET", "/api/process-map", { bearer: key })).json.nodes.find((x: any) => x.id === n!.id).links[0];
+    const l1 = await linkOf(narrow);
+    expect(l1.label).toBe("");
+    expect(l1.missing).toBe(true);
+    const l2 = await linkOf(wide);
+    expect(l2.label).toBe("Titre secret de tâche");
+    expect(l2.missing).toBe(false);
+    expect((await call("GET", "/api/process-map/link-targets?kind=task", { bearer: wide })).json.some((x: any) => x.ref === t!.id)).toBe(true);
+    // the session of the master admin (every right) still sees it
+    expect((await call("GET", "/api/process-map", { cookie: admin })).json.nodes.find((x: any) => x.id === n!.id).links[0].label).toBe("Titre secret de tâche");
+  });
+
+  it("a link whose target the viewer cannot see has no label (even though one was saved)", async () => {
+    const adminId = (await db().select().from(schema.users).where(eq(schema.users.email, "admin@akab.local")))[0]!.id;
+    const [n] = await db().select().from(schema.processNodes).where(eq(schema.processNodes.title, "Droits"));
+    const [kb] = await db().insert(schema.kbArticles).values({ title: "Brouillon privé", body: "x", category: "c", published: false, createdBy: adminId } as any).returning();
+    await db().insert(schema.processLinks).values({ nodeId: n!.id, kind: "kb", ref: kb!.id, label: "Brouillon privé" });
+    const techKeyOwnerView = (await call("GET", "/api/process-map", { cookie: admin })).json.nodes.find((x: any) => x.id === n!.id).links.find((l: any) => l.kind === "kb");
+    expect(techKeyOwnerView.label).toBe("Brouillon privé");
+    const { loadMap } = await import("../server/lib/processMap.ts");
+    const other = await loadMap({ id: crypto.randomUUID(), permissions: ["kb.view"] });
+    expect(other.nodes.find((x) => x.id === n!.id)!.links.find((l) => l.kind === "kb")).toMatchObject({ label: "", missing: true });
+  });
+
+  it("the Automatisation list drops members who are no longer master administrators", async () => {
+    const { automationListId } = await import("../server/lib/processMap.ts");
+    const adminId = (await db().select().from(schema.users).where(eq(schema.users.email, "admin@akab.local")))[0]!.id;
+    const techId = (await db().select().from(schema.users).where(eq(schema.users.email, "tech@akab.local")))[0]!.id;
+    const listId = await automationListId(adminId);
+    await db().insert(schema.pipelineListMembers).values({ listId, userId: techId }).onConflictDoNothing();
+    await automationListId(adminId);
+    const members = (await db().select().from(schema.pipelineListMembers).where(eq(schema.pipelineListMembers.listId, listId))).map((m) => m.userId);
+    expect(members).toContain(adminId);
+    expect(members).not.toContain(techId);
+  });
+});

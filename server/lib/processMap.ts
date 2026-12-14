@@ -1,4 +1,4 @@
-import { and, asc, eq, ilike, inArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, ilike, inArray, notInArray, or, sql } from "drizzle-orm";
 import { HTTPException } from "hono/http-exception";
 import { db, schema } from "../db/index.ts";
 import { MASTER_ROLE } from "../../shared/permissions.ts";
@@ -76,12 +76,18 @@ export const MODULE_KEYS = [
 const DERIVED: Record<string, string> = { todo: "planned", doing: "doing", blocked: "doing", done: "done" };
 const PRIORITY: Record<string, "low" | "normal" | "high" | "urgent"> = { low: "low", medium: "normal", high: "high", critical: "urgent" };
 
+/** Who is looking: the person and the rights of the request (an API key may carry fewer rights than its owner). */
+export type Viewer = { id: string; permissions: readonly string[] };
+const KIND_RIGHT: Record<string, string> = { task: "pipeline.view", list: "pipeline.view", sop: "sops.view", kb: "kb.view" };
+const may = (v: Viewer, kind: string) => !KIND_RIGHT[kind] || v.permissions.includes(KIND_RIGHT[kind]!);
+
 /** What a link points to now (label), or null when the target is gone or no longer visible to the viewer. */
-async function labelsOf(viewerId: string, links: { kind: string; ref: string }[]): Promise<Map<string, string | null>> {
+async function labelsOf(viewer: Viewer, links: { kind: string; ref: string }[]): Promise<Map<string, string | null>> {
   const d = db();
+  const viewerId = viewer.id;
   const out = new Map<string, string | null>();
   const key = (l: { kind: string; ref: string }) => `${l.kind}:${l.ref}`;
-  const refs = (kind: string) => [...new Set(links.filter((l) => l.kind === kind).map((l) => l.ref))];
+  const refs = (kind: string) => !may(viewer, kind) ? [] : [...new Set(links.filter((l) => l.kind === kind).map((l) => l.ref))];
   const uuids = (kind: string) => refs(kind).filter((r) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(r));
   for (const l of links) {
     if (l.kind === "module") out.set(key(l), MODULE_KEYS.includes(l.ref) ? l.ref : null);
@@ -96,23 +102,25 @@ async function labelsOf(viewerId: string, links: { kind: string; ref: string }[]
   return out;
 }
 
-export async function loadMap(viewerId: string): Promise<MapView> {
+export async function loadMap(viewer: Viewer): Promise<MapView> {
   const d = db();
+  const viewerId = viewer.id;
+  const canTasks = may(viewer, "task");
   const rows = await d.select().from(schema.processNodes).orderBy(asc(schema.processNodes.position), asc(schema.processNodes.createdAt));
   const edges = await d.select().from(schema.processEdges);
   const ideas = await d.select().from(schema.processIdeas).orderBy(asc(schema.processIdeas.position), asc(schema.processIdeas.createdAt));
   const links = await d.select().from(schema.processLinks).orderBy(asc(schema.processLinks.createdAt));
   const taskIds = ideas.map((i) => i.taskId).filter((x): x is string => Boolean(x));
-  const tasks = taskIds.length ? await d.select({ id: schema.pipelineTasks.id, status: schema.pipelineTasks.status }).from(schema.pipelineTasks).where(and(inArray(schema.pipelineTasks.id, taskIds), seenBy(viewerId))) : [];
+  const tasks = taskIds.length && canTasks ? await d.select({ id: schema.pipelineTasks.id, status: schema.pipelineTasks.status }).from(schema.pipelineTasks).where(and(inArray(schema.pipelineTasks.id, taskIds), seenBy(viewerId))) : [];
   const taskStatus = new Map(tasks.map((t) => [t.id, t.status]));
-  const labels = await labelsOf(viewerId, links);
+  const labels = await labelsOf(viewer, links);
   const ideaViews: IdeaView[] = ideas.map((i) => {
     const st = i.taskId ? taskStatus.get(i.taskId) : undefined;
     return { ...i, statusShown: st ? (DERIVED[st] ?? i.status) : i.status, taskVisible: Boolean(st) };
   });
   const linkViews: LinkView[] = links.map((l) => {
     const label = labels.get(`${l.kind}:${l.ref}`);
-    return { ...l, label: label ?? l.label, missing: label == null };
+    return { ...l, label: label ?? "", missing: label == null };
   });
   const nodes: NodeView[] = rows.map((n) => ({ ...n, ideas: ideaViews.filter((i) => i.nodeId === n.id), links: linkViews.filter((l) => l.nodeId === n.id) }));
   return { nodes, edges, stats: computeStats(rows) };
@@ -350,7 +358,10 @@ export async function automationListId(creatorId: string): Promise<string> {
     await d.insert(schema.integrations).values({ provider: "processMap", enabled: true, config: { automationListId: listId } }).onConflictDoUpdate({ target: schema.integrations.provider, set: { config: { ...(row?.config ?? {}), automationListId: listId } } });
   }
   const admins = await masterAdminIds();
-  if (admins.length) await d.insert(schema.pipelineListMembers).values(admins.map((userId) => ({ listId: listId!, userId }))).onConflictDoNothing();
+  // members who are no longer active master administrators leave the list
+  const M = schema.pipelineListMembers;
+  await d.delete(M).where(admins.length ? and(eq(M.listId, listId), notInArray(M.userId, admins)) : eq(M.listId, listId));
+  if (admins.length) await d.insert(M).values(admins.map((userId) => ({ listId: listId!, userId }))).onConflictDoNothing();
   return listId!;
 }
 
@@ -365,10 +376,10 @@ async function pathOf(nodeId: string): Promise<string[]> {
 const ideaLocks = new Set<string>();
 
 /** An idea as the map shows it (shown status follows its task). */
-export async function ideaView(viewerId: string, id: string): Promise<IdeaView> {
+export async function ideaView(viewer: Viewer, id: string): Promise<IdeaView> {
   const i = await getIdea(id);
   let st: string | undefined;
-  if (i.taskId) [{ status: st } = { status: undefined }] = await db().select({ status: schema.pipelineTasks.status }).from(schema.pipelineTasks).where(and(eq(schema.pipelineTasks.id, i.taskId), seenBy(viewerId)));
+  if (i.taskId && may(viewer, "task")) [{ status: st } = { status: undefined }] = await db().select({ status: schema.pipelineTasks.status }).from(schema.pipelineTasks).where(and(eq(schema.pipelineTasks.id, i.taskId), seenBy(viewer.id)));
   return { ...i, statusShown: st ? (DERIVED[st] ?? i.status) : i.status, taskVisible: Boolean(st) };
 }
 
@@ -400,7 +411,7 @@ export async function createIdeaTask(actor: { id: string; name: string }, ideaId
 export const LINK_KINDS = ["module", "sop", "kb", "task", "list", "workflow", "url"] as const;
 
 /** Checks that a link target exists and may be seen by the viewer; 400 link_target_invalid otherwise. Returns its label. */
-export async function checkLink(viewerId: string, kind: string, ref: string): Promise<string> {
+export async function checkLink(viewer: Viewer, kind: string, ref: string): Promise<string> {
   if (kind === "url") {
     let u: URL | null = null;
     try {
@@ -411,15 +422,15 @@ export async function checkLink(viewerId: string, kind: string, ref: string): Pr
     if (!u || u.protocol !== "https:") throw err(400, "link_target_invalid");
     return ref;
   }
-  const labels = await labelsOf(viewerId, [{ kind, ref }]);
+  const labels = await labelsOf(viewer, [{ kind, ref }]);
   const label = labels.get(`${kind}:${ref}`);
   if (!label) throw err(400, "link_target_invalid");
   return label;
 }
 
-export async function createLink(viewerId: string, nodeId: string, kind: string, ref: string) {
+export async function createLink(viewer: Viewer, nodeId: string, kind: string, ref: string) {
   await getNode(nodeId);
-  const label = await checkLink(viewerId, kind, ref);
+  const label = await checkLink(viewer, kind, ref);
   const [row] = await db().insert(schema.processLinks).values({ nodeId, kind, ref, label }).returning();
   return { ...row!, missing: false } as LinkView;
 }
@@ -432,8 +443,10 @@ export async function deleteLink(id: string) {
 const like = (q: string) => `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
 
 /** Up to 20 things a link of this kind may point to, filtered by the text typed. */
-export async function linkTargets(viewerId: string, kind: string, q: string): Promise<{ ref: string; label: string }[]> {
+export async function linkTargets(viewer: Viewer, kind: string, q: string): Promise<{ ref: string; label: string }[]> {
   const d = db();
+  const viewerId = viewer.id;
+  if (!may(viewer, kind)) return [];
   const needle = q.trim();
   const lower = needle.toLowerCase();
   switch (kind) {

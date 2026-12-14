@@ -25,6 +25,8 @@ export type Tool = {
   description: string;
   /** the right the key must carry (the route checks it again); "" = any key */
   right: string;
+  /** more rights the key must also carry for the tool to be offered */
+  alsoRights?: string[];
   write: boolean;
   /** destructive: deletes or voids; openWorld: may email someone or send to QuickBooks */
   destructive?: boolean;

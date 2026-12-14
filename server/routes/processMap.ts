@@ -35,6 +35,8 @@ const zIdea = z.object({ title: z.string().trim().min(1).max(160), ...zIdeaField
 const zIdeaPatch = z.object({ title: z.string().trim().min(1).max(160).optional(), position: z.number().int().min(0).max(100000).optional(), ...zIdeaFields });
 const zLink = z.object({ kind: z.enum(LINK_KINDS), ref: z.string().trim().min(1).max(500) });
 
+const viewerOf = (c: Parameters<typeof auth>[0]) => ({ id: auth(c).realUser.id, permissions: auth(c).permissions as readonly string[] });
+
 const idOf = (v: string) => {
   const r = zUuid.safeParse(v);
   if (!r.success) throw new HTTPException(404, { message: "not_found" });
@@ -43,7 +45,7 @@ const idOf = (v: string) => {
 
 processMapRoutes.get("/", requirePermission("processMap.view"), async (c) => {
   await ensureProcessRoot();
-  return c.json(await loadMap(auth(c).realUser.id));
+  return c.json(await loadMap(viewerOf(c)));
 });
 
 processMapRoutes.post("/nodes", requirePermission("processMap.edit"), async (c) => {
@@ -117,7 +119,7 @@ processMapRoutes.patch("/ideas/:id", requirePermission("processMap.edit"), async
   const p = await body(c, zIdeaPatch);
   const row = await updateIdea(id, p);
   await audit(a.realUser.id, "process_map.idea_updated", id, { fields: Object.keys(p) });
-  return c.json(await ideaView(a.realUser.id, row.id));
+  return c.json(await ideaView(viewerOf(c), row.id));
 });
 
 processMapRoutes.delete("/ideas/:id", requirePermission("processMap.edit"), async (c) => {
@@ -133,14 +135,14 @@ processMapRoutes.post("/ideas/:id/task", requirePermission("processMap.edit"), r
   const id = idOf(c.req.param("id"));
   const { idea, taskId } = await createIdeaTask({ id: a.realUser.id, name: a.realUser.name }, id);
   await audit(a.realUser.id, "process_map.idea_task_created", id, { taskId });
-  return c.json({ idea: await ideaView(a.realUser.id, idea.id), taskId }, 201);
+  return c.json({ idea: await ideaView(viewerOf(c), idea.id), taskId }, 201);
 });
 
 processMapRoutes.post("/nodes/:id/links", requirePermission("processMap.edit"), async (c) => {
   const a = auth(c);
   const nodeId = idOf(c.req.param("id"));
   const p = await body(c, zLink);
-  const row = await createLink(a.realUser.id, nodeId, p.kind, p.ref);
+  const row = await createLink(viewerOf(c), nodeId, p.kind, p.ref);
   await audit(a.realUser.id, "process_map.link_created", row.id, { nodeId, kind: p.kind });
   return c.json(row, 201);
 });
@@ -156,5 +158,5 @@ processMapRoutes.delete("/links/:id", requirePermission("processMap.edit"), asyn
 processMapRoutes.get("/link-targets", requirePermission("processMap.view"), async (c) => {
   const kind = z.enum(LINK_KINDS).safeParse(c.req.query("kind"));
   if (!kind.success) throw new HTTPException(400, { message: "link_kind_invalid" });
-  return c.json(await linkTargets(auth(c).realUser.id, kind.data, (c.req.query("q") ?? "").slice(0, 100)));
+  return c.json(await linkTargets(viewerOf(c), kind.data, (c.req.query("q") ?? "").slice(0, 100)));
 });

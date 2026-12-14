@@ -31,7 +31,7 @@ const FR: Record<string, string> = {
 };
 
 function available(a: { permissions: string[]; apiKey?: { write: boolean } }): Tool[] {
-  return [...TOOLS, ...ORDER_TOOLS, ...STORE_TOOLS, ...PROCESS_TOOLS].filter((t) => (!t.right || a.permissions.includes(t.right)) && (!t.write || a.apiKey?.write));
+  return [...TOOLS, ...ORDER_TOOLS, ...STORE_TOOLS, ...PROCESS_TOOLS].filter((t) => (!t.right || a.permissions.includes(t.right)) && (t.alsoRights ?? []).every((r) => a.permissions.includes(r)) && (!t.write || a.apiKey?.write));
 }
 
 export function mcpRoutes(getApp: () => Hono<AppEnv>) {

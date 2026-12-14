@@ -368,6 +368,10 @@ describe("Claude through MCP: process map", () => {
     for (const n of ["upsert_process_node", "delete_process_node", "link_process_steps", "add_process_idea", "update_process_idea", "process_idea_to_task", "link_process_item"]) expect(ro).not.toContain(n);
     const rw = await names(rwKey);
     for (const n of ["upsert_process_node", "delete_process_node", "link_process_steps", "link_process_item"]) expect(rw).toContain(n);
+    // process_idea_to_task also needs pipeline.edit on the key
+    expect(rw).not.toContain("process_idea_to_task");
+    const rwTask = await names(await mk("Claude carte tâches", ["processMap.view", "processMap.edit", "pipeline.edit"], true));
+    expect(rwTask).toContain("process_idea_to_task");
 
     const map = await call(roKey, "process_map");
     expect(map.json.result.isError, toolText(map)).toBe(false);
