@@ -318,21 +318,40 @@ export async function deleteIdea(id: string) {
   if (!r.length) throw err(404, "not_found");
 }
 
-/** The shared list "Automatisation" (for the master administrators only), made when missing; its members are kept equal to the master administrators. */
+/** The master administrators (active staff holding the master role, directly or through a group). */
+async function masterAdminIds(): Promise<string[]> {
+  const d = db();
+  const [role] = await d.select({ id: schema.roles.id }).from(schema.roles).where(eq(schema.roles.slug, MASTER_ROLE));
+  if (!role) return [];
+  const viaGroup = await d.select({ id: schema.userRoles.userId }).from(schema.userRoles).where(eq(schema.userRoles.roleId, role.id));
+  const direct = await d.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.roleId, role.id));
+  const ids = [...new Set([...direct.map((u) => u.id), ...viaGroup.map((u) => u.id)])];
+  if (!ids.length) return [];
+  return (await d.select({ id: schema.users.id }).from(schema.users).where(and(inArray(schema.users.id, ids), eq(schema.users.kind, "staff"), eq(schema.users.active, true)))).map((u) => u.id);
+}
+
+/**
+ * The list "Automatisation" the idea tasks go on: restricted to the master administrators. Its id is kept in the
+ * integrations table (never found by name, so a list someone else made with that name is never used).
+ */
 export async function automationListId(creatorId: string): Promise<string> {
   const d = db();
   const L = schema.pipelineLists;
-  let [list] = await d.select({ id: L.id }).from(L).where(and(eq(L.shared, true), eq(L.name, "Automatisation"))).limit(1);
-  if (!list) [list] = await d.insert(L).values({ name: "Automatisation", shared: true, everyone: false, ownerId: creatorId, position: 0 }).returning({ id: L.id });
-  const [role] = await d.select({ id: schema.roles.id }).from(schema.roles).where(eq(schema.roles.slug, MASTER_ROLE));
-  if (role) {
-    const viaGroup = await d.select({ id: schema.userRoles.userId }).from(schema.userRoles).where(eq(schema.userRoles.roleId, role.id));
-    const direct = await d.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.roleId, role.id));
-    const ids = [...new Set([...direct.map((u) => u.id), ...viaGroup.map((u) => u.id)])];
-    const active = ids.length ? await d.select({ id: schema.users.id }).from(schema.users).where(and(inArray(schema.users.id, ids), eq(schema.users.kind, "staff"), eq(schema.users.active, true))) : [];
-    if (active.length) await d.insert(schema.pipelineListMembers).values(active.map((u) => ({ listId: list!.id, userId: u.id }))).onConflictDoNothing();
+  const [row] = await d.select().from(schema.integrations).where(eq(schema.integrations.provider, "processMap"));
+  const saved = typeof row?.config?.automationListId === "string" ? (row.config.automationListId as string) : null;
+  let listId: string | null = null;
+  if (saved) {
+    const [l] = await d.select({ id: L.id }).from(L).where(and(eq(L.id, saved), eq(L.shared, true)));
+    if (l) listId = l.id;
   }
-  return list!.id;
+  if (listId) await d.update(L).set({ everyone: false }).where(eq(L.id, listId));
+  else {
+    [{ id: listId }] = await d.insert(L).values({ name: "Automatisation", shared: true, everyone: false, ownerId: creatorId, position: 0 }).returning({ id: L.id });
+    await d.insert(schema.integrations).values({ provider: "processMap", enabled: true, config: { automationListId: listId } }).onConflictDoUpdate({ target: schema.integrations.provider, set: { config: { ...(row?.config ?? {}), automationListId: listId } } });
+  }
+  const admins = await masterAdminIds();
+  if (admins.length) await d.insert(schema.pipelineListMembers).values(admins.map((userId) => ({ listId: listId!, userId }))).onConflictDoNothing();
+  return listId!;
 }
 
 async function pathOf(nodeId: string): Promise<string[]> {
@@ -343,22 +362,37 @@ async function pathOf(nodeId: string): Promise<string[]> {
   return out;
 }
 
+const ideaLocks = new Set<string>();
+
+/** An idea as the map shows it (shown status follows its task). */
+export async function ideaView(viewerId: string, id: string): Promise<IdeaView> {
+  const i = await getIdea(id);
+  let st: string | undefined;
+  if (i.taskId) [{ status: st } = { status: undefined }] = await db().select({ status: schema.pipelineTasks.status }).from(schema.pipelineTasks).where(and(eq(schema.pipelineTasks.id, i.taskId), seenBy(viewerId)));
+  return { ...i, statusShown: st ? (DERIVED[st] ?? i.status) : i.status, taskVisible: Boolean(st) };
+}
+
 /** Makes the pipeline task of an idea (once). The task keeps no tie back except the idea's task_id. */
 export async function createIdeaTask(actor: { id: string; name: string }, ideaId: string): Promise<{ idea: IdeaRow; taskId: string }> {
-  const idea = await getIdea(ideaId);
-  if (idea.taskId) throw err(409, "idea_has_task");
-  const path = await pathOf(idea.nodeId);
-  const notes = `${idea.description.slice(0, 7000)}\n\nProcessus : ${path.join(" › ")}\nCarte : /process-map?node=${idea.nodeId}`.trim();
-  const listId = await automationListId(actor.id);
-  const input = zCreateTask.parse({ title: idea.title, notes, priority: PRIORITY[idea.priority] ?? "normal", assigneeId: idea.ownerUserId ?? actor.id, listId });
-  const task = await createPipelineTask(actor, input);
-  // claim the idea; a concurrent call that got there first wins and this task is withdrawn
-  const [claimed] = await db().update(schema.processIdeas).set({ taskId: task.id, status: "planned", updatedAt: new Date() }).where(and(eq(schema.processIdeas.id, ideaId), sql`${schema.processIdeas.taskId} is null`)).returning();
-  if (!claimed) {
-    await db().delete(schema.pipelineTasks).where(eq(schema.pipelineTasks.id, task.id));
-    throw err(409, "idea_has_task");
+  // one at a time per idea (a single app instance), so a second click never makes a second task, bell or audit
+  if (ideaLocks.has(ideaId)) throw err(409, "idea_has_task");
+  ideaLocks.add(ideaId);
+  try {
+    const idea = await getIdea(ideaId);
+    if (idea.taskId) throw err(409, "idea_has_task");
+    const path = (await pathOf(idea.nodeId)).join(" › ");
+    const tail = `\n\nProcessus : ${path}\nCarte : /process-map?node=${idea.nodeId}`;
+    const notes = `${idea.description.slice(0, Math.max(0, 8000 - tail.length))}${tail}`.trim();
+    const listId = await automationListId(actor.id);
+    const [owner] = idea.ownerUserId ? await db().select({ id: schema.users.id }).from(schema.users).where(and(eq(schema.users.id, idea.ownerUserId), eq(schema.users.kind, "staff"), eq(schema.users.active, true))) : [];
+    const parsed = zCreateTask.safeParse({ title: idea.title, notes, priority: PRIORITY[idea.priority] ?? "normal", assigneeId: owner?.id ?? actor.id, listId });
+    if (!parsed.success) throw err(400, "idea_task_invalid");
+    const task = await createPipelineTask(actor, parsed.data);
+    const [claimed] = await db().update(schema.processIdeas).set({ taskId: task.id, status: "planned", updatedAt: new Date() }).where(eq(schema.processIdeas.id, ideaId)).returning();
+    return { idea: claimed!, taskId: task.id };
+  } finally {
+    ideaLocks.delete(ideaId);
   }
-  return { idea: claimed, taskId: task.id };
 }
 
 // ---- links ----

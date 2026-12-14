@@ -301,12 +301,64 @@ describe("process map: ideas, links, tasks", () => {
     }
   });
 
-  it("edges: a duplicate answers 409 edge_exists; reparenting puts the node last", async () => {
+  it("a pre-existing team list named Automatisation is never used", async () => {
+    const [techUser] = await db().select().from(schema.users).where(eq(schema.users.email, "tech@akab.local"));
+    const [foreign] = await db().insert(schema.pipelineLists).values({ name: "Automatisation", shared: true, everyone: true, ownerId: techUser!.id }).returning();
+    await db().delete(schema.integrations).where(eq(schema.integrations.provider, "processMap"));
+    const idea = await post(`/nodes/${procId}/ideas`, { title: "Pas sur la liste de tech" });
+    const made = await post(`/ideas/${idea.json.id}/task`, {});
+    expect(made.status).toBe(201);
+    const [task] = await db().select().from(schema.pipelineTasks).where(eq(schema.pipelineTasks.id, made.json.taskId));
+    expect(task!.listId).not.toBe(foreign!.id);
+    const [mine] = await db().select().from(schema.pipelineLists).where(eq(schema.pipelineLists.id, task!.listId!));
+    expect(mine!.everyone).toBe(false);
+    // the saved id is reused the next time
+    const idea2 = await post(`/nodes/${procId}/ideas`, { title: "Encore" });
+    const made2 = await post(`/ideas/${idea2.json.id}/task`, {});
+    const [task2] = await db().select().from(schema.pipelineTasks).where(eq(schema.pipelineTasks.id, made2.json.taskId));
+    expect(task2!.listId).toBe(task!.listId);
+  });
+
+  it("an inactive owner falls back to the actor; PATCH answers the same shape as POST; long notes stay valid", async () => {
+    const [ghost] = await db().insert(schema.users).values({ email: "ghost@akab.local", name: "Ghost", kind: "staff", active: false, passwordHash: "x" } as any).returning();
+    const idea = await post(`/nodes/${procId}/ideas`, { title: "Orphelin", description: "x".repeat(8000) });
+    await db().update(schema.processIdeas).set({ ownerUserId: ghost!.id }).where(eq(schema.processIdeas.id, idea.json.id));
+    const made = await post(`/ideas/${idea.json.id}/task`, {});
+    expect(made.status).toBe(201);
+    const [task] = await db().select().from(schema.pipelineTasks).where(eq(schema.pipelineTasks.id, made.json.taskId));
+    expect(task!.assigneeId).toBe(adminId);
+    expect(task!.notes.length).toBeLessThanOrEqual(8000);
+    expect(task!.notes).toContain("Processus :");
+    const patched = await call("PATCH", `/api/process-map/ideas/${idea.json.id}`, { cookie: admin, body: { title: "Orphelin 2" } });
+    expect(patched.json.statusShown).toBe("planned");
+    expect(patched.json.taskVisible).toBe(true);
+  });
+
+  it("edges: a duplicate answers 409 edge_exists, also when PATCH makes two edges collide (pre-check; the 23505 catch only fires on a race)", async () => {
     const [a, b] = await db().insert(schema.processNodes).values([
       { kind: "process", title: "A", parentId: procId },
       { kind: "process", title: "B", parentId: procId },
     ]).returning();
-    expect((await post("/edges", { sourceId: a!.id, targetId: b!.id })).status).toBe(201);
+    const e1 = await post("/edges", { sourceId: a!.id, targetId: b!.id });
+    expect(e1.status).toBe(201);
     expect((await post("/edges", { sourceId: a!.id, targetId: b!.id })).text).toContain("edge_exists");
+    const e2 = await post("/edges", { sourceId: a!.id, targetId: b!.id, kind: "data" });
+    expect(e2.status).toBe(201);
+    const clash = await call("PATCH", `/api/process-map/edges/${e2.json.id}`, { cookie: admin, body: { kind: "flow" } });
+    expect(clash.status).toBe(409);
+    expect(clash.text).toContain("edge_exists");
+  });
+
+  it("reparenting a process puts it last among its new siblings", async () => {
+    const [p1, p2] = await db().insert(schema.processNodes).values([
+      { kind: "process", title: "Cible", parentId: procId },
+      { kind: "process", title: "Déplacé", parentId: procId },
+    ]).returning();
+    await db().insert(schema.processNodes).values([{ kind: "step", title: "s1", parentId: p1!.id, position: 0 }, { kind: "step", title: "s2", parentId: p1!.id, position: 1 }]);
+    const [mover] = await db().insert(schema.processNodes).values({ kind: "step", title: "mobile", parentId: p2!.id }).returning();
+    const res = await call("PATCH", `/api/process-map/nodes/${mover!.id}`, { cookie: admin, body: { parentId: p1!.id } });
+    expect(res.status).toBe(200);
+    expect(res.json.parentId).toBe(p1!.id);
+    expect(res.json.position).toBe(2);
   });
 });

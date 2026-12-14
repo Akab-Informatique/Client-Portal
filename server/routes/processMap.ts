@@ -4,7 +4,7 @@ import { auth, requirePermission, requireStaff, type AppEnv } from "../lib/auth.
 import { audit } from "../lib/audit.ts";
 import { body, zUuid } from "../lib/validate.ts";
 import { HTTPException } from "hono/http-exception";
-import { createEdge, createIdea, createIdeaTask, createLink, createNode, deleteEdge, deleteIdea, deleteLink, deleteNode, ensureProcessRoot, LINK_KINDS, linkTargets, loadMap, saveLayout, updateEdge, updateIdea, updateNode } from "../lib/processMap.ts";
+import { createEdge, createIdea, createIdeaTask, createLink, createNode, deleteEdge, deleteIdea, deleteLink, deleteNode, ensureProcessRoot, ideaView, LINK_KINDS, linkTargets, loadMap, saveLayout, updateEdge, updateIdea, updateNode } from "../lib/processMap.ts";
 
 /** Carte des processus: master administrators only (processMap.view / processMap.edit are MASTER_ONLY). */
 export const processMapRoutes = new Hono<AppEnv>();
@@ -117,7 +117,7 @@ processMapRoutes.patch("/ideas/:id", requirePermission("processMap.edit"), async
   const p = await body(c, zIdeaPatch);
   const row = await updateIdea(id, p);
   await audit(a.realUser.id, "process_map.idea_updated", id, { fields: Object.keys(p) });
-  return c.json(row);
+  return c.json(await ideaView(a.realUser.id, row.id));
 });
 
 processMapRoutes.delete("/ideas/:id", requirePermission("processMap.edit"), async (c) => {
@@ -133,8 +133,7 @@ processMapRoutes.post("/ideas/:id/task", requirePermission("processMap.edit"), r
   const id = idOf(c.req.param("id"));
   const { idea, taskId } = await createIdeaTask({ id: a.realUser.id, name: a.realUser.name }, id);
   await audit(a.realUser.id, "process_map.idea_task_created", id, { taskId });
-  const view = (await loadMap(a.realUser.id)).nodes.flatMap((n) => n.ideas).find((i) => i.id === idea.id);
-  return c.json({ idea: view ?? { ...idea, statusShown: idea.status, taskVisible: true }, taskId }, 201);
+  return c.json({ idea: await ideaView(a.realUser.id, idea.id), taskId }, 201);
 });
 
 processMapRoutes.post("/nodes/:id/links", requirePermission("processMap.edit"), async (c) => {
