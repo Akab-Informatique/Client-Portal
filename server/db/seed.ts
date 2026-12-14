@@ -1,4 +1,5 @@
 import { and, eq, isNull, like, sql } from "drizzle-orm";
+import { ensureProcessRoot } from "../lib/processMap.ts";
 import { clientRoleId, ensureAllClientRoles } from "../lib/clientRoles.ts";
 import { ensureBuiltinReports } from "../lib/reports.ts";
 import { db, schema } from "./index.ts";
@@ -72,6 +73,7 @@ export async function seed(): Promise<void> {
   // Projects are archived for now: only administrators keep any project right, clients none
   await lockProjectsToAdmins();
   await lockMasterRights();
+  await ensureProcessRoot();
   // dev only: a demo fleet to look at the HexaPulse page (never in tests or production)
   if (config.seedDemo && !config.production && process.env.NODE_ENV !== "test") await seedFleetDemo();
 

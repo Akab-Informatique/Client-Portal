@@ -4984,3 +4984,86 @@ export const fleetDaily = pgTable(
   },
   (t) => [primaryKey({ columns: [t.vehicleId, t.day] })],
 );
+
+// ---------------------------------------------------------------------------
+// Process map (Carte des processus): master administrators only.
+// ---------------------------------------------------------------------------
+
+export const processNodes = pgTable(
+  "process_nodes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    parentId: uuid("parent_id").references((): AnyPgColumn => processNodes.id, { onDelete: "restrict" }),
+    /** root | branch | process | step */
+    kind: text("kind").notNull(),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    ownerRole: text("owner_role").notNull().default(""),
+    ownerUserId: uuid("owner_user_id").references(() => users.id, { onDelete: "set null" }),
+    tools: text("tools").notNull().default(""),
+    trigger: text("trigger").notNull().default(""),
+    output: text("output").notNull().default(""),
+    frequency: text("frequency").notNull().default(""),
+    /** manual | partial | auto | null (not evaluated; root and branch: always null) */
+    automation: text("automation"),
+    x: real("x").notNull().default(0),
+    y: real("y").notNull().default(0),
+    width: real("width"),
+    height: real("height"),
+    color: text("color"),
+    position: integer("position").notNull().default(0),
+    createdAt: created(),
+    updatedAt: updated(),
+    updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+  },
+  (t) => [index("process_nodes_parent_idx").on(t.parentId), uniqueIndex("process_nodes_one_root").on(t.kind).where(sql`${t.kind} = 'root'`)],
+);
+
+export const processEdges = pgTable(
+  "process_edges",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    sourceId: uuid("source_id").notNull().references(() => processNodes.id, { onDelete: "cascade" }),
+    targetId: uuid("target_id").notNull().references(() => processNodes.id, { onDelete: "cascade" }),
+    label: text("label"),
+    /** flow | data | trigger */
+    kind: text("kind").notNull().default("flow"),
+    createdAt: created(),
+  },
+  (t) => [uniqueIndex("process_edges_unique").on(t.sourceId, t.targetId, t.kind), index("process_edges_target_idx").on(t.targetId)],
+);
+
+export const processIdeas = pgTable(
+  "process_ideas",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    nodeId: uuid("node_id").notNull().references(() => processNodes.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    /** low | medium | high | critical */
+    priority: text("priority").notNull().default("medium"),
+    ownerUserId: uuid("owner_user_id").references(() => users.id, { onDelete: "set null" }),
+    /** idea | planned | doing | done | dropped */
+    status: text("status").notNull().default("idea"),
+    taskId: uuid("task_id").references(() => pipelineTasks.id, { onDelete: "set null" }),
+    gain: text("gain"),
+    position: integer("position").notNull().default(0),
+    createdAt: created(),
+    updatedAt: updated(),
+  },
+  (t) => [index("process_ideas_node_idx").on(t.nodeId)],
+);
+
+export const processLinks = pgTable(
+  "process_links",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    nodeId: uuid("node_id").notNull().references(() => processNodes.id, { onDelete: "cascade" }),
+    /** module | sop | kb | task | list | workflow | url */
+    kind: text("kind").notNull(),
+    ref: text("ref").notNull(),
+    label: text("label").notNull().default(""),
+    createdAt: created(),
+  },
+  (t) => [index("process_links_node_idx").on(t.nodeId)],
+);
