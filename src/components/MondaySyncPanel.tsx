@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
+import { MondaySyncMap } from "@/components/MondaySyncMap";
 import { dateTime } from "@/lib/format";
 
 type MondayStatus = { syncFrom?: string | null; pushPortal?: boolean; hasHandler: boolean; linked: number; lastRunAt: string | null; lastOk: boolean | null; lastError: string | null; counts: Record<string, number> };
@@ -54,6 +55,7 @@ export function MondaySyncPanel({ base, canConfigure = false }: { base: string; 
           )}
           {data.lastOk && c.items !== undefined && <span>{t("clientIntegrations.admin.mondaySync.counts", { items: c.items ?? 0, created: c.created ?? 0, skipped: c.skipped ?? 0, errors: c.errors ?? 0 })} · {t("clientIntegrations.admin.mondaySync.boards", { count: c.boards ?? 0 })}</span>}
           {data.lastOk && (c.errors ?? 0) > 0 && data.lastError && <span className="w-full text-red-400">{data.lastError}</span>}
+          <MondaySyncMap base={base} />
           <Button size="sm" variant="outline" disabled={run.isPending} onClick={() => run.mutate()}>
             {run.isPending && <Loader2 className="size-3.5 animate-spin" />} {t("clientIntegrations.admin.mondaySync.run")}
           </Button>

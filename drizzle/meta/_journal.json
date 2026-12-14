@@ -1681,6 +1681,13 @@
       "when": 1797281132275,
       "tag": "0239_dry_franklin_richards",
       "breakpoints": true
+    },
+    {
+      "idx": 240,
+      "version": "7",
+      "when": 1797283147204,
+      "tag": "0240_lucky_meggan",
+      "breakpoints": true
     }
   ]
 }

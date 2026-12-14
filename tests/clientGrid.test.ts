@@ -143,12 +143,19 @@ describe("Monday: sync from a day chosen, portal tickets become Monday items", (
       column_values: [col("cat", "dropdown", "Catégorie", "Support TI/Monday"), col("status", "status", "Statut", "En cours")],
     });
     const items = [mk("1", "Vieux", "2026-01-05T10:00:00Z"), mk("2", "Récent", "2026-12-10T10:00:00Z")];
+    const mondayUpdates: { id: string; text_body: string; created_at: string; creator: { name: string } }[] = [{ id: "u1", text_body: "Un vieux commentaire", created_at: "2026-12-09T10:00:00Z", creator: { name: "Marie" } }];
+    const updatesMade: { item: string; body: string }[] = [];
     const made: { board: string; name: string; values: any; group: string | null }[] = [];
     const realFetch = globalThis.fetch;
     globalThis.fetch = (async (url: any, init: any) => {
       if (!String(url).startsWith("https://api.monday.com/")) return realFetch(url, init);
       const { query, variables } = JSON.parse(init.body);
       const ok = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200 });
+      if (/create_update/.test(query)) {
+        updatesMade.push({ item: variables.i, body: variables.b });
+        return ok({ create_update: { id: "w" + updatesMade.length } });
+      }
+      if (/updates\(limit/.test(query)) return ok({ items: [{ updates: mondayUpdates }] });
       if (/create_item/.test(query)) {
         made.push({ board: variables.b, name: variables.n, values: JSON.parse(variables.v), group: variables.g });
         return ok({ create_item: { id: String(700 + made.length) } });
@@ -208,7 +215,33 @@ describe("Monday: sync from a day chosen, portal tickets become Monday items", (
       const grid = (await call("GET", "/api/portal/grid/tickets", { cookie: parentUser })).json.items;
       expect(grid.find((r: any) => r.id === todayId)).toMatchObject({ synced: true, source: "portal" });
       expect(grid.find((r: any) => r.title === "Récent")).toMatchObject({ synced: true, source: "monday" });
-      expect(src).toBeTruthy();
+      // notes: what was there before the link is not copied; then public notes go to Monday as updates and Monday updates come as public notes
+      const link2 = (await db().select().from(schema.mondayLinks).where(eq(schema.mondayLinks.clientId, parent))).find((l) => l.itemId === "2")!;
+      const [techRow] = await db().select().from(schema.users).where(eq(schema.users.email, "tech@akab.local"));
+      const staff = { realUser: { name: "Technicienne AKAB", kind: "staff", id: techRow!.id }, user: { kind: "staff" } } as any;
+      await src.addNote(link2.ticketId, { text: "Réponse publique pour le client", internal: false }, staff);
+      await src.addNote(link2.ticketId, { text: "NOTE INTERNE secrète", internal: true }, staff);
+      mondayUpdates.push({ id: "u2", text_body: "Merci, c'est réglé de notre côté", created_at: "2026-12-14T10:00:00Z", creator: { name: "Paul" } });
+      updatesMade.length = 0;
+      const withNotes = await syncClient(parent);
+      expect(withNotes).toMatchObject({ notesToMonday: 1, notesToPortal: 1 });
+      expect(updatesMade).toHaveLength(1);
+      expect(updatesMade[0]!.body).toContain("Réponse publique pour le client");
+      expect(updatesMade[0]!.body).toContain("(portail AKAB)");
+      expect(JSON.stringify(updatesMade)).not.toContain("secrète");
+      const after = (await src.get(link2.ticketId))!;
+      expect(after.notes.find((n) => n.text === "Merci, c'est réglé de notre côté")).toMatchObject({ author: "Paul (Monday)", internal: false });
+      expect(after.notes.some((n) => n.text === "Un vieux commentaire")).toBe(false);
+      // nothing travels twice, and what we wrote never comes back
+      updatesMade.length = 0;
+      await syncClient(parent);
+      expect(updatesMade).toHaveLength(0);
+      expect((await src.get(link2.ticketId))!.notes.filter((n) => n.text.includes("Réponse publique"))).toHaveLength(1);
+      // the page « what is synced where »
+      const map = await call("GET", `/api/admin/client-integrations/clients/${parent}/monday/sync-map`, { cookie: admin });
+      expect(map.json).toMatchObject({ hasHandler: true, syncNotes: true, pushPortal: true, notes: { toMonday: 1, toPortal: 1 } });
+      expect(map.json.rows.find((r: any) => r.key === "internalNotes")).toMatchObject({ direction: "none" });
+      expect((await call("GET", `/api/admin/client-integrations/clients/${parent}/monday/sync-map`, { cookie: tech })).status).toBe(403);
     } finally {
       globalThis.fetch = realFetch;
       setMondayHandlers([]);

@@ -4482,9 +4482,30 @@ export const mondayLinks = pgTable(
     ticketHash: text("ticket_hash").notNull().default(""),
     url: text("url"),
     syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
+    /** The notes already there when the link was made are not copied: they are marked as seen once, then only new ones travel */
+    notesBaselined: boolean("notes_baselined").notNull().default(false),
+    /** When the notes of this ticket / item were last compared */
+    notesSyncedAt: timestamp("notes_synced_at", { withTimezone: true }),
     createdAt: created(),
   },
   (t) => [uniqueIndex("monday_links_item_idx").on(t.clientId, t.boardId, t.itemId), uniqueIndex("monday_links_ticket_idx").on(t.ticketId)],
+);
+
+/** Notes and Monday updates already carried over (or seen when the link was made), so none travels twice or comes back */
+export const mondaySyncedNotes = pgTable(
+  "monday_synced_notes",
+  {
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    itemId: text("item_id").notNull(),
+    /** note:<portal note id> or update:<Monday update id> */
+    ref: text("ref").notNull(),
+    /** Which way it went: portal → Monday, Monday → portal, or only seen (baseline) */
+    direction: text("direction", { enum: ["toMonday", "toPortal", "seen"] }).notNull(),
+    createdAt: created(),
+  },
+  (t) => [uniqueIndex("monday_synced_notes_idx").on(t.clientId, t.itemId, t.ref)],
 );
 
 export const mondaySyncState = pgTable("monday_sync_state", {

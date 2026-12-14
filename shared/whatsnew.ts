@@ -8,6 +8,20 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-14.grid3",
+    date: "2026-12-14",
+    sections: [
+      {
+        fr: "Monday : notes et carte de synchronisation",
+        en: "Monday: notes and sync map",
+        items: [
+          { fr: "Les notes publiques d'un billet lié partent vers Monday comme mises à jour, et les mises à jour de Monday arrivent comme notes publiques (« (Monday) »). Les notes internes ne quittent jamais le portail; ce qui existait avant le lien n'est pas copié.", en: "Public notes on a linked ticket go to Monday as updates, and Monday updates arrive as public notes (« (Monday) »). Internal notes never leave the portal; what existed before the link is not copied." },
+          { fr: "Nouveau bouton « Que synchronise-t-on ? » dans la carte Monday : chaque ligne, son sens (deux sens, à la création seulement, jamais) et le nombre de notes transmises.", en: "New « What is synced? » button in the Monday card: every line, its direction (both ways, at creation only, never) and how many notes travelled." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-14.grid2",
     date: "2026-12-14",
     sections: [

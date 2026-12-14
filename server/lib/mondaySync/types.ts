@@ -31,7 +31,14 @@ export type MondayNewItem = { columnValues: Record<string, unknown>; groupId?: s
  * What the sync does for ONE client. Written in code by AKAB (server/lib/mondaySync/handlers),
  * because every client uses Monday differently. The client only gives its connection (API token).
  */
+/** One line of the « what is synced where » page: a key (its texts are in i18n), who is the master and what is not carried */
+export type SyncMapRow = { key: string; /** both = kept in step; onCreate = copied once when the ticket / item is made; none = never leaves its side */ direction: "both" | "onCreate" | "none" };
+
 export interface MondayHandler {
+  /** Public notes of the ticket and the Monday updates travel both ways (internal notes never leave the portal) */
+  syncNotes?: boolean;
+  /** What the page « what is synced where » lists for this client */
+  syncMap?: SyncMapRow[];
   /** Which CRM client this is for (its name, normalised, or its id) */
   match(client: { id: string; name: string }): boolean;
   /** Board ids to read */

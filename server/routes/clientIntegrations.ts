@@ -7,7 +7,7 @@ import { auth, requirePermission, type AppEnv, type AuthContext } from "../lib/a
 import { audit } from "../lib/audit.ts";
 import { rateLimit } from "../lib/http.ts";
 import { body, zUuid } from "../lib/validate.ts";
-import { runClient, setSyncSettings, syncStatus } from "../lib/mondaySync/index.ts";
+import { runClient, setSyncSettings, syncMapOf, syncStatus } from "../lib/mondaySync/index.ts";
 import { CLIENT_INTEGRATIONS, clearValues, defOf, effectiveRow, offTypes, rowOf, runTest, saveValues, setTypeAvailable, valuesOf, viewOf } from "../lib/clientIntegrations.ts";
 
 /** One right per integration: a person sees and uses the cards of the integrations their group names (on top of the view / manage rights) */
@@ -112,6 +112,11 @@ export const clientIntegrationRoutes = new Hono<AppEnv>()
     if (!typeAllowed(a, "monday")) throw new HTTPException(404, { message: "not_found" });
     return c.json(await syncStatus(companyOf(a)));
   })
+  .get("/monday/sync-map", requirePermission("clientIntegrations.manage"), async (c) => {
+    const a = auth(c);
+    if (!typeAllowed(a, "monday")) throw new HTTPException(404, { message: "not_found" });
+    return c.json(await syncMapOf(companyOf(a)));
+  })
   .post("/monday/sync", requirePermission("clientIntegrations.manage"), async (c) => {
     const a = auth(c);
     if (!typeAllowed(a, "monday")) throw new HTTPException(404, { message: "not_found" });
@@ -211,6 +216,7 @@ export const adminClientIntegrationRoutes = new Hono<AppEnv>()
     const r = await runClient(clientId, a.user.id);
     return c.json({ ...r, status: await syncStatus(clientId) });
   })
+  .get("/clients/:clientId/monday/sync-map", requirePermission("admin.clients"), async (c) => c.json(await syncMapOf(zUuid.parse(c.req.param("clientId")))))
   /** When the two-way sync starts (YYYY-MM-DD) and whether portal tickets go to Monday: decided by AKAB (admin.clients) */
   .put("/clients/:clientId/monday/sync-settings", requirePermission("admin.clients"), async (c) => {
     const a = auth(c);

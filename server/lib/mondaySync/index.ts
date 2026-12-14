@@ -6,7 +6,8 @@ import type { AuthContext } from "../auth.ts";
 import { effectiveRow, valuesOf } from "../clientIntegrations.ts";
 import { ticketSource } from "../ticketSource.ts";
 import { isAlert, lookup } from "../../routes/tickets.ts";
-import { addUpdate, boardColumns, boardGroups, boardItems, changeColumns, columnLabels, createItem, itemUpdatedAt, listBoards, moveToGroup } from "./api.ts";
+import { isSmsNote } from "../ticketSource.ts";
+import { addUpdate, boardColumns, itemUpdates, boardGroups, boardItems, changeColumns, columnLabels, createItem, itemUpdatedAt, listBoards, moveToGroup } from "./api.ts";
 import { HANDLERS } from "./handlers/index.ts";
 import type { MondayHandler } from "./types.ts";
 
@@ -28,7 +29,7 @@ const hashOf = (t: { title: string; status: string; priority: string; assignee: 
     .digest("hex")
     .slice(0, 24);
 
-export type PassCounts = { /** the first error message of the pass (shown under the counts) */ firstError?: string; /** portal tickets sent to Monday as new items */ pushed?: number; items: number; created: number; toTicket: number; toMonday: number; skipped: number; errors: number; /** boards found by the handler */ boards?: number };
+export type PassCounts = { notesToMonday?: number; notesToPortal?: number; /** the first error message of the pass (shown under the counts) */ firstError?: string; /** portal tickets sent to Monday as new items */ pushed?: number; items: number; created: number; toTicket: number; toMonday: number; skipped: number; errors: number; /** boards found by the handler */ boards?: number };
 
 async function clientOf(clientId: string) {
   const [c] = await db().select({ id: schema.clients.id, name: schema.clients.name, companyId: schema.clients.autotaskId }).from(schema.clients).where(eq(schema.clients.id, clientId));
@@ -49,6 +50,66 @@ async function descendants(clientId: string): Promise<{ id: string; name: string
 }
 
 const linkWhere = (clientId: string, boardId: string, itemId: string) => and(eq(schema.mondayLinks.clientId, clientId), eq(schema.mondayLinks.boardId, boardId), eq(schema.mondayLinks.itemId, itemId));
+
+const PORTAL_TAG = "(portail AKAB)";
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+/**
+ * Notes ↔ Monday updates for the linked tickets that need it (first time: the notes already there are only marked as seen;
+ * then a ticket changed in the portal or an item changed on Monday). Only PUBLIC notes leave the portal, never internal notes,
+ * time entries or system notes; a Monday update becomes a public note signed « Name (Monday) ». Each travels once.
+ */
+async function syncNotes(token: string, clientId: string, src: Awaited<ReturnType<typeof ticketSource>>, changedItems: Set<string>, counts: PassCounts): Promise<void> {
+  const links = await db().select().from(schema.mondayLinks).where(eq(schema.mondayLinks.clientId, clientId));
+  if (!links.length) return;
+  const recent = new Map((await src.list()).map((t) => [t.id, t.updatedAt]));
+  let baselines = 0;
+  for (const link of links) {
+    const ticketMoved = (recent.get(link.ticketId) ?? "") > (link.notesSyncedAt ? link.notesSyncedAt.toISOString() : "");
+    const need = !link.notesBaselined || changedItems.has(link.itemId) || ticketMoved;
+    if (!need) continue;
+    if (!link.notesBaselined && baselines++ >= 30) continue; // the rest on the next passes
+    try {
+      const t = await src.get(link.ticketId);
+      if (!t) continue;
+      const done = new Set((await db().select({ ref: schema.mondaySyncedNotes.ref }).from(schema.mondaySyncedNotes).where(and(eq(schema.mondaySyncedNotes.clientId, clientId), eq(schema.mondaySyncedNotes.itemId, link.itemId)))).map((x) => x.ref));
+      const mark = (ref: string, direction: "toMonday" | "toPortal" | "seen") => db().insert(schema.mondaySyncedNotes).values({ clientId, itemId: link.itemId, ref, direction }).onConflictDoNothing();
+      const updates = await itemUpdates(token, link.itemId);
+      let wrote = false;
+      const publicNotes = t.notes.filter((n) => !n.internal && !n.system && n.kind !== "time" && n.text.trim() && !isSmsNote(n.text));
+      if (!link.notesBaselined) {
+        for (const n of publicNotes) await mark(`note:${n.id}`, "seen");
+        for (const u of updates) await mark(`update:${u.id}`, "seen");
+      } else {
+        // portal → Monday
+        for (const n of publicNotes) {
+          if (done.has(`note:${n.id}`)) continue;
+          const id = await addUpdate(token, link.itemId, clip(`${n.author} ${PORTAL_TAG} : ${n.text.trim()}`, 3900));
+          wrote = true;
+          await mark(`note:${n.id}`, "toMonday");
+          if (id) await mark(`update:${id}`, "toMonday");
+          counts.notesToMonday = (counts.notesToMonday ?? 0) + 1;
+        }
+        // Monday → portal (what we wrote ourselves is already marked and never comes back)
+        const nowDone = new Set((await db().select({ ref: schema.mondaySyncedNotes.ref }).from(schema.mondaySyncedNotes).where(and(eq(schema.mondaySyncedNotes.clientId, clientId), eq(schema.mondaySyncedNotes.itemId, link.itemId)))).map((x) => x.ref));
+        for (const u of updates) {
+          if (nowDone.has(`update:${u.id}`) || !u.text) continue;
+          const [row] = await db().insert(schema.ticketNotes).values({ ticketId: link.ticketId, author: `${u.author} (Monday)`, text: clip(u.text, 8000), internal: false }).returning({ id: schema.ticketNotes.id });
+          await db().update(schema.tickets).set({ updatedAt: new Date() }).where(eq(schema.tickets.id, link.ticketId));
+          await mark(`update:${u.id}`, "toPortal");
+          if (row) await mark(`note:n-${row.id}`, "toPortal");
+          counts.notesToPortal = (counts.notesToPortal ?? 0) + 1;
+        }
+      }
+      // our own update moved the item's clock: remember it, so it is not taken for a change on Monday
+      const at = wrote ? await itemUpdatedAt(token, link.itemId).catch(() => "") : "";
+      await db().update(schema.mondayLinks).set({ notesBaselined: true, notesSyncedAt: new Date(), ...(at ? { itemUpdatedAt: at } : {}) }).where(and(eq(schema.mondayLinks.clientId, clientId), eq(schema.mondayLinks.itemId, link.itemId)));
+    } catch (e) {
+      counts.errors++;
+      counts.firstError ??= `notes ${link.itemId} : ${e instanceof Error ? e.message : String(e)}`.slice(0, 300);
+    }
+  }
+}
 
 /** One pass for one client: new items become tickets, changes go both ways. */
 export async function syncClient(clientId: string): Promise<PassCounts> {
@@ -77,6 +138,7 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
   }
   counts.boards = boardIds.length;
   let creates = 0;
+  const changedItems = new Set<string>();
 
   for (const boardId of boardIds) {
     const items = await boardItems(token, boardId, handler.maxItems);
@@ -122,6 +184,7 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
         }
         const mondayChanged = item.updatedAt !== link.itemUpdatedAt;
         const ticketChanged = hashOf(t) !== link.ticketHash;
+        if (mondayChanged) changedItems.add(item.id);
         if (!mondayChanged && !ticketChanged) continue;
         const portalWins = ticketChanged && (!mondayChanged || handler.prefer === "portal");
         if (portalWins) {
@@ -146,6 +209,7 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
       }
     }
   }
+  if (handler.syncNotes) await syncNotes(token, clientId, src, changedItems, counts);
   // portal tickets made on / after the start day become items on the first board (once each)
   if (settings?.pushPortal && syncFrom && handler.toNewItem && boardIds[0]) {
     const boardId = boardIds[0];
@@ -256,4 +320,22 @@ const running = new Set<string>();
 /** The start day and the sending of portal tickets (kept with the sync's state) */
 export async function setSyncSettings(clientId: string, p: { syncFrom: string | null; pushPortal: boolean }): Promise<void> {
   await db().insert(schema.mondaySyncState).values({ clientId, syncFrom: p.syncFrom, pushPortal: p.pushPortal }).onConflictDoUpdate({ target: schema.mondaySyncState.clientId, set: { syncFrom: p.syncFrom, pushPortal: p.pushPortal } });
+}
+
+/** What the page « what is synced where » shows: the client's lines, whether sending to Monday is on, and how many notes travelled */
+export async function syncMapOf(clientId: string) {
+  const client = await clientOf(clientId);
+  const handler = client ? handlers.find((h) => h.match({ id: client.id, name: client.name })) : undefined;
+  const status = await syncStatus(clientId);
+  const notes = (await db().select({ direction: schema.mondaySyncedNotes.direction, ref: schema.mondaySyncedNotes.ref }).from(schema.mondaySyncedNotes).where(eq(schema.mondaySyncedNotes.clientId, clientId))).filter((n) => n.ref.startsWith("note:"));
+  return {
+    hasHandler: Boolean(handler),
+    rows: handler?.syncMap ?? [],
+    syncNotes: Boolean(handler?.syncNotes),
+    syncFrom: status.syncFrom,
+    pushPortal: status.pushPortal,
+    linked: status.linked,
+    lastRunAt: status.lastRunAt,
+    notes: { toMonday: notes.filter((n) => n.direction === "toMonday").length, toPortal: notes.filter((n) => n.direction === "toPortal").length },
+  };
 }

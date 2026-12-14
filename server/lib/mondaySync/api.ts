@@ -105,8 +105,9 @@ export async function changeColumns(token: string, boardId: string, itemId: stri
   await mondayCall(token, `mutation($b:ID!,$i:ID!,$v:JSON!){ change_multiple_column_values(board_id:$b, item_id:$i, column_values:$v){ id } }`, { b: boardId, i: itemId, v: JSON.stringify(values) });
 }
 
-export async function addUpdate(token: string, itemId: string, body: string): Promise<void> {
-  await mondayCall(token, `mutation($i:ID!,$b:String!){ create_update(item_id:$i, body:$b){ id } }`, { i: itemId, b: body.slice(0, 4000) });
+export async function addUpdate(token: string, itemId: string, body: string): Promise<string> {
+  const r = await mondayCall<{ create_update: { id: string } }>(token, `mutation($i:ID!,$b:String!){ create_update(item_id:$i, body:$b){ id } }`, { i: itemId, b: body.slice(0, 4000) });
+  return String(r.create_update?.id ?? "");
 }
 
 /** The columns of a board with their title, type and (status / dropdown) labels: to build a new item */
@@ -134,4 +135,12 @@ export async function createItem(token: string, boardId: string, name: string, c
     { b: boardId, g: groupId ?? null, n: name.slice(0, 255), v: JSON.stringify(columnValues) },
   );
   return String(r.create_item.id);
+}
+
+/** The updates (comments) of a Monday item, oldest first */
+export async function itemUpdates(token: string, itemId: string): Promise<{ id: string; text: string; author: string; createdAt: string }[]> {
+  const r = await mondayCall<{ items: { updates: { id: string; text_body: string | null; created_at: string; creator: { name: string } | null }[] }[] }>(token, `query($ids:[ID!]){ items(ids:$ids){ updates(limit:50){ id text_body created_at creator{ name } } } }`, { ids: [itemId] });
+  return (r.items?.[0]?.updates ?? [])
+    .map((u) => ({ id: String(u.id), text: (u.text_body ?? "").trim(), author: u.creator?.name ?? "Monday", createdAt: u.created_at }))
+    .sort((x, y) => x.createdAt.localeCompare(y.createdAt));
 }
