@@ -126,7 +126,7 @@ export const PROCESS_TOOLS: Tool[] = [
       parentPath: z.string().max(300).optional(),
       kind: z.enum(["branch", "process", "step"]).optional(),
       title: z.string().max(120).optional(),
-      position: z.number().int().min(0).max(100000).optional(),
+      position: z.number().int().min(0).max(100000).optional().describe("Ordre parmi les frères ; ignoré à la création, seulement pour une modification (avec id)"),
       ...FIELDS,
     }),
     async run(a, call) {
@@ -165,7 +165,7 @@ export const PROCESS_TOOLS: Tool[] = [
   {
     name: "link_process_steps",
     title: "Draw or remove an arrow between two elements",
-    description: PRE + "Crée une flèche entre deux éléments (kind : flow = enchaînement, data = données, trigger = déclenche ; label optionnel). Si elle existe déjà, change son type / libellé. remove: true la supprime.",
+    description: PRE + "Crée une flèche entre deux éléments (kind : flow = enchaînement, data = données, trigger = déclenche ; label optionnel). Une flèche est identifiée par source + cible + type (flow par défaut) : un autre type crée une seconde flèche ; la même combinaison ne change que son libellé. remove: true supprime la flèche de ce type.",
     right: "processMap.edit",
     write: true,
     schema: z.object({ sourceId: uuid, targetId: uuid, kind: z.enum(["flow", "data", "trigger"]).optional(), label: z.string().max(80).nullable().optional(), remove: z.boolean().default(false) }),
@@ -173,13 +173,13 @@ export const PROCESS_TOOLS: Tool[] = [
       const m = await loadMap(call);
       const s = findNode(m, a.sourceId);
       const t = findNode(m, a.targetId);
-      const ex = m.edges.find((e: any) => e.sourceId === s.id && e.targetId === t.id);
+      const kind = a.kind ?? "flow";
+      const ex = m.edges.find((e: any) => e.sourceId === s.id && e.targetId === t.id && (e.kind ?? "flow") === kind);
       if (a.remove) {
-        if (!ex) throw new McpToolError("not_found", "Aucune flèche entre ces deux éléments.", 404);
+        if (!ex) throw new McpToolError("not_found", `Aucune flèche de type ${kind} entre ces deux éléments.`, 404);
         return call("DELETE", `/api/process-map/edges/${ex.id}`);
       }
-      const body: any = {};
-      if (a.kind) body.kind = a.kind;
+      const body: any = { kind };
       if (a.label !== undefined) body.label = a.label;
       if (ex) return call("PATCH", `/api/process-map/edges/${ex.id}`, { body });
       return call("POST", "/api/process-map/edges", { body: { sourceId: s.id, targetId: t.id, ...body } });

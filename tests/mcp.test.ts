@@ -394,6 +394,13 @@ describe("Claude through MCP: process map", () => {
     const miss = await call(rwKey, "upsert_process_node", { parentPath: "Inexistant", title: "Y" });
     expect(miss.json.result.isError).toBe(true);
 
+    const other = JSON.parse(toolText(await call(rwKey, "upsert_process_node", { parentPath: "service", title: "Autre processus" })));
+    await call(rwKey, "link_process_steps", { sourceId: node.id, targetId: other.id });
+    await call(rwKey, "link_process_steps", { sourceId: node.id, targetId: other.id, kind: "data" });
+    expect(((await admin.get("/api/process-map")).json.edges as any[]).filter((e) => e.sourceId === node.id && e.targetId === other.id).map((e) => e.kind).sort()).toEqual(["data", "flow"]);
+    expect((await call(rwKey, "link_process_steps", { sourceId: node.id, targetId: other.id, kind: "data", remove: true })).json.result.isError).toBe(false);
+    expect(((await admin.get("/api/process-map")).json.edges as any[]).filter((e) => e.sourceId === node.id).map((e) => e.kind)).toEqual(["flow"]);
+
     const del = await call(rwKey, "delete_process_node", { id: node.id });
     expect(del.json.result.isError, toolText(del)).toBe(false);
     expect(toolText(await call(roKey, "process_map"))).not.toContain("Facturation mensuelle");
