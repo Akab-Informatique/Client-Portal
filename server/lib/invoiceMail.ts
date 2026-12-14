@@ -252,8 +252,8 @@ export async function sendStatement(clientId: string, actorId: string | null, te
     .map((i) => {
       const row =
         l === "en"
-          ? `${i.number} · dated ${longDay(i.issuedOn, l)} · due ${i.dueOn ? longDay(i.dueOn, l) : "—"} · balance ${money(i.balanceCents, l)}${late(i.daysLate)}`
-          : `${i.number} · du ${longDay(i.issuedOn, l)} · échéance ${i.dueOn ? longDay(i.dueOn, l) : "—"} · solde ${money(i.balanceCents, l)}${late(i.daysLate)}`;
+          ? `Invoice No. ${i.number} · dated ${longDay(i.issuedOn, l)} · due ${i.dueOn ? longDay(i.dueOn, l) : "—"} · balance ${money(i.balanceCents, l)}${late(i.daysLate)}`
+          : `Facture n° ${i.number} · du${longDay(i.issuedOn, l)} · échéance ${i.dueOn ? longDay(i.dueOn, l) : "—"} · solde ${money(i.balanceCents, l)}${late(i.daysLate)}`;
       return canPay && i.balanceCents > 0 ? `${row}\n${l === "en" ? "Pay online" : "Payer en ligne"} : ${payUrlOf(i.id)}` : row;
     })
     .join("\n\n");
@@ -267,7 +267,11 @@ export async function sendStatement(clientId: string, actorId: string | null, te
         canPay && i.balanceCents > 0
           ? `<p style="margin:12px 0 0"><a href="${escapeHtml(payUrlOf(i.id))}" style="${BUTTON_STYLE}">${escapeHtml(en ? `Pay invoice ${i.number}` : `Payer la facture ${i.number}`)}</a></p>`
           : "";
-      return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 14px;border:1px solid #e6e6e1;border-radius:12px;background:#fafaf8"><tr><td style="padding:14px 16px;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#16171b;line-height:1.5"><strong style="font-size:15px">${escapeHtml(i.number)}</strong> <span style="float:right;font-weight:700">${escapeHtml(money(i.balanceCents, l))}</span><br><span style="color:#5b5d66">${escapeHtml(dates)}</span>${lateTag ? `<br>${lateTag}` : ""}${btn}</td></tr></table>`;
+      // number and balance in two labelled cells (a float is ignored by many mail apps and the two figures ran together)
+      const cell = "font-family:Arial,Helvetica,sans-serif;color:#16171b;line-height:1.4;vertical-align:top";
+      const label = "display:block;font-size:11px;color:#5b5d66;text-transform:uppercase;letter-spacing:.04em";
+      const head = `<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td style="${cell}"><span style="${label}">${escapeHtml(en ? "Invoice" : "Facture")}</span><strong style="font-size:15px">${escapeHtml(en ? `No. ${i.number}` : `N° ${i.number}`)}</strong></td><td align="right" style="${cell};text-align:right"><span style="${label}">${escapeHtml(en ? "Balance" : "Solde")}</span><strong style="font-size:15px">${escapeHtml(money(i.balanceCents, l))}</strong></td></tr></table>`;
+      return `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 14px;border:1px solid #e6e6e1;border-radius:12px;background:#fafaf8"><tr><td style="padding:14px 16px;font-family:Arial,Helvetica,sans-serif;font-size:14px;color:#16171b;line-height:1.5">${head}<div style="margin-top:6px;color:#5b5d66">${escapeHtml(dates)}</div>${lateTag ? `<div>${lateTag}</div>` : ""}${btn}</td></tr></table>`;
     })
     .join("\n");
   // an invitation to the client portal (first sign-in = "Forgot password" with the address this email goes to)

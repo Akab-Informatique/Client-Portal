@@ -8,6 +8,19 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-14.statement-number",
+    date: "2026-12-14",
+    sections: [
+      {
+        fr: "États de compte",
+        en: "Account statements",
+        items: [
+          { fr: "Dans le courriel d'état de compte, le numéro de facture et le solde sont maintenant séparés et étiquetés (« Facture N° … » à gauche, « Solde » à droite), pour qu'on ne les confonde plus.", en: "In the account statement email, the invoice number and the balance are now apart and labelled (\"Invoice No. …\" on the left, \"Balance\" on the right), so they are no longer mixed up." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-13.process-map",
     date: "2026-12-13",
     sections: [
