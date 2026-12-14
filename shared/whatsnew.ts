@@ -8,6 +8,20 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-14.process-map-readable",
+    date: "2026-12-14",
+    sections: [
+      {
+        fr: "Carte des processus lisible",
+        en: "Readable process map",
+        items: [
+          { fr: "Disposition automatique : chaque département est un cadre avec ses processus dedans, sans les lignes parent-enfant.", en: "Automatic layout: each department is a frame with its processes inside, without parent-child lines." },
+          { fr: "Les étapes sont repliées dans leur processus (« n étapes »), et les flèches se limitent à la sélection par défaut.", en: "Steps are folded into their process (\"n steps\"), and arrows show only the selection by default." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-14.statement-number",
     date: "2026-12-14",
     sections: [
