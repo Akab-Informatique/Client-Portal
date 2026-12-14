@@ -8,6 +8,22 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-14.projects-to-tickets",
+    date: "2026-12-14",
+    sections: [
+      {
+        fr: "Les projets deviennent des billets longue durée",
+        en: "Projects become long-term tickets",
+        items: [
+          { fr: "On ne crée plus de projets : on fait un billet longue durée avec sa liste de points. Les boutons « Nouveau projet » et « Transformer en projet » sont retirés.", en: "Projects are no longer made: use a long-term ticket with its checklist. The \"New project\" and \"Turn into a project\" buttons are gone." },
+          { fr: "Une soumission acceptée devient un billet longue durée : ses lignes deviennent les points, ses produits des frais, et ses heures vendues une banque d'heures liée au billet, facturée une seule fois moins le dépôt.", en: "An accepted quote becomes a long-term ticket: its lines become the checklist, its products charges, and its hours sold an hours bank tied to the ticket, invoiced once less the deposit." },
+          { fr: "« Vendre une banque d'heures » directement dans la fenêtre du billet : seul le temps de ce billet est pris dans la banque, le temps des autres billets du client reste facturé à l'heure.", en: "\"Sell an hours bank\" right from the ticket window: only that ticket's time is drawn from the bank, time on the client's other tickets is still billed by the hour." },
+          { fr: "Les projets existants seront transférés en billets (notes, tâches, fichiers, frais et heures inclus, rien facturé deux fois) depuis Admin › Facturation, après un essai à blanc.", en: "Existing projects will be moved into tickets (notes, tasks, files, charges and hours included, nothing billed twice) from Admin › Invoicing, after a dry run." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-14.statement-number",
     date: "2026-12-14",
     sections: [
