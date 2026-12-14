@@ -99,6 +99,7 @@ export const SECTION_ACCESS: Record<string, string[]> = {
   "HexaPulse (Mes outils TI › HexaPulse) (latest)": ["hexapulse.view"],
   "HexaLink AI (latest)": ["graphify.view"],
   "Flotte (suivi des véhicules, Centre de commande › Flotte) (latest)": ["fleet.view"],
+  "Carte des processus (Gestion › Carte des processus) (latest)": ["processMap.view"],
   "Mes outils TI › INKY (email security) (latest)": ["inky.view", "admin.integrations"],
   "Newsletter (Gestion › Infolettre) (latest)": ["newsletter.view"],
   "Technical TV dashboard (latest)": ["tv.view", "tv.manage"],

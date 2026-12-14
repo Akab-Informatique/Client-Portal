@@ -8,6 +8,21 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-13.process-map",
+    date: "2026-12-13",
+    sections: [
+      {
+        fr: "Carte des processus",
+        en: "Process map",
+        items: [
+          { fr: "Nouvelle Carte des processus (Gestion) : AKAB, ses branches, processus et étapes sur une carte libre ou en arbre, avec flèches de flux, état d'automatisation, idées et liens. Réservée aux administrateurs principaux.", en: "New Process map (Management): AKAB, its branches, processes and steps on a free-form map or a tree, with flow arrows, automation state, ideas and links. Reserved for master administrators." },
+          { fr: "Une idée d'automatisation peut devenir une tâche dans la liste Automatisation ; son statut suit la tâche.", en: "An automation idea can become a task on the Automatisation list; its status follows the task." },
+          { fr: "Claude peut lire et écrire la carte par le serveur MCP du portail.", en: "Claude can read and write the map through the portal's MCP server." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-12.fleet",
     date: "2026-12-12",
     sections: [
