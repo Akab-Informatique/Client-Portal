@@ -23,6 +23,20 @@ export const WHATS_NEW: WhatsNewEntry[] = [
     ],
   },
   {
+    id: "2026-12-13.todo-panel",
+    date: "2026-12-13",
+    sections: [
+      {
+        fr: "To do",
+        en: "To do",
+        items: [
+          { fr: "Le panneau To do (icône à droite de l'écran) est refait : écrivez une tâche et appuyez sur Entrée, cochez le rond pour la terminer (avec Annuler), ajoutez une date ou une étoile en un clic.", en: "The To do panel (icon at the right edge) is redone: type a task and press Enter, tick the circle to finish it (with Undo), add a date or a star in one click." },
+          { fr: "Les tâches sont classées En retard, Aujourd'hui, À venir et Sans date ; vos listes sont des boutons en haut, créées, renommées ou supprimées sur place (les tâches d'une liste supprimée restent). Tout reste privé.", en: "Tasks are sorted Late, Today, Coming up and No date; your lists are buttons at the top, made, renamed or deleted in place (a deleted list's tasks are kept). Everything stays private." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-12.fleet",
     date: "2026-12-12",
     sections: [
