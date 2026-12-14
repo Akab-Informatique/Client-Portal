@@ -142,6 +142,9 @@ describe("commandes", () => {
     const edited = await tech.patch(`/api/orders/${id}/lines/${line.id}`, { quantity: 3, unitPriceCents: 31000 });
     expect(edited.json.warnings).toEqual([]);
     expect((await charges(tech, t.id))[0]).toMatchObject({ quantity: 3, unitPrice: 310 });
+    // a change of the price alone keeps the cost and the billable flag (they used to be reset by defaults)
+    expect(edited.json.lines[0]).toMatchObject({ unitCostCents: 20000, unitPriceCents: 31000, billable: true });
+    expect((await charges(tech, t.id))[0]).toMatchObject({ unitCost: 200, billable: true });
     // approve its work to bill: now it is locked
     const item = (await admin.get("/api/billables?kind=charge")).json.find((i: any) => i.sourceId === `pcharge:${line.charge?.id ?? (edited.json.lines[0].charge.id)}`);
     expect(item).toBeTruthy();

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { CallLink } from "@/pages/phone/CallLink";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -166,9 +167,9 @@ export function ClientPage() {
               </span>
             )}
             {client.phone && (
-              <a href={`tel:${client.phone}`} className="flex items-center gap-1 hover:text-foreground">
+              <CallLink number={client.phone} className="flex items-center gap-1 hover:text-foreground">
                 <Phone className="size-3" /> {client.phone}
-              </a>
+              </CallLink>
             )}
           </div>
         </div>
@@ -1037,9 +1038,9 @@ function ContactsTab({ client }: { client: CrmDetail }) {
                       </a>
                     )}
                     {c.phone && (
-                      <a href={`tel:${c.phone}`} className="flex items-center gap-1.5 hover:text-foreground">
+                      <CallLink number={c.phone} className="flex items-center gap-1.5 hover:text-foreground">
                         <Phone className="size-3 shrink-0" /> {c.phone}
-                      </a>
+                      </CallLink>
                     )}
                     {c.mobile && (
                       <a href={`tel:${c.mobile}`} className="flex items-center gap-1.5 hover:text-foreground">

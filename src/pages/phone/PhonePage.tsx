@@ -7,11 +7,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { usePhone } from "@/lib/phone/context";
+import { CallHistory } from "./CallHistory";
+import { InstallApp } from "./InstallApp";
 import { useCan } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#"];
-type Tab = "phone" | "freepbx" | "voipms";
+type Tab = "phone" | "history" | "freepbx" | "voipms";
 
 /** The registration state of the phone, as a small badge (also reusable on a client's page later) */
 export function PhoneStatusBadge() {
@@ -67,7 +69,7 @@ export function PhonePage() {
   const can = useCan();
   const phone = usePhone();
   const [params, setParams] = useSearchParams();
-  const tabs: Tab[] = ["phone", ...(can("phone.manage") ? (["freepbx"] as const) : []), ...(can("admin.integrations") ? (["voipms"] as const) : [])];
+  const tabs: Tab[] = ["phone", "history", ...(can("phone.manage") ? (["freepbx"] as const) : []), ...(can("admin.integrations") ? (["voipms"] as const) : [])];
   const asked = params.get("tab") as Tab | null;
   const tab: Tab = asked && tabs.includes(asked) ? asked : "phone";
   const pick = (k: Tab) => setParams((p) => { const n = new URLSearchParams(p); if (k === "phone") n.delete("tab"); else n.set("tab", k); return n; }, { replace: true });
@@ -107,10 +109,12 @@ export function PhonePage() {
               </div>
               {status.error && <p className={cn("text-center text-sm", status.status === "error" ? "text-red-400" : "text-amber-400")}>{t(`phone.errors.${status.error}`, { defaultValue: t("phone.errors.generic") })}</p>}
               <Dialer />
+              <InstallApp />
             </div>
           )}
         </section>
       )}
+      {tab === "history" && <CallHistory />}
       {/* empty for now: these tabs will hold the PBX and VoIP.ms functions (the connection settings are in Admin › Intégrations) */}
       {(tab === "freepbx" || tab === "voipms") && (
         <section className="rounded-2xl border border-dashed bg-card/40 p-16 text-center text-sm text-muted-foreground">{t("phone.soon")}</section>

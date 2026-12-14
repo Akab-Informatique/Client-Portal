@@ -19,6 +19,8 @@ export type Call = {
   answeredAt: number | null;
   endedAt: number | null;
   muted: boolean;
+  /** Put on hold by us */
+  held: boolean;
   /** Why it ended when it did not go as hoped: busy, declined, no answer, failed */
   reason: string | null;
 };
@@ -84,14 +86,26 @@ export class Softphone {
   private stopped = true;
   /** The last ended call stays on screen (to make a ticket) until it is dismissed */
   private endedTimer: number | null = null;
+  /** Called once with every call that ended (the portal writes the call log) */
+  onEnded: ((c: Call) => void) | null = null;
 
   subscribe = (l: Listener) => {
     this.listeners.add(l);
     return () => this.listeners.delete(l);
   };
   getSnapshot = () => this.snap;
+  private loggedId = 0;
   private set(patch: Partial<Snapshot>) {
     this.snap = { ...this.snap, ...patch };
+    const c = this.snap.call;
+    if (c && c.state === "ended" && c.id !== this.loggedId) {
+      this.loggedId = c.id;
+      try {
+        this.onEnded?.(c);
+      } catch {
+        /* the log never stops the phone */
+      }
+    }
     for (const l of this.listeners) l();
   }
   private setCall(patch: Partial<Call> | null) {
@@ -199,7 +213,7 @@ export class Softphone {
 
   // ── calls
   private newCall(direction: "in" | "out", number: string, name: string, state: CallState): Call {
-    return { id: ++this.seq, direction, number, name, state, startedAt: Date.now(), answeredAt: null, endedAt: null, muted: false, reason: null };
+    return { id: ++this.seq, direction, number, name, state, startedAt: Date.now(), answeredAt: null, endedAt: null, muted: false, held: false, reason: null };
   }
 
   private incoming(inv: Invitation) {
@@ -341,6 +355,36 @@ export class Softphone {
     const muted = !c.muted;
     for (const sender of pc.getSenders()) if (sender.track?.kind === "audio") sender.track.enabled = !muted;
     this.setCall({ muted });
+  }
+
+  /** Hold / resume: a re-INVITE with the media held (the other side hears the PBX's music, if any) */
+  async toggleHold() {
+    const s = this.session;
+    const c = this.snap.call;
+    if (!s || !c || c.state !== "active") return;
+    const held = !c.held;
+    const sdh = s.sessionDescriptionHandler as Web.SessionDescriptionHandler | undefined;
+    try {
+      await s.invite({ sessionDescriptionHandlerModifiers: held ? [Web.holdModifier] : [], sessionDescriptionHandlerOptions: { constraints: this.constraints } });
+      // our own microphone is not sent while on hold
+      const pc = sdh?.peerConnection;
+      if (pc) for (const sender of pc.getSenders()) if (sender.track?.kind === "audio") sender.track.enabled = !held && !c.muted;
+      this.setCall({ held });
+    } catch {
+      /* the PBX refused: the call goes on as it was */
+    }
+  }
+
+  /** Blind transfer: the call goes to this number or extension and leaves us */
+  async transfer(number: string) {
+    const cfg = this.config;
+    const s = this.session;
+    if (!cfg || !s || this.snap.call?.state !== "active") throw new Error("phone_not_ready");
+    const target = UserAgent.makeURI(`sip:${number}@${cfg.domain}`);
+    if (!target) throw new Error("phone_bad_number");
+    await s.refer(target);
+    // the PBX takes the call over: we hang up our leg
+    await this.hangup();
   }
 
   /** A key of the dial pad during a call (for the PBX's menus) */

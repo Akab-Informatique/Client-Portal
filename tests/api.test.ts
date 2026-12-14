@@ -274,6 +274,21 @@ describe("permissions", () => {
     await admin.del(`/api/planning/calendar/${booked.json.id}`);
     await admin.del(`/api/planning/calendar/${free.json.id}`);
 
+    // office or road, and the shared support calendar (Microsoft 365 is off in tests: nothing is pushed, the choice is kept)
+    const road = await admin.post("/api/planning/calendar", { technicianId: alex.id, kind: "slot", title: "Chez le client", place: "road", toSupport: false, startsAt: "2026-11-12T14:00:00.000Z", endsAt: "2026-11-12T15:00:00.000Z" });
+    expect(road.status).toBe(201);
+    expect(road.json).toMatchObject({ place: "road", toSupport: false });
+    const office = await admin.post("/api/planning/calendar", { technicianId: alex.id, kind: "onsite", ticketId: undefined, title: "x", startsAt: "2026-11-12T16:00:00.000Z", endsAt: "2026-11-12T17:00:00.000Z" });
+    expect(office.status).toBe(400); // a ticket is needed for a service call
+    const dflt = await admin.post("/api/planning/calendar", { technicianId: alex.id, kind: "slot", title: "Bureau", startsAt: "2026-11-12T18:00:00.000Z", endsAt: "2026-11-12T19:00:00.000Z" });
+    expect(dflt.json).toMatchObject({ place: "office", toSupport: true });
+    expect((await admin.patch(`/api/planning/calendar/${dflt.json.id}`, { place: "road" })).json.place).toBe("road");
+    expect((await admin.get("/api/planning/support-calendar")).json).toMatchObject({ mailbox: "support@akab.ca", enabled: true });
+    expect((await admin.put("/api/planning/support-calendar", { mailbox: "Support@akab.ca", enabled: false })).json).toMatchObject({ mailbox: "support@akab.ca", enabled: false });
+    expect((await admin.put("/api/planning/support-calendar", { enabled: true })).json.enabled).toBe(true);
+    await admin.del(`/api/planning/calendar/${road.json.id}`);
+    await admin.del(`/api/planning/calendar/${dflt.json.id}`);
+
     expect((await admin.put(`/api/meetings/absences/${r.json.id}`, { userId: alex.id, startDate: "2026-11-03", endDate: "2026-11-03", kind: "sick" })).status).toBe(200);
     expect(await inRange("2026-11-04", "2026-11-30")).not.toContain(r.json.id);
 

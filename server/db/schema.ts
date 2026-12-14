@@ -1504,6 +1504,35 @@ export const ticketDayAdds = pgTable(
   (t) => [uniqueIndex("ticket_day_adds_unique").on(t.ticketId, t.userId, t.forDate), uniqueIndex("ticket_day_adds_task_unique").on(t.taskId, t.userId, t.forDate), uniqueIndex("ticket_day_adds_ptask_unique").on(t.projectTaskId, t.userId, t.forDate), uniqueIndex("ticket_day_adds_milestone_unique").on(t.milestoneId, t.userId, t.forDate), uniqueIndex("ticket_day_adds_project_unique").on(t.projectId, t.userId, t.forDate), index("ticket_day_adds_user_idx").on(t.userId, t.forDate)],
 );
 
+/** The calls of the portal's softphone, one row per call, kept for the person who made or received it (and phone managers). */
+export const phoneCalls = pgTable(
+  "phone_calls",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    direction: text("direction", { enum: ["in", "out"] }).notNull(),
+    /** The other party's number or extension, as the PBX gave it */
+    number: text("number").notNull(),
+    /** Name on the line or the contact / client found by the number */
+    name: text("name").notNull().default(""),
+    clientName: text("client_name"),
+    companyId: bigint("company_id", { mode: "number" }),
+    /** answered | missed | declined | busy | no_answer | failed | canceled | unknown */
+    outcome: text("outcome").notNull().default("answered"),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+    answeredAt: timestamp("answered_at", { withTimezone: true }),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    durationSec: integer("duration_sec").notNull().default(0),
+    /** The ticket made from this call, when there is one */
+    ticketId: bigint("ticket_id", { mode: "number" }),
+    ticketNumber: text("ticket_number"),
+    createdAt: created(),
+  },
+  (t) => [index("phone_calls_user_idx").on(t.userId, t.startedAt)],
+);
+
 /** Time reserved by an admin on a technician's calendar (for a pinned ticket, or a reserved slot). */
 export const calendarBlocks = pgTable(
   "calendar_blocks",
@@ -1527,6 +1556,12 @@ export const calendarBlocks = pgTable(
     autotaskServiceCallId: bigint("autotask_service_call_id", { mode: "number" }),
     /** The event created in the technician's Microsoft 365 calendar */
     o365EventId: text("o365_event_id"),
+    /** Where the time is spent: at the office or on the road (an on-site call is on the road by default) */
+    place: text("place", { enum: ["office", "road"] }).notNull().default("office"),
+    /** Also put on the shared support calendar (support@akab.ca), when that is on */
+    toSupport: boolean("to_support").notNull().default(true),
+    /** The event created in the support calendar */
+    supportEventId: text("support_event_id"),
     startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
     endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),

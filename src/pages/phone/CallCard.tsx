@@ -3,10 +3,11 @@ import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { Building2, ChevronDown, ChevronUp, Grid3x3, Mic, MicOff, PhoneCall, PhoneIncoming, PhoneOff, PhoneOutgoing, Ticket, User, X } from "lucide-react";
+import { Building2, ChevronDown, ChevronUp, Grid3x3, Mic, MicOff, Pause, Play, PhoneForwarded, PhoneCall, PhoneIncoming, PhoneOff, PhoneOutgoing, Ticket, User, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
-import { usePhone } from "@/lib/phone/context";
+import { callLogId, usePhone } from "@/lib/phone/context";
 import { useCan } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { NewTicketDialog } from "@/pages/tickets/NewTicketDialog";
@@ -58,12 +59,14 @@ export function CallCard() {
   const [small, setSmall] = useState(false);
   const [keypad, setKeypad] = useState(false);
   const [ticket, setTicket] = useState(false);
+  const [xfer, setXfer] = useState<string | null>(null);
   const caller = useCaller(call?.number);
   const facets = useQuery({ queryKey: ["tickets", "view=mine"], queryFn: () => api.get<TicketList>("/tickets?view=mine"), enabled: can("tickets.edit") && ticket, staleTime: 60_000 });
   // a new call opens the card big
   useEffect(() => {
     setSmall(false);
     setKeypad(false);
+    setXfer(null);
   }, [call?.id]);
   const elapsed = useElapsed(call?.answeredAt ?? call?.startedAt ?? null, call?.endedAt ?? null);
   if (!call) return null;
@@ -168,6 +171,19 @@ export function CallCard() {
               </div>
             )}
 
+            {xfer !== null && active && (
+              <form
+                className="flex gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (xfer.trim()) void phone.transfer(xfer).catch(fail);
+                }}
+              >
+                <Input autoFocus inputMode="tel" value={xfer} onChange={(e) => setXfer(e.target.value)} placeholder={t("phone.call.transferTo")} />
+                <Button type="submit" disabled={!xfer.trim()}>{t("phone.call.transferGo")}</Button>
+              </form>
+            )}
+
             <div className="flex flex-wrap items-center gap-2">
               {ringing && (
                 <>
@@ -185,6 +201,12 @@ export function CallCard() {
                     <>
                       <Button variant="outline" size="icon" aria-label={call.muted ? t("phone.call.unmute") : t("phone.call.mute")} title={call.muted ? t("phone.call.unmute") : t("phone.call.mute")} className={cn(call.muted && "border-red-500/60 text-red-400")} onClick={phone.toggleMute}>
                         {call.muted ? <MicOff className="size-4" /> : <Mic className="size-4" />}
+                      </Button>
+                      <Button variant="outline" size="icon" aria-label={call.held ? t("phone.call.resume") : t("phone.call.hold")} title={call.held ? t("phone.call.resume") : t("phone.call.hold")} className={cn(call.held && "border-amber-500/60 text-amber-400")} onClick={() => void phone.toggleHold()}>
+                        {call.held ? <Play className="size-4" /> : <Pause className="size-4" />}
+                      </Button>
+                      <Button variant="outline" size="icon" aria-label={t("phone.call.transfer")} title={t("phone.call.transfer")} className={cn(xfer !== null && "border-primary text-primary")} onClick={() => setXfer((v) => (v === null ? "" : null))}>
+                        <PhoneForwarded className="size-4" />
                       </Button>
                       <Button variant="outline" size="icon" aria-label={t("phone.call.keypad")} title={t("phone.call.keypad")} className={cn(keypad && "border-primary text-primary")} onClick={() => setKeypad((v) => !v)}>
                         <Grid3x3 className="size-4" />
@@ -212,6 +234,8 @@ export function CallCard() {
           onOpenChange={(o) => !o && setTicket(false)}
           facets={facets.data.facets}
           onCreated={(id) => {
+            const logged = callLogId.get(call.id);
+            if (logged) void api.patch(`/phone/calls/${logged}`, { ticketId: id }).catch(() => undefined);
             setTicket(false);
             ws.open(id);
           }}

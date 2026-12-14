@@ -207,3 +207,44 @@ describe("VoIP.ms (voice) integration card", () => {
     }
   });
 });
+
+describe("VoIP: the call log", () => {
+  it("keeps each call for its person only, finds who it was, ties a ticket, and refuses others", async () => {
+    await call("PUT", "/api/admin/phone", { cookie: admin, body: { enabled: true, wssUrl: "wss://pbx.example.com:8089/ws", domain: "pbx.example.com", stun: [], turnUrl: "", turnUser: "", dialPrefix: "9" } });
+    const src = await ticketSource({ all: true });
+    let phone = "";
+    let companyId = 0;
+    for (const c of await src.companies()) {
+      const p = (await src.contacts(c.id)).find((x) => x.phone && x.phone.replace(/\D/g, "").length >= 10);
+      if (p) {
+        phone = p.phone!;
+        companyId = c.id;
+        break;
+      }
+    }
+    const now = new Date();
+    const row = { direction: "in", number: phone, name: "", outcome: "answered", startedAt: now.toISOString(), answeredAt: new Date(now.getTime() + 2000).toISOString(), endedAt: new Date(now.getTime() + 62000).toISOString() };
+    expect((await call("POST", "/api/phone/calls", { cookie: viewer, body: row })).status).toBe(403);
+    const made = await call("POST", "/api/phone/calls", { cookie: tech, body: row });
+    expect(made.status).toBe(201);
+    // the same call twice is one row
+    expect((await call("POST", "/api/phone/calls", { cookie: tech, body: row })).json.duplicate).toBe(true);
+    expect((await call("POST", "/api/phone/calls", { cookie: tech, body: { ...row, startedAt: "yesterday" } })).status).toBe(400);
+    const list = await call("GET", "/api/phone/calls", { cookie: tech });
+    expect(list.json).toHaveLength(1);
+    expect(list.json[0]).toMatchObject({ number: phone, outcome: "answered", durationSec: 60, companyId });
+    expect(list.json[0].clientName).toBeTruthy();
+    // someone else sees none of it; only a phone manager asks for another person's log
+    expect((await call("GET", "/api/phone/calls", { cookie: admin })).json).toHaveLength(0);
+    const techId = (await db().select().from(schema.users).where(eq(schema.users.email, "tech@akab.local")))[0]?.id;
+    if (techId) {
+      expect((await call("GET", `/api/phone/calls?userId=${techId}`, { cookie: admin })).json).toHaveLength(1);
+      expect((await call("GET", `/api/phone/calls?userId=${techId}`, { cookie: viewer })).status).toBe(403);
+    }
+    // a ticket the person can see is tied to the call; only the owner may do it
+    const t = (await src.list())[0];
+    expect((await call("PATCH", `/api/phone/calls/${made.json.id}`, { cookie: admin, body: { ticketId: t.id } })).status).toBe(404);
+    expect((await call("PATCH", `/api/phone/calls/${made.json.id}`, { cookie: tech, body: { ticketId: t.id } })).status).toBe(200);
+    expect((await call("GET", "/api/phone/calls", { cookie: tech })).json[0].ticketNumber).toBe(t.number);
+  });
+});
