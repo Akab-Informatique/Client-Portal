@@ -21,6 +21,7 @@ export type PmNodeData = {
   stepDim?: (s: MapNode) => boolean;
   /** automatic layout: exact size of the card, and its depth as a sub-process */
   size?: { w: number; h: number };
+  auto?: boolean;
   depth?: number;
   processCount?: number;
   [k: string]: unknown;
@@ -76,7 +77,7 @@ function FrameNodeView({ data, selected }: NodeProps<PmFlowNode>) {
 
 function PmNodeView({ data, selected }: NodeProps<PmFlowNode>) {
   const { t } = useTranslation();
-  const { node, stat, dim, canEdit, onAdd, steps = [], open = false, onToggle, onSelectStep, selectedId, stepDim, size, depth = 0 } = data;
+  const { node, stat, dim, canEdit, onAdd, steps = [], open = false, onToggle, onSelectStep, selectedId, stepDim, size, depth = 0, auto = false } = data;
   const ideas = openIdeas(node);
   const child = childKindOf(node.kind);
   const leaf = node.kind === "process" || node.kind === "step";
@@ -96,14 +97,14 @@ function PmNodeView({ data, selected }: NodeProps<PmFlowNode>) {
         dim && "opacity-25",
       )}
     >
-      <Handle id="t-in" type="target" position={Position.Top} className="!size-2 !border-0 !bg-white/25" />
-      <Handle id="t-out" type="source" position={Position.Bottom} className="!size-2 !border-0 !bg-white/25" isConnectable={false} />
-      <Handle id="flow-in" type="target" position={Position.Left} className="!size-3 !border-2 !border-[#101012] !bg-[#ffce1a]/70" />
-      <Handle id="flow-out" type="source" position={Position.Right} className="!size-3 !border-2 !border-[#101012] !bg-[#ffce1a]" />
+      <Handle id="t-in" type="target" position={Position.Top} className={cn("!size-2 !border-0 !bg-white/25", auto ? "!pointer-events-none !opacity-0" : "!opacity-0 transition-opacity group-hover:!opacity-100")} />
+      <Handle id="t-out" type="source" position={Position.Bottom} className={cn("!size-2 !border-0 !bg-white/25", auto ? "!pointer-events-none !opacity-0" : "!opacity-0 transition-opacity group-hover:!opacity-100")} isConnectable={false} />
+      <Handle id="flow-in" type="target" position={Position.Left} className={cn("!size-3 !border-2 !border-[#101012] !bg-[#ffce1a]/70", auto ? "!pointer-events-none !opacity-0" : "!opacity-0 transition-opacity group-hover:!opacity-100")} />
+      <Handle id="flow-out" type="source" position={Position.Right} className={cn("!size-3 !border-2 !border-[#101012] !bg-[#ffce1a]", auto ? "!pointer-events-none !opacity-0" : "!opacity-0 transition-opacity group-hover:!opacity-100")} />
 
       {node.kind === "root" ? (
         <div className="flex items-center gap-3">
-          <Wordmark className="h-6 w-auto" />
+          <Wordmark className={size ? "h-9 w-auto" : "h-6 w-auto"} />
           <span className="text-xs text-white/55">{t("processMap.kind.root")}</span>
         </div>
       ) : node.kind === "branch" ? (

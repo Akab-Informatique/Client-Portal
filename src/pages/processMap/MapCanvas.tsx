@@ -48,7 +48,7 @@ function Canvas({ data, filters, selectedId, canEdit, onSelect, onAdd, onDelete,
   const layout = useMapMutation(pm.layout, t, { refresh: false });
   const connect = useMapMutation(pm.createEdge, t);
   const deleteEdge = useMapMutation(pm.deleteEdge, t);
-  const { fitView, setCenter, getViewport } = useReactFlow();
+  const { fitView, setCenter, getViewport, setViewport } = useReactFlow();
   const initialized = useNodesInitialized();
   const fitted = useRef(false);
   const wrap = useRef<HTMLDivElement>(null);
@@ -93,17 +93,28 @@ function Canvas({ data, filters, selectedId, canEdit, onSelect, onAdd, onDelete,
     return (id: string) => m.get(id) ?? id;
   }, [data.nodes]);
 
-  // first load: fit everything, but never smaller than 0.8 (then centre on the root so titles stay readable)
+  // first load: manual = everything (never smaller than 0.8, centred on the root); automatic = the first row of frames, centred
   useEffect(() => {
     if (!initialized || fitted.current) return;
     fitted.current = true;
+    const root = data.nodes.find((n) => n.kind === "root");
+    if (placed) {
+      const frames = [...placed.entries()].filter(([id]) => data.nodes.find((n) => n.id === id)?.kind === "branch").map(([, p]) => p);
+      const top = Math.min(...frames.map((f) => f.y));
+      const first = frames.filter((f) => f.y === top);
+      const left = Math.min(...first.map((f) => f.x));
+      const right = Math.max(...first.map((f) => f.x + f.w));
+      const w = wrap.current?.clientWidth ?? 1200;
+      const zoom = Math.min(1, Math.max(0.6, w / (right - left + 80)));
+      void setViewport({ x: w / 2 - ((left + right) / 2) * zoom, y: 20 - (root ? (placed.get(root.id)?.y ?? 0) : top) * zoom, zoom }, { duration: 0 });
+      return;
+    }
     void fitView({ padding: 0.15, maxZoom: 1, duration: 0 }).then(() => {
       if (getViewport().zoom >= 0.8) return;
-      const root = data.nodes.find((n) => n.kind === "root");
-      const at = root ? (placed?.get(root.id) ?? root) : null;
-      if (root && at) void setCenter(at.x + 128, at.y + 200, { zoom: 0.8, duration: 0 });
+      if (root) void setCenter(root.x + 128, root.y + 200, { zoom: 0.8, duration: 0 });
     });
-  }, [initialized, fitView, setCenter, getViewport, data.nodes, placed]);
+  }, [initialized, fitView, setCenter, setViewport, getViewport, data.nodes, placed]);
+
   useEffect(() => {
     setNodes((prev) => {
       const old = new Map(prev.map((p) => [p.id, p]));
@@ -137,7 +148,8 @@ function Canvas({ data, filters, selectedId, canEdit, onSelect, onAdd, onDelete,
               onSelectStep: onSelect,
               selectedId,
               stepDim: hasFilter ? (s: MapNode) => !matches(s, filters) : undefined,
-              size: p && (n.kind === "process" || frame) ? { w: p.w, h: p.h } : undefined,
+              size: p && (n.kind === "process" || n.kind === "root" || frame) ? { w: p.w, h: p.h } : undefined,
+              auto,
               depth: p?.depth,
               processCount: processCount.get(n.id),
             },

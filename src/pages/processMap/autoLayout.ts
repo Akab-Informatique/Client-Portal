@@ -2,8 +2,8 @@ import type { MapNode } from "./api";
 
 /** Sizes shared by the layout and the cards (cards get exactly the height computed here, so nothing overlaps). */
 export const L = {
-  rootW: 256,
-  rootH: 64,
+  rootW: 336,
+  rootH: 88,
   cardW: 224,
   indent: 18,
   frameW: 496, // 2 columns of cards + padding
@@ -12,7 +12,7 @@ export const L = {
   colGap: 16,
   cardGap: 12,
   frameGap: 40,
-  perRow: 4,
+  perRow: 5,
   stepH: 24,
   stepsToggleH: 30,
 };
@@ -77,7 +77,7 @@ export function autoLayout(nodes: MapNode[], open: Set<string>): AutoLayout {
     const rowH = Math.max(...row.map((f) => f.h));
     row.forEach((f, i) => {
       const fx = i * (L.frameW + L.frameGap);
-      out.set(f.b.id, { x: fx, y, w: L.frameW, h: rowH });
+      out.set(f.b.id, { x: fx, y, w: L.frameW, h: f.h });
       f.cols.forEach((col, ci) => {
         let cy = y + L.headerH + L.framePad;
         const colX = fx + L.framePad + ci * (L.cardW + L.colGap);
