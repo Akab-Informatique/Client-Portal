@@ -8,6 +8,22 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-14.grid1",
+    date: "2026-12-14",
+    sections: [
+      {
+        fr: "Interface de billets personnalisée (Icodev)",
+        en: "Custom ticket interface (Icodev)",
+        items: [
+          { fr: "Fiche client › Portail client : un réglage « Interface de billets personnalisée » (hérité par les entreprises enfants, qui ne peuvent pas le désactiver).", en: "Client page › Client portal: a « Custom ticket interface » setting (inherited by child companies, which cannot turn it off)." },
+          { fr: "Les usagers de ces entreprises voient une liste : nom, source (Portail ou Monday), priorité, statut, synchro Monday et « escaladé à AKAB ». Le nom, la priorité et le statut se modifient directement dans la liste.", en: "Those companies' users see a list: name, source (Portal or Monday), priority, status, Monday sync and « escalated to AKAB ». Name, priority and status are edited right in the list." },
+          { fr: "Recherche en haut, billets ouverts par défaut, bouton Nouveau billet (nom, description, contact). Chacun voit ses billets; les droits « voir tous » et « voir les entreprises enfants » élargissent la liste.", en: "Search on top, open tickets by default, a New ticket button (name, description, contact). Everyone sees their own tickets; the « see all » and « see child companies » rights widen the list." },
+          { fr: "Admin › Intégrations clients › Monday : un jour de départ. À partir de ce jour, les billets du portail deviennent des éléments Monday et les éléments Monday deviennent des billets.", en: "Admin › Client integrations › Monday: a start day. From that day, portal tickets become Monday items and Monday items become tickets." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-14.projects-to-tickets",
     date: "2026-12-14",
     sections: [

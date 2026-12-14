@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -6,10 +7,10 @@ import { Button } from "@/components/ui/button";
 import { api } from "@/lib/api";
 import { dateTime } from "@/lib/format";
 
-type MondayStatus = { hasHandler: boolean; linked: number; lastRunAt: string | null; lastOk: boolean | null; lastError: string | null; counts: Record<string, number> };
+type MondayStatus = { syncFrom?: string | null; pushPortal?: boolean; hasHandler: boolean; linked: number; lastRunAt: string | null; lastOk: boolean | null; lastError: string | null; counts: Record<string, number> };
 
 /** What the coded Monday ↔ tickets sync did last, and a button to run it now (AKAB admin for a client, or the client itself). */
-export function MondaySyncPanel({ base }: { base: string }) {
+export function MondaySyncPanel({ base, canConfigure = false }: { base: string; canConfigure?: boolean }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const key = ["monday-sync", base];
@@ -22,8 +23,22 @@ export function MondaySyncPanel({ base }: { base: string }) {
     },
     onError: () => toast.error(t("common.error", { defaultValue: "Error" })),
   });
+  const [from, setFrom] = useState<string | null>(null);
+  const [push, setPush] = useState<boolean | null>(null);
+  const saveCfg = useMutation({
+    mutationFn: () => api.put(`${base}-settings`, { syncFrom: (from ?? data?.syncFrom ?? "") || null, pushPortal: push ?? data?.pushPortal ?? false }),
+    onSuccess: () => {
+      setFrom(null);
+      setPush(null);
+      void qc.invalidateQueries({ queryKey: key });
+      toast.success(t("crm.customUi.saved"));
+    },
+    onError: () => toast.error(t("clientIntegrations.admin.mondaySync.needsDay")),
+  });
   if (!data) return null;
   const c = data.counts ?? {};
+  const curFrom = from ?? data.syncFrom ?? "";
+  const curPush = push ?? data.pushPortal ?? false;
   return (
     <div className="mt-3 rounded-lg border p-3 text-sm">
       <p className="font-medium">{t("clientIntegrations.admin.mondaySync.title")}</p>
@@ -41,6 +56,31 @@ export function MondaySyncPanel({ base }: { base: string }) {
           <Button size="sm" variant="outline" disabled={run.isPending} onClick={() => run.mutate()}>
             {run.isPending && <Loader2 className="size-3.5 animate-spin" />} {t("clientIntegrations.admin.mondaySync.run")}
           </Button>
+        </div>
+      )}
+      {data.hasHandler && (
+        <div className="mt-3 space-y-2 border-t pt-3 text-xs">
+          <p className="font-medium text-foreground">{t("clientIntegrations.admin.mondaySync.startTitle")}</p>
+          <p className="text-muted-foreground">{t("clientIntegrations.admin.mondaySync.startHelp")}</p>
+          {canConfigure ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2">
+                {t("clientIntegrations.admin.mondaySync.from")}
+                <input type="date" value={curFrom} onChange={(e) => setFrom(e.target.value)} className="h-8 rounded-md border bg-transparent px-2" />
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="checkbox" checked={curPush} onChange={(e) => setPush(e.target.checked)} />
+                {t("clientIntegrations.admin.mondaySync.push")}
+              </label>
+              <Button size="sm" disabled={saveCfg.isPending || (curPush && !curFrom)} onClick={() => saveCfg.mutate()}>
+                {t("clientIntegrations.admin.mondaySync.save")}
+              </Button>
+            </div>
+          ) : (
+            <p className="text-muted-foreground">{data.syncFrom ? `${t("clientIntegrations.admin.mondaySync.from")} ${data.syncFrom}` : t("clientIntegrations.admin.mondaySync.noStart")}</p>
+          )}
+          {!data.syncFrom && canConfigure && <p className="text-muted-foreground">{t("clientIntegrations.admin.mondaySync.noStart")}</p>}
+          {c.pushed !== undefined && <p className="text-muted-foreground">{c.pushed} {t("clientIntegrations.admin.mondaySync.pushed")}</p>}
         </div>
       )}
     </div>

@@ -1,4 +1,5 @@
 import { pushSoon } from "../lib/qbSync.ts";
+import { childOfCustomUi, customUiView, setCustomUi } from "../lib/customTicketUi.ts";
 import { ItcloudError, setServiceContract, unmappedServices } from "../lib/itcloud.ts";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -511,6 +512,21 @@ export const crmRoutes = new Hono<AppEnv>()
     await syncContactRoles(client.id);
     await audit(a.user.id, "crm.billing_contact_set", client.id, { contact: p.contactId });
     return c.json({ billingContactId: inv.billingContactId ?? null, billingEmail: inv.billingEmail ?? null });
+  })
+
+  // ── Custom ticket interface (client portal grid, Icodev and its children) ──
+  .get("/clients/:id/custom-ticket-ui", requirePermission("crm.view"), async (c) => {
+    const client = await clientOr404(c.req.param("id"));
+    return c.json(await customUiView(client.id));
+  })
+  .put("/clients/:id/custom-ticket-ui", requirePermission("admin.clients"), async (c) => {
+    const a = auth(c);
+    const client = await clientOr404(c.req.param("id"));
+    const p = await body(c, z.object({ value: z.enum(["on", "off"]).nullable() }));
+    if (p.value === "off" && (await childOfCustomUi(client.id))) throw new HTTPException(409, { message: "child_cannot_opt_out" });
+    await setCustomUi(client.id, p.value);
+    await audit(a.user.id, "crm.custom_ticket_ui", client.id, { from: client.customTicketUi ?? null, to: p.value });
+    return c.json(await customUiView(client.id));
   })
 
   // ── Self-managed clients: their tickets are hidden from our team until AKAB takes them ──

@@ -19,14 +19,15 @@ export async function mondayCall<T = Record<string, any>>(token: string, query: 
   return j.data as T;
 }
 
-const ITEM = `id name updated_at url group { id title } column_values { id type text value column { title } }`;
-type RawItem = { group?: { id: string; title: string } | null; id: string; name: string; updated_at: string; url?: string; column_values: { id: string; type: string; text: string | null; value: string | null; column?: { title?: string } }[] };
+const ITEM = `id name created_at updated_at url group { id title } column_values { id type text value column { title } }`;
+type RawItem = { created_at?: string; group?: { id: string; title: string } | null; id: string; name: string; updated_at: string; url?: string; column_values: { id: string; type: string; text: string | null; value: string | null; column?: { title?: string } }[] };
 
 const shape = (boardId: string, r: RawItem): MondayItem => ({
   id: String(r.id),
   boardId,
   name: r.name,
   updatedAt: r.updated_at,
+  createdAt: r.created_at ?? "",
   url: r.url ?? null,
   group: r.group ? { id: String(r.group.id), title: String(r.group.title) } : null,
   columns: Object.fromEntries(
@@ -106,4 +107,31 @@ export async function changeColumns(token: string, boardId: string, itemId: stri
 
 export async function addUpdate(token: string, itemId: string, body: string): Promise<void> {
   await mondayCall(token, `mutation($i:ID!,$b:String!){ create_update(item_id:$i, body:$b){ id } }`, { i: itemId, b: body.slice(0, 4000) });
+}
+
+/** The columns of a board with their title, type and (status / dropdown) labels: to build a new item */
+export async function boardColumns(token: string, boardId: string): Promise<{ id: string; title: string; type: string; labels: string[] }[]> {
+  const r = await mondayCall<{ boards: { columns: { id: string; title: string; type: string; settings_str: string | null }[] }[] }>(token, `query($ids:[ID!]){ boards(ids:$ids){ columns { id title type settings_str } } }`, { ids: [boardId] });
+  return (r.boards?.[0]?.columns ?? []).map((c) => {
+    let labels: string[] = [];
+    if (c.type === "status" || c.type === "dropdown") {
+      try {
+        const l = (JSON.parse(c.settings_str ?? "{}") as { labels?: Record<string, string> | { id: number; name: string }[] }).labels;
+        labels = (Array.isArray(l) ? l.map((x) => x.name) : Object.values(l ?? {})).filter(Boolean);
+      } catch {
+        /* none */
+      }
+    }
+    return { id: c.id, title: c.title, type: c.type, labels };
+  });
+}
+
+/** A new item on a board (in a group when given); returns its id. `create_labels_if_missing` is off: a label the board does not have is refused, never invented. */
+export async function createItem(token: string, boardId: string, name: string, columnValues: Record<string, unknown>, groupId?: string): Promise<string> {
+  const r = await mondayCall<{ create_item: { id: string } }>(
+    token,
+    `mutation($b:ID!,$g:String,$n:String!,$v:JSON){ create_item(board_id:$b, group_id:$g, item_name:$n, column_values:$v){ id } }`,
+    { b: boardId, g: groupId ?? null, n: name.slice(0, 255), v: JSON.stringify(columnValues) },
+  );
+  return String(r.create_item.id);
 }

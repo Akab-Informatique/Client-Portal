@@ -106,6 +106,39 @@ export const icodevHandler: MondayHandler = {
     }
     return Object.keys(out).length ? out : null;
   },
+  toNewItem(ticket, board, ctx) {
+    const values: Record<string, unknown> = {};
+    const col = (re: RegExp, type?: string) => board.columns.find((c) => re.test(norm(c.title)) && (!type || c.type === type));
+    // the category that makes an item one of the « Support TI/Monday » ones
+    const cat = col(/categor/);
+    const catLabel = cat?.labels.find((l) => norm(l).includes(WANTED));
+    if (cat && catLabel) values[cat.id] = { label: catLabel };
+    // the company column when it is a text (a status or dropdown would need a label we cannot guess)
+    const company = col(/(entreprise|compagnie|company|client|societe)/, "text");
+    if (company) values[company.id] = ticket.company.name;
+    const long = col(/description/, "long_text");
+    if (long && ticket.description) values[long.id] = { text: ticket.description.slice(0, 2000) };
+    const prio = col(/priorit/, "status");
+    if (prio) {
+      const want = ticket.priority;
+      const pick = (re: RegExp) => prio.labels.find((l) => re.test(norm(l)));
+      const label = /critical|urgent/.test(norm(want)) ? pick(/(urgent|critique|critical)/) : /high|haute/.test(norm(want)) ? pick(/(haute|high|eleve)/) : /low|basse/.test(norm(want)) ? pick(/(basse|low|faible)/) : pick(/(moyenne|medium|normal)/);
+      if (label) values[prio.id] = { label };
+    }
+    const due = col(/(echeance|due|livraison)/, "date");
+    if (due && ticket.dueAt) values[due.id] = { date: ticket.dueAt.slice(0, 10) };
+    // the status: a column when the board has one, else the group (as the board uses its groups)
+    const kind = kindOfTicket(ticket.status, ctx);
+    const sCol = board.columns.find((c) => c.type === "status" && /(statut|status|etat)/.test(norm(c.title))) ?? board.columns.find((c) => c.type === "status" && !/(categor|priorit)/.test(norm(c.title)));
+    let groupId: string | undefined;
+    if (sCol) {
+      const label = labelFor(kind, sCol.labels);
+      if (label) values[sCol.id] = { label };
+    } else {
+      groupId = board.groups.find((g) => kindOfLabel(g.title) === kind && (kind !== "inProgress" || WORKING.test(norm(g.title))))?.id;
+    }
+    return { columnValues: values, groupId };
+  },
   toMonday(ticket, item, ctx) {
     if (!isSupportTi(item)) return null;
     const values: Record<string, unknown> = {};

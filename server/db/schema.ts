@@ -57,6 +57,8 @@ export const clients = pgTable(
     name: text("name").notNull(),
     /** Self-managed: the client's own delegated technicians work its tickets, hidden from our team until they ask for help. null = follows the parent company, "on" / "off" = decided here (a child can opt out) */
     selfManaged: text("self_managed", { enum: ["on", "off"] }),
+    /** The client portal shows this company (and, inherited, its children) the custom ticket grid instead of the usual Billets page. null = follows the parent, "on" / "off" = decided here */
+    customTicketUi: text("custom_ticket_ui", { enum: ["on", "off"] }),
     code: text("code"),
     email: text("email"),
     phone: text("phone"),
@@ -806,6 +808,8 @@ export const tickets = pgTable(
     mergedIntoId: bigint("merged_into_id", { mode: "number" }),
     /** Self-managed clients: null = the client's delegates have it (hidden from our team); set = AKAB took it (help asked, or made by us) and sees it. Sending it back sets it to null again. */
     akabTakenAt: timestamp("akab_taken_at", { withTimezone: true }),
+    /** Custom ticket grid: the client escalated this ticket to AKAB (set by them, never cleared by them) */
+    escalatedToAkabAt: timestamp("escalated_to_akab_at", { withTimezone: true }),
     /** The delegate who asked for AKAB's help */
     helpRequestedBy: uuid("help_requested_by"),
     /** Self-managed clients: the delegated technician (a client user) who has the ticket — shown as its main technician, AKAB's people are secondary */
@@ -4491,6 +4495,10 @@ export const mondaySyncState = pgTable("monday_sync_state", {
   lastOk: boolean("last_ok"),
   lastError: text("last_error"),
   counts: jsonb("counts").$type<Record<string, number>>().notNull().default({}),
+  /** Two-way sync starts on this day (YYYY-MM-DD Québec): older Monday items are not brought in, older portal tickets are not sent. null = nothing is sent to Monday and the whole board comes in (as before) */
+  syncFrom: text("sync_from"),
+  /** Portal tickets made on / after `syncFrom` become items on the Monday board */
+  pushPortal: boolean("push_portal").notNull().default(false),
 });
 
 /** The alert ticket of a Uniview backup problem (one per customer line while the problem lasts; see server/lib/univiewAuto.ts) */

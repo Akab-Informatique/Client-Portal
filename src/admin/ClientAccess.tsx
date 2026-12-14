@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { CustomTicketUiCard } from "@/pages/crm/CustomTicketUiCard";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
@@ -185,6 +186,7 @@ export function ClientUsersPanel({ client, onSelect }: { client: ClientRef; onSe
   return (
     <div className="space-y-4">
       {can("admin.clients") && <CompanyPortalSwitch client={client} ready={ready} />}
+      <CustomTicketUiCard clientId={client.id} />
       <div role="tablist" className="flex gap-1 border-b">
         {tabs.map((k) => (
           <button

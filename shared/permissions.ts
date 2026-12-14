@@ -749,6 +749,16 @@ export const MODULES = [
       },
       { key: "clientTickets.attach", label: { fr: "Joindre des documents", en: "Attach documents" } },
       {
+        key: "clientTickets.edit",
+        label: { fr: "Grille de billets : modifier et créer", en: "Ticket grid: edit and create" },
+        description: { fr: "Pour une entreprise à interface de billets personnalisée : changer le nom, la priorité et le statut d'un billet directement dans la liste, et en créer", en: "For a company with the custom ticket interface: change a ticket's name, priority and status right in the list, and create tickets" },
+      },
+      {
+        key: "clientTickets.children",
+        label: { fr: "Grille de billets : voir les entreprises enfants", en: "Ticket grid: see child companies" },
+        description: { fr: "Voir les billets des entreprises enfants de la sienne et en créer pour elles", en: "See the tickets of the company's child companies and create tickets for them" },
+      },
+      {
         key: "clientTickets.delegate",
         label: { fr: "Technicien délégué : gérer les billets de l'entreprise", en: "Delegated technician: manage the company's tickets" },
         description: {
@@ -1049,7 +1059,7 @@ export const SYSTEM_ROLES: Array<{
     audience: "client",
     name: { fr: "Technicien délégué", en: "Delegated technician" },
     description: { fr: "Gère les billets de l'entreprise (entreprise autogérée) : créer, répondre, noter, fermer, demander l'aide d'AKAB", en: "Manages the company's tickets (self-managed company): create, reply, note, close, ask AKAB for help" },
-    permissions: ["board.view", "clientTickets.view", "clientTickets.all", "clientTickets.comment", "clientTickets.attach", "clientTickets.delegate", "clientVault.use"],
+    permissions: ["board.view", "clientTickets.view", "clientTickets.all", "clientTickets.comment", "clientTickets.attach", "clientTickets.delegate", "clientTickets.edit", "clientTickets.children", "clientVault.use"],
     locked: false,
   },
   {

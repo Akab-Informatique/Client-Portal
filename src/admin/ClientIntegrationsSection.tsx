@@ -167,7 +167,7 @@ export function ClientIntegrationsSection() {
                     <div className="ml-3 border-l-2 border-[color:var(--gold)]/30 pl-3">
                       <p className="mb-2 text-xs text-muted-foreground">{t("clientIntegrations.admin.setupFor", { name: client.name })}</p>
                       <IntegrationCard key={`${client.id}-${v.type}`} view={v} base={`/admin/client-integrations/clients/${client.id}/${v.type}/setup`} queryKey={["admin", "client-integrations", "client", client.id]} showData={false} />
-                      {v.type === "monday" && <MondaySyncPanel base={`/admin/client-integrations/clients/${client.id}/monday/sync`} />}
+                      {v.type === "monday" && <MondaySyncPanel canConfigure base={`/admin/client-integrations/clients/${client.id}/monday/sync`} />}
                     </div>
                   )}
                   </div>

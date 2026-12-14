@@ -8,6 +8,8 @@ export type MondayItem = {
   id: string;
   boardId: string;
   name: string;
+  /** When the item was made on Monday (ISO), "" when unknown */
+  createdAt?: string;
   updatedAt: string;
   url: string | null;
   /** The group (section) of the board the item is in */
@@ -19,6 +21,11 @@ export type MondayItem = {
 
 /** What goes back to Monday when a ticket changed: new column values and/or an update (comment) on the item. */
 export type MondayPush = { columnValues?: Record<string, unknown>; update?: string; /** move the item to this group (id) */ moveToGroup?: string };
+
+/** The board a new item goes on: its columns and groups */
+export type MondayBoardInfo = { boardId: string; columns: { id: string; title: string; type: string; labels: string[] }[]; groups: { id: string; title: string }[] };
+/** A portal ticket as a new Monday item */
+export type MondayNewItem = { columnValues: Record<string, unknown>; groupId?: string };
 
 /**
  * What the sync does for ONE client. Written in code by AKAB (server/lib/mondaySync/handlers),
@@ -44,6 +51,8 @@ export interface MondayHandler {
   toTicket(item: MondayItem, ctx: SyncCtx): Omit<NewTicket, "companyId" | "source" | "queue"> | null;
   /** Monday changed → the changes to apply on the linked ticket (null = nothing) */
   toPatch?(item: MondayItem, ticket: NTicket, ctx: SyncCtx): TicketPatch | null;
+  /** A portal ticket with no Monday item yet → the item to make (null = leave it out). Called only when the client's sync has a start day and sending is on. */
+  toNewItem?(ticket: NTicket, board: MondayBoardInfo, ctx: SyncCtx): MondayNewItem | null;
   /** The ticket changed → what to write in Monday (null = nothing) */
   toMonday?(ticket: NTicket, item: MondayItem, ctx: SyncCtx): MondayPush | null;
 }

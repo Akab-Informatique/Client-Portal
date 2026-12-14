@@ -7,7 +7,7 @@ import { auth, requirePermission, type AppEnv, type AuthContext } from "../lib/a
 import { audit } from "../lib/audit.ts";
 import { rateLimit } from "../lib/http.ts";
 import { body, zUuid } from "../lib/validate.ts";
-import { runClient, syncStatus } from "../lib/mondaySync/index.ts";
+import { runClient, setSyncSettings, syncStatus } from "../lib/mondaySync/index.ts";
 import { CLIENT_INTEGRATIONS, clearValues, defOf, effectiveRow, offTypes, rowOf, runTest, saveValues, setTypeAvailable, valuesOf, viewOf } from "../lib/clientIntegrations.ts";
 
 /** One right per integration: a person sees and uses the cards of the integrations their group names (on top of the view / manage rights) */
@@ -210,6 +210,16 @@ export const adminClientIntegrationRoutes = new Hono<AppEnv>()
     if (!rateLimit(`monday-sync:${a.user.id}`, 6, 60_000).ok) throw new HTTPException(429, { message: "rate_limited" });
     const r = await runClient(clientId, a.user.id);
     return c.json({ ...r, status: await syncStatus(clientId) });
+  })
+  /** When the two-way sync starts (YYYY-MM-DD) and whether portal tickets go to Monday: decided by AKAB (admin.clients) */
+  .put("/clients/:clientId/monday/sync-settings", requirePermission("admin.clients"), async (c) => {
+    const a = auth(c);
+    const clientId = zUuid.parse(c.req.param("clientId"));
+    const p = await body(c, z.object({ syncFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable(), pushPortal: z.boolean() }));
+    if (p.pushPortal && !p.syncFrom) throw new HTTPException(400, { message: "sync_from_required" });
+    await setSyncSettings(clientId, p);
+    await audit(a.user.id, "client_integration.monday_sync_settings", clientId, p);
+    return c.json(await syncStatus(clientId));
   })
   .delete("/clients/:clientId/:type/setup", requirePermission("admin.clients"), async (c) => {
     const a = auth(c);

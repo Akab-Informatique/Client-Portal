@@ -1,4 +1,7 @@
+import { useQuery } from "@tanstack/react-query";
+import { api } from "@/lib/api";
 import { ApprovePage } from "@/pages/ApprovePage";
+import { ClientGridPage } from "@/pages/client/ClientGridPage";
 import { AlertActionPage } from "@/pages/AlertActionPage";
 import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
@@ -123,6 +126,10 @@ function OldVendorPayments() {
 /** A delegated technician of a self-managed company gets the full ticket view in Billets; everyone else the usual one. */
 function TicketsEntry() {
   const can = useCan();
+  // a company with the custom ticket interface (Icodev and its children) gets the editable grid
+  const grid = useQuery({ queryKey: ["grid", "status"], queryFn: () => api.get<{ on: boolean }>("/portal/grid/status"), staleTime: 5 * 60_000 });
+  if (grid.isLoading) return null;
+  if (grid.data?.on) return <ClientGridPage />;
   return can("clientTickets.delegate") ? <DelegatePage fallback={<ClientTicketsPage />} /> : <ClientTicketsPage />;
 }
 /** The old /manage address (notifications) lands on Billets with the same ticket. */

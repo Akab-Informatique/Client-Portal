@@ -87,6 +87,7 @@ import { outlookRoutes } from "./routes/outlook.ts";
 import { portalRoutes } from "./routes/portal.ts";
 import { portalCompanyRoutes } from "./routes/portalCompanies.ts";
 import { delegateRoutes } from "./routes/delegate.ts";
+import { clientGridRoutes } from "./routes/clientGrid.ts";
 import { microsoftRoutes } from "./routes/microsoft.ts";
 import { meetingRoutes } from "./routes/meetings.ts";
 import { breakroomRoutes } from "./routes/breakroom.ts";
@@ -284,6 +285,7 @@ export function createApp() {
   api.route("/portal", portalCompanyRoutes);
   // the delegated technicians of a self-managed company (their own tickets only)
   api.route("/portal/delegate", delegateRoutes);
+  api.route("/portal/grid", clientGridRoutes);
   api.use("/dashboard/*", requireStaff);
   api.route("/dashboard", dashboardRoutes);
   api.use("/tickets/*", requireStaff);

@@ -5,7 +5,8 @@ import { audit } from "../audit.ts";
 import type { AuthContext } from "../auth.ts";
 import { effectiveRow, valuesOf } from "../clientIntegrations.ts";
 import { ticketSource } from "../ticketSource.ts";
-import { addUpdate, boardGroups, boardItems, changeColumns, columnLabels, itemUpdatedAt, listBoards, moveToGroup } from "./api.ts";
+import { isAlert, lookup } from "../../routes/tickets.ts";
+import { addUpdate, boardColumns, boardGroups, boardItems, changeColumns, columnLabels, createItem, itemUpdatedAt, listBoards, moveToGroup } from "./api.ts";
 import { HANDLERS } from "./handlers/index.ts";
 import type { MondayHandler } from "./types.ts";
 
@@ -27,7 +28,7 @@ const hashOf = (t: { title: string; status: string; priority: string; assignee: 
     .digest("hex")
     .slice(0, 24);
 
-export type PassCounts = { items: number; created: number; toTicket: number; toMonday: number; skipped: number; errors: number; /** boards found by the handler */ boards?: number };
+export type PassCounts = { /** portal tickets sent to Monday as new items */ pushed?: number; items: number; created: number; toTicket: number; toMonday: number; skipped: number; errors: number; /** boards found by the handler */ boards?: number };
 
 async function clientOf(clientId: string) {
   const [c] = await db().select({ id: schema.clients.id, name: schema.clients.name, companyId: schema.clients.autotaskId }).from(schema.clients).where(eq(schema.clients.id, clientId));
@@ -64,7 +65,9 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
   if (!row?.assigned || !row.enabled || !values.apiToken) throw new Error("not_connected");
   const token = values.apiToken;
   const src = await ticketSource({ all: true });
-  const counts: PassCounts = { items: 0, created: 0, toTicket: 0, toMonday: 0, skipped: 0, errors: 0 };
+  const counts: PassCounts = { items: 0, created: 0, toTicket: 0, toMonday: 0, skipped: 0, errors: 0, pushed: 0 };
+  const [settings] = await db().select({ syncFrom: schema.mondaySyncState.syncFrom, pushPortal: schema.mondaySyncState.pushPortal }).from(schema.mondaySyncState).where(eq(schema.mondaySyncState.clientId, clientId));
+  const syncFrom = settings?.syncFrom ?? null;
 
   const ctx = { statuses: (await src.options()).statuses };
   const boardIds = [...handler.boards];
@@ -89,6 +92,11 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
         const link = byItem.get(item.id);
         if (!link) {
           if (creates >= (handler.maxCreates ?? 100)) continue; // the rest comes in the next pass
+          // a start day was chosen: what Monday had before it stays on Monday
+          if (syncFrom && item.createdAt && day(item.createdAt) < syncFrom) {
+            counts.skipped++;
+            continue;
+          }
           const draft = handler.toTicket(item, ctx);
           if (!draft) {
             counts.skipped++;
@@ -137,6 +145,34 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
       }
     }
   }
+  // portal tickets made on / after the start day become items on the first board (once each)
+  if (settings?.pushPortal && syncFrom && handler.toNewItem && boardIds[0]) {
+    const boardId = boardIds[0];
+    try {
+      const [columns, groups] = await Promise.all([boardColumns(token, boardId), boardGroups(token, boardId).catch(() => [])]);
+      const companyIds = new Set<number>([client.companyId, ...kids.map((k) => k.companyId).filter((x): x is number => x != null)]);
+      const linked = new Set((await db().select({ id: schema.mondayLinks.ticketId }).from(schema.mondayLinks).where(eq(schema.mondayLinks.clientId, clientId))).map((l) => l.id));
+      const L = lookup(await src.options());
+      const alert = isAlert(L);
+      const todo = (await src.list()).filter((t) => companyIds.has(t.company.id) && t.source !== SOURCE && !linked.has(t.id) && !alert(t) && day(t.createdAt) >= syncFrom && L.statusKind(t.status) !== "complete").sort((x, y) => x.createdAt.localeCompare(y.createdAt)).slice(0, 25);
+      for (const t of todo) {
+        try {
+          const spec = handler.toNewItem(t, { boardId, columns, groups }, ctx);
+          if (!spec) continue;
+          const itemId = await createItem(token, boardId, t.title, spec.columnValues, spec.groupId);
+          const at = await itemUpdatedAt(token, itemId);
+          await db().insert(schema.mondayLinks).values({ clientId, boardId, itemId, ticketId: t.id, itemUpdatedAt: at, ticketHash: hashOf(t), url: null }).onConflictDoNothing();
+          counts.pushed = (counts.pushed ?? 0) + 1;
+        } catch (e) {
+          counts.errors++;
+          console.warn("[monday] push ticket", t.id, e instanceof Error ? e.message : e);
+        }
+      }
+    } catch (e) {
+      counts.errors++;
+      console.warn("[monday] push", e instanceof Error ? e.message : e);
+    }
+  }
   return counts;
 }
 
@@ -159,7 +195,8 @@ export async function syncStatus(clientId: string) {
   const client = await clientOf(clientId);
   const hasHandler = Boolean(client && handlers.some((h) => h.match({ id: client.id, name: client.name })));
   const links = await db().select({ id: schema.mondayLinks.ticketId }).from(schema.mondayLinks).where(eq(schema.mondayLinks.clientId, clientId));
-  return { hasHandler, linked: links.length, lastRunAt: s?.lastRunAt ?? null, lastOk: s?.lastOk ?? null, lastError: s?.lastError ?? null, counts: s?.counts ?? {} };
+  const [cfg] = await db().select({ syncFrom: schema.mondaySyncState.syncFrom, pushPortal: schema.mondaySyncState.pushPortal }).from(schema.mondaySyncState).where(eq(schema.mondaySyncState.clientId, clientId));
+  return { hasHandler, syncFrom: cfg?.syncFrom ?? null, pushPortal: cfg?.pushPortal ?? false, linked: links.length, lastRunAt: s?.lastRunAt ?? null, lastOk: s?.lastOk ?? null, lastError: s?.lastError ?? null, counts: s?.counts ?? {} };
 }
 
 let ticking = false;
@@ -183,4 +220,37 @@ export async function mondayTick(): Promise<void> {
   } finally {
     ticking = false;
   }
+}
+
+/** After a change in the portal: run the pass of the company that has the handler (this client or its nearest parent), without waiting for the tick. One at a time; never fails the caller. */
+export async function syncSoon(clientId: string): Promise<void> {
+  try {
+    const all = await db().select({ id: schema.clients.id, name: schema.clients.name, parentId: schema.clients.parentId }).from(schema.clients);
+    const byId = new Map(all.map((c) => [c.id, c]));
+    let cur = byId.get(clientId);
+    for (let i = 0; i < 5 && cur; i++) {
+      const c = cur;
+      if (handlers.some((h) => h.match({ id: c.id, name: c.name }))) {
+        const [s] = await db().select({ pushPortal: schema.mondaySyncState.pushPortal }).from(schema.mondaySyncState).where(eq(schema.mondaySyncState.clientId, c.id));
+        if (s?.pushPortal && !running.has(c.id)) {
+          running.add(c.id);
+          try {
+            await runClient(c.id);
+          } finally {
+            running.delete(c.id);
+          }
+        }
+        return;
+      }
+      cur = cur.parentId ? byId.get(cur.parentId) : undefined;
+    }
+  } catch {
+    /* the tick will do it */
+  }
+}
+const running = new Set<string>();
+
+/** The start day and the sending of portal tickets (kept with the sync's state) */
+export async function setSyncSettings(clientId: string, p: { syncFrom: string | null; pushPortal: boolean }): Promise<void> {
+  await db().insert(schema.mondaySyncState).values({ clientId, syncFrom: p.syncFrom, pushPortal: p.pushPortal }).onConflictDoUpdate({ target: schema.mondaySyncState.clientId, set: { syncFrom: p.syncFrom, pushPortal: p.pushPortal } });
 }

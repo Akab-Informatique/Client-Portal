@@ -529,7 +529,7 @@ function WhoMenu({
  * One ticket, full page from the centre. Tabs on top: the conversation (reply,
  * or ask for a priority escalation from the same box) and the documents.
  */
-function TicketOverlay({ id, onClose, contact }: { id: number | null; onClose: () => void; contact: SupportContact | null }) {
+export function TicketOverlay({ id, onClose, contact }: { id: number | null; onClose: () => void; contact: SupportContact | null }) {
   const { t } = useTranslation();
   const me = useMe();
   const can = useCan();
