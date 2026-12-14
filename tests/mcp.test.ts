@@ -355,3 +355,47 @@ describe("Claude through MCP: generic portal API tools", () => {
     expect(made.json.result.isError, toolText(made)).toBe(false);
   });
 });
+
+describe("Claude through MCP: process map", () => {
+  it("read key sees the map, write key edits it, read-only key is refused", async () => {
+    const admin = await signIn("admin@akab.local");
+    const mk = async (name: string, permissions: string[], write: boolean) => (await admin.post("/api/admin/api-keys", { name, permissions, write })).json.key as string;
+    const roKey = await mk("Claude carte lecture", ["processMap.view"], false);
+    const rwKey = await mk("Claude carte", ["processMap.view", "processMap.edit"], true);
+    const names = async (k: string) => ((await rpc(k, { jsonrpc: "2.0", id: 1, method: "tools/list" })).json.result.tools as any[]).map((t) => t.name);
+    const ro = await names(roKey);
+    for (const n of ["process_map", "get_process"]) expect(ro).toContain(n);
+    for (const n of ["upsert_process_node", "delete_process_node", "link_process_steps", "add_process_idea", "update_process_idea", "process_idea_to_task", "link_process_item"]) expect(ro).not.toContain(n);
+    const rw = await names(rwKey);
+    for (const n of ["upsert_process_node", "delete_process_node", "link_process_steps", "link_process_item"]) expect(rw).toContain(n);
+
+    const map = await call(roKey, "process_map");
+    expect(map.json.result.isError, toolText(map)).toBe(false);
+    expect(toolText(map)).toContain("AKAB");
+    expect(toolText(map)).toContain("Service");
+
+    // read-only key: route refuses a write
+    expect((await call(roKey, "upsert_process_node", { parentPath: "Service", title: "X" })).json.error.code).toBe(-32602);
+    const k = await rpc(null, { jsonrpc: "2.0", id: 1, method: "ping" });
+    expect(k.status).toBe(401);
+    const direct = await app.request("/api/process-map/nodes", { method: "POST", headers: { host: "localhost", "content-type": "application/json", authorization: `Bearer ${roKey}` }, body: JSON.stringify({}) });
+    expect(direct.status).toBe(403);
+    expect((await direct.json()).error).toBe("api_key_read_only");
+
+    const made = await call(rwKey, "upsert_process_node", { parentPath: "service", kind: "process", title: "Facturation mensuelle", automation: "partial" });
+    expect(made.json.result.isError, toolText(made)).toBe(false);
+    const node = JSON.parse(toolText(made));
+    expect(node.title).toBe("Facturation mensuelle");
+    expect(toolText(await call(roKey, "process_map"))).toContain("Facturation mensuelle");
+
+    const got = JSON.parse(toolText(await call(roKey, "get_process", { id: node.id.slice(0, 8) })));
+    expect(got.path).toContain("Service › Facturation mensuelle");
+
+    const miss = await call(rwKey, "upsert_process_node", { parentPath: "Inexistant", title: "Y" });
+    expect(miss.json.result.isError).toBe(true);
+
+    const del = await call(rwKey, "delete_process_node", { id: node.id });
+    expect(del.json.result.isError, toolText(del)).toBe(false);
+    expect(toolText(await call(roKey, "process_map"))).not.toContain("Facturation mensuelle");
+  });
+});
