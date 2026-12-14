@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
@@ -21,16 +21,26 @@ const LINK_KINDS: LinkKind[] = ["module", "sop", "kb", "task", "list", "workflow
 /** A text field that keeps its own draft and saves on blur. */
 function Field({ label, value, onSave, disabled, multiline, ai }: { label: string; value: string; onSave: (v: string) => void; disabled: boolean; multiline?: boolean; ai?: boolean }) {
   const [v, setV] = useState(value);
-  useEffect(() => setV(value), [value]);
-  const commit = () => v !== value && onSave(v);
+  const focused = useRef(false);
+  // follows an outside change (refetch) unless the person is typing in it
+  useEffect(() => {
+    if (!focused.current) setV(value);
+  }, [value]);
+  const commit = () => {
+    focused.current = false;
+    if (v !== value) onSave(v);
+  };
+  const focus = () => {
+    focused.current = true;
+  };
   const id = `pm-${label}`;
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>{label}</Label>
       {multiline ? (
-        ai ? <AiTextarea id={id} value={v} rows={4} disabled={disabled} onChange={(e) => setV(e.target.value)} onBlur={commit} /> : <textarea id={id} value={v} rows={4} disabled={disabled} onChange={(e) => setV(e.target.value)} onBlur={commit} className="w-full rounded-md border bg-transparent px-3 py-2 text-sm" />
+        ai ? <AiTextarea id={id} value={v} rows={4} disabled={disabled} onChange={(e) => setV(e.target.value)} onFocus={focus} onBlur={commit} /> : <textarea id={id} value={v} rows={4} disabled={disabled} onChange={(e) => setV(e.target.value)} onFocus={focus} onBlur={commit} className="w-full rounded-md border bg-transparent px-3 py-2 text-sm" />
       ) : (
-        <Input id={id} value={v} disabled={disabled} onChange={(e) => setV(e.target.value)} onBlur={commit} />
+        <Input id={id} value={v} disabled={disabled} onChange={(e) => setV(e.target.value)} onFocus={focus} onBlur={commit} />
       )}
     </div>
   );
@@ -104,14 +114,14 @@ function IdeaRow({ idea, canEdit }: { idea: Idea; canEdit: boolean }) {
       </div>
       <div className="grid grid-cols-2 gap-2">
         <Select value={idea.priority} disabled={!canEdit} onValueChange={(v) => patch.mutate({ id: idea.id, priority: v as Priority })}>
-          <SelectTrigger className="h-8" aria-label="priorité"><SelectValue /></SelectTrigger>
+          <SelectTrigger className="h-8" aria-label={t("processMap.ideas.priorityLabel")}><SelectValue /></SelectTrigger>
           <SelectContent>{PRIORITIES.map((p) => <SelectItem key={p} value={p}>{t(`processMap.ideas.priority.${p}`)}</SelectItem>)}</SelectContent>
         </Select>
         {idea.taskId ? (
           <div className="flex h-8 items-center rounded-md border border-white/10 px-3 text-sm text-white/70">{t(`processMap.ideas.status.${idea.statusShown}`)}</div>
         ) : (
           <Select value={idea.status} disabled={!canEdit} onValueChange={(v) => patch.mutate({ id: idea.id, status: v as IdeaStatus })}>
-            <SelectTrigger className="h-8" aria-label="statut"><SelectValue /></SelectTrigger>
+            <SelectTrigger className="h-8" aria-label={t("processMap.ideas.statusLabel")}><SelectValue /></SelectTrigger>
             <SelectContent>{STATUSES.map((s) => <SelectItem key={s} value={s}>{t(`processMap.ideas.status.${s}`)}</SelectItem>)}</SelectContent>
           </Select>
         )}

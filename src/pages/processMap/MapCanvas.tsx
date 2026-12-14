@@ -125,7 +125,20 @@ function Canvas({ data, filters, selectedId, canEdit, onSelect, onAdd, onDelete 
     pending.current.clear();
     if (items.length) layout.mutate(items);
   }, [layout]);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  // a drag followed by a view switch, navigation or tab close must still be saved
+  useEffect(() => {
+    const save = () => {
+      clearTimeout(timer.current);
+      const items = [...pending.current.values()];
+      pending.current.clear();
+      if (items.length) void pm.layout(items).catch(() => undefined);
+    };
+    window.addEventListener("pagehide", save);
+    return () => {
+      window.removeEventListener("pagehide", save);
+      save();
+    };
+  }, []);
 
   const onNodesChange = useCallback<OnNodesChange<PmFlowNode>>((changes) => setNodes((ns) => changes.applyTo(ns)), []);
 
