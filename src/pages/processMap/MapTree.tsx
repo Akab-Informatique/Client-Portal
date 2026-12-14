@@ -7,8 +7,9 @@ import { cn } from "@/lib/utils";
 import { CHILD_KINDS, childKindOf, pm, STATE_TONE, stateOf, useMapMutation, type MapNode, type MapView } from "./api";
 import { matches, type Filters } from "./MapCanvas";
 import { openIdeas } from "./nodes";
+import type { MapPrefs } from "./prefs";
 
-type Props = { data: MapView; filters: Filters; selectedId: string | null; canEdit: boolean; onSelect: (id: string) => void; onAdd: (n: MapNode) => void };
+type Props = { data: MapView; filters: Filters; selectedId: string | null; canEdit: boolean; onSelect: (id: string) => void; onAdd: (n: MapNode) => void; prefs: MapPrefs };
 
 function Row({ node, depth, kids, open, toggle, dim, selected, canEdit, pct, onSelect, onAdd }: {
   node: MapNode; depth: number; kids: number; open: boolean; toggle: () => void; dim: boolean; selected: boolean; canEdit: boolean; pct: number | null;
@@ -65,7 +66,7 @@ function Row({ node, depth, kids, open, toggle, dim, selected, canEdit, pct, onS
   );
 }
 
-export function MapTree({ data, filters, selectedId, canEdit, onSelect, onAdd }: Props) {
+export function MapTree({ data, filters, selectedId, canEdit, onSelect, onAdd, prefs }: Props) {
   const { t } = useTranslation();
   const [closed, setClosed] = useState<Set<string>>(new Set());
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
@@ -99,16 +100,21 @@ export function MapTree({ data, filters, selectedId, canEdit, onSelect, onAdd }:
   };
 
   const render = (n: MapNode, depth: number): React.ReactNode => {
-    const list = kids.get(n.id) ?? [];
-    const open = !closed.has(n.id);
+    const all = kids.get(n.id) ?? [];
+    const hasSteps = all.some((k) => k.kind === "step");
+    // steps are folded under their process (same open set as the map's cards); a search hit inside shows them
+    const stepHit = hasSteps && filters.q.trim() !== "" && all.some((k) => k.kind === "step" && matches(k, filters));
+    const stepsOpen = prefs.open.has(n.id) || stepHit;
+    const list = hasSteps && !stepsOpen ? all.filter((k) => k.kind !== "step") : all;
+    const open = hasSteps ? stepsOpen : !closed.has(n.id);
     return (
       <div key={n.id}>
         <Row
           node={n}
           depth={depth}
-          kids={list.length}
+          kids={all.length}
           open={open}
-          toggle={() => setClosed((c) => { const x = new Set(c); if (x.has(n.id)) x.delete(n.id); else x.add(n.id); return x; })}
+          toggle={() => (hasSteps ? prefs.toggleOpen(n.id) : setClosed((c) => { const x = new Set(c); if (x.has(n.id)) x.delete(n.id); else x.add(n.id); return x; }))}
           dim={hasFilter && !matches(n, filters)}
           selected={n.id === selectedId}
           canEdit={canEdit}
@@ -116,7 +122,7 @@ export function MapTree({ data, filters, selectedId, canEdit, onSelect, onAdd }:
           onSelect={() => onSelect(n.id)}
           onAdd={() => onAdd(n)}
         />
-        {open && list.map((c) => render(c, depth + 1))}
+        {(hasSteps ? true : open) && list.map((c) => render(c, depth + 1))}
       </div>
     );
   };
