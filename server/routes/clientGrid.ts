@@ -73,7 +73,8 @@ async function ctxOf(a: AuthContext) {
     own,
     companies,
     isMine: (t: NTicket) => contactByCompany.get(t.company.id) != null && t.contactId === contactByCompany.get(t.company.id),
-    visible: (t: NTicket) => ids.has(t.company.id) && !alert(t) && !HIDDEN_STATUS.has(t.status) && (all || (contactByCompany.get(t.company.id) != null && t.contactId === contactByCompany.get(t.company.id))),
+    // a ticket that came from Monday has no contact (nobody's own): the whole company sees it, like the board itself
+    visible: (t: NTicket) => ids.has(t.company.id) && !alert(t) && !HIDDEN_STATUS.has(t.status) && (all || (t.source === "monday" && !t.contactId) || (contactByCompany.get(t.company.id) != null && t.contactId === contactByCompany.get(t.company.id))),
   };
 }
 type Ctx = Awaited<ReturnType<typeof ctxOf>>;

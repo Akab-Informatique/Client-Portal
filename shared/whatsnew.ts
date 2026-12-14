@@ -8,6 +8,11 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-14.grid4",
+    date: "2026-12-14",
+    sections: [{ fr: "Billets Monday dans le portail", en: "Monday tickets in the portal", items: [{ fr: "Les billets venus de Monday (sans contact) sont maintenant visibles par tous les usagers de l'entreprise dans la liste de billets, pas seulement par ceux qui voient tout.", en: "Tickets that came from Monday (no contact) are now visible to every user of the company in the ticket list, not only to those who see everything." }] }],
+  },
+  {
     id: "2026-12-14.grid3",
     date: "2026-12-14",
     sections: [
