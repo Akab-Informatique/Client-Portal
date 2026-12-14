@@ -32,6 +32,17 @@ const zLine = z.object({
   unitPriceCents: zCents.default(0),
   billable: z.boolean().default(true),
 });
+/** A line change: only the fields sent (no defaults, which would reset cost / price / billable on every change). */
+const zLinePatch = z.object({
+  storeProductId: zUuid.nullable().optional(),
+  sku: z.string().trim().max(80).nullable().optional(),
+  name: z.string().trim().min(1).max(100).optional(),
+  description: z.string().trim().max(2000).optional(),
+  quantity: z.number().int().min(1).max(10_000).optional(),
+  unitCostCents: zCents.optional(),
+  unitPriceCents: zCents.optional(),
+  billable: z.boolean().optional(),
+});
 const zHeader = z.object({
   vendorId: zUuid.nullable().optional(),
   vendorName: z.string().trim().max(120).optional(),
@@ -247,7 +258,7 @@ export const orderRoutes = new Hono<AppEnv>()
     const o = await current(idOf(c));
     if (o.status === "canceled") throw new HTTPException(409, { message: "order_canceled" });
     const line = await lineOf(o.id, c.req.param("lineId") ?? "");
-    const p = await body(c, zLine.partial().omit({ description: true }).extend({ description: z.string().trim().max(2000).optional() }));
+    const p = await body(c, zLinePatch);
     const warnings = await guard(() => changeLine(o, line, p));
     await audit(a.user.id, "order.line_updated", o.id, { number: o.number, line: line.name, fields: Object.keys(p), warnings: warnings.length });
     return c.json({ ...(await orderDetail(o.id)), warnings });

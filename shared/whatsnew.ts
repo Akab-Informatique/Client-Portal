@@ -22,6 +22,19 @@ export const WHATS_NEW: WhatsNewEntry[] = [
     ],
   },
   {
+    id: "2026-12-14.order-line-cost",
+    date: "2026-12-14",
+    sections: [
+      {
+        fr: "Commandes",
+        en: "Orders",
+        items: [
+          { fr: "Changer seulement le prix d'une ligne de commande ne remet plus son coût à 0 $ ni son choix « facturable ».", en: "Changing only the price of an order line no longer resets its cost to $0 or its billable choice." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-14.ph1",
     date: "2026-12-14",
     sections: [
