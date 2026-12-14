@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { Softphone, type PhoneConfig, type Snapshot } from "./softphone";
 
@@ -17,6 +17,8 @@ type PhoneApi = {
   decline: () => Promise<void>;
   hangup: () => Promise<void>;
   toggleMute: () => void;
+  toggleHold: () => Promise<void>;
+  transfer: (number: string) => Promise<void>;
   dtmf: (tone: string) => void;
   dismiss: () => void;
 };
@@ -24,7 +26,7 @@ type PhoneApi = {
 const Ctx = createContext<PhoneApi | null>(null);
 
 const EMPTY: Snapshot = { status: "off", error: null, call: null };
-const NONE: PhoneApi = { ready: false, reason: null, extension: null, snapshot: EMPTY, dial: async () => undefined, answer: async () => undefined, decline: async () => undefined, hangup: async () => undefined, toggleMute: () => undefined, dtmf: () => undefined, dismiss: () => undefined };
+const NONE: PhoneApi = { ready: false, reason: null, extension: null, snapshot: EMPTY, dial: async () => undefined, answer: async () => undefined, decline: async () => undefined, hangup: async () => undefined, toggleMute: () => undefined, toggleHold: async () => undefined, transfer: async () => undefined, dtmf: () => undefined, dismiss: () => undefined };
 
 /** Numbers as the PBX dials them: 10 digits (a leading 1 dropped) with the outside-line prefix, an extension or a short code as is */
 export function dialable(raw: string, prefix: string): string {
@@ -45,7 +47,42 @@ export function PhoneProvider({ children }: { children: ReactNode }) {
   const phone = useRef<Softphone | null>(null);
   if (!phone.current) phone.current = new Softphone();
   const sp = phone.current;
+  const qc = useQueryClient();
   const snapshot = useSyncExternalStore(sp.subscribe, sp.getSnapshot);
+  // every call that ends is written to the call log (the browser is the only one that sees the PBX)
+  useEffect(() => {
+    sp.onEnded = (c) => {
+      const outcome = c.answeredAt ? "answered" : c.direction === "in" ? (c.reason === "declined" ? "declined" : "missed") : c.reason === "busy" ? "busy" : c.reason === "canceled" ? "canceled" : c.reason === "failed" || c.reason === "unknown" ? "failed" : "no_answer";
+      void api
+        .post<{ id: string }>("/phone/calls", { direction: c.direction, number: c.number.slice(0, 40), name: c.name.slice(0, 120), outcome, startedAt: new Date(c.startedAt).toISOString(), answeredAt: c.answeredAt ? new Date(c.answeredAt).toISOString() : null, endedAt: c.endedAt ? new Date(c.endedAt).toISOString() : null })
+        .then((r) => {
+          callLogId.set(c.id, r.id);
+          void qc.invalidateQueries({ queryKey: ["phone", "calls"] });
+        })
+        .catch(() => undefined);
+    };
+    return () => {
+      sp.onEnded = null;
+    };
+  }, [sp, qc]);
+  // a call while the tab is in the background: a system notification (asked once, never insisted on)
+  const call = snapshot.call;
+  useEffect(() => {
+    if (!call || call.state !== "ringing" || !document.hidden || typeof Notification === "undefined") return;
+    const show = () => {
+      try {
+        const n = new Notification(call.name || call.number || "AKAB", { body: call.number, tag: "akab-call", requireInteraction: true });
+        n.onclick = () => {
+          window.focus();
+          n.close();
+        };
+      } catch {
+        /* not allowed here */
+      }
+    };
+    if (Notification.permission === "granted") show();
+    else if (Notification.permission === "default") void Notification.requestPermission().then((p) => p === "granted" && document.hidden && show());
+  }, [call?.id, call?.state]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const data = cfg.data;
   const ready = Boolean(data?.ready);
@@ -91,6 +128,8 @@ export function PhoneProvider({ children }: { children: ReactNode }) {
       decline: () => sp.decline(),
       hangup: () => sp.hangup(),
       toggleMute: () => sp.toggleMute(),
+      toggleHold: () => sp.toggleHold(),
+      transfer: (n) => sp.transfer(dialable(n, data?.ready ? data.dialPrefix : "")),
       dtmf: (t) => sp.sendDtmf(t),
       dismiss: () => sp.dismiss(),
     }),
@@ -99,6 +138,9 @@ export function PhoneProvider({ children }: { children: ReactNode }) {
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
+
+/** The call log row written for a call (by the browser's call id), to tie a ticket to it afterwards */
+export const callLogId = new Map<number, string>();
 
 /** The phone (everything off when the person has none): safe to call anywhere */
 export const usePhone = () => useContext(Ctx) ?? NONE;

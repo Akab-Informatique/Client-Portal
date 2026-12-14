@@ -8,7 +8,9 @@ import {
   BellRing,
   CalendarClock,
   CalendarDays,
+  Building2,
   CalendarRange,
+  Car,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -77,6 +79,9 @@ type Block = {
   reminderMinutes: number;
   startsAt: string;
   endsAt: string;
+  /** Office or on the road */
+  place?: "office" | "road";
+  toSupport?: boolean;
   /** A colleague's time: only that they are busy (no details) */
   busy?: boolean;
   /** Its ticket is done */
@@ -100,6 +105,14 @@ const KIND_STYLE: Record<BlockKind, string> = {
   slot: "border-sky-500/40 bg-sky-500/15 text-sky-100",
 };
 const REMINDERS = [0, 5, 10, 15, 30, 60];
+/** Where the time is spent: the office, or on the road (an on-site call is on the road unless said otherwise). */
+const placeOf = (b: Pick<Block, "place" | "kind">): "office" | "road" => b.place ?? (b.kind === "onsite" ? "road" : "office");
+function PlaceIcon({ block, className }: { block: Pick<Block, "place" | "kind">; className?: string }) {
+  const { t } = useTranslation();
+  const road = placeOf(block) === "road";
+  const Icon = road ? Car : Building2;
+  return <Icon aria-label={t(`planning.place.${road ? "road" : "office"}`)} className={cn("size-2.5 shrink-0", road ? "text-orange-300" : "text-sky-300", className)} />;
+}
 type Person = { id: string; name: string };
 
 const WEEKEND_KEY = "akab.planning.weekend";
@@ -473,8 +486,9 @@ function PlanningDialog({ onClose, initialTechId }: { onClose: () => void; initi
             <div className="min-h-0 overflow-y-auto pr-1">
               <TeamPriorities team={team} onPick={setTechId} />
             </div>
-            <div className="min-h-0 overflow-y-auto pr-1">
+            <div className="min-h-0 space-y-4 overflow-y-auto pr-1">
               <TeamWeek team={team} onPick={setTechId} />
+              <MonthDayPanel team={team} technicianId={null} />
             </div>
           </div>
         ) : (
@@ -483,8 +497,9 @@ function PlanningDialog({ onClose, initialTechId }: { onClose: () => void; initi
           <div className="min-h-0 overflow-y-auto pr-1">
             <PrioritiesList technicianId={techId} technicianName={who.name} planner={planner} />
           </div>
-          <div className="min-h-0 overflow-y-auto pr-1">
+          <div className="min-h-0 space-y-4 overflow-y-auto pr-1">
             <WeekCalendar key={techId} technicianId={techId} technicianName={who.name} planner={planner} />
+            <MonthDayPanel team={team} technicianId={techId} />
           </div>
         </div>
         )}
@@ -597,7 +612,8 @@ function TeamWeek({ team, onPick }: { team: TeamMember[]; onPick: (id: string) =
                       background: b.busy ? `repeating-linear-gradient(135deg, ${color}33 0 4px, transparent 4px 8px)` : `${color}2e`,
                     }}
                   >
-                    <span className="block truncate font-semibold" style={{ color }}>
+                    <span className="flex items-center gap-0.5 truncate font-semibold" style={{ color }}>
+                      {!b.busy && <PlaceIcon block={b} />}
                       {p?.name.split(" ")[0]}
                     </span>
                     <span className="line-clamp-2 text-foreground/90">
@@ -612,6 +628,128 @@ function TeamWeek({ team, onPick }: { team: TeamMember[]; onPick: (id: string) =
       </div>
       <p className="text-[10px] text-muted-foreground">{t("planning.teamHint")}</p>
       {adding && <BlockDialog technicianId={me.id} technicianName={me.name} block={null} start={adding} onClose={() => setAdding(null)} onOpenTicket={openTicket} />}
+    </section>
+  );
+}
+
+/**
+ * Under the week: the month (each day marked with a dot in the color of the
+ * people who have time that day) and, under it, the list of the chosen day —
+ * time, person, office or road, ticket. One technician, or everyone.
+ */
+function MonthDayPanel({ team, technicianId }: { team: TeamMember[]; technicianId: string | null }) {
+  const { t } = useTranslation();
+  const openTicket = useContext(OpenTicketCtx) ?? (() => undefined);
+  const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
+  const [day, setDay] = useState(() => ymd(new Date()));
+  const gridStart = monthGridStart(month);
+  const from = gridStart.toISOString();
+  const to = addDays(gridStart, 42).toISOString();
+  const { data: all = [], isLoading } = useQuery({
+    queryKey: ["planning", "calendar", "month", from],
+    queryFn: () => api.get<Block[]>(`/planning/calendar/team?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`),
+    placeholderData: keepPreviousData,
+    refetchInterval: 60_000,
+  });
+  const byId = new Map(team.map((p) => [p.id, p]));
+  const blocks = all.filter((b) => !b.done && (!technicianId || b.technicianId === technicianId));
+  const cells = Array.from({ length: 42 }, (_, i) => addDays(gridStart, i));
+  const today = ymd(new Date());
+  const l = loc();
+  const onDay = (d: string) => blocks.filter((b) => ymd(new Date(b.startsAt)) === d);
+  const list = onDay(day);
+  return (
+    <section className="space-y-2">
+      <div className="flex items-center gap-1.5">
+        <CalendarDays className="size-3.5 text-primary" />
+        <p className="flex-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+          {t("planning.monthTitle")} · {month.toLocaleDateString(l, { month: "long", year: "numeric" })}
+        </p>
+        <IconBtn label={t("planning.prevMonth")} onClick={() => setMonth((m) => new Date(m.getFullYear(), m.getMonth() - 1, 1))}>
+          <ChevronLeft className="size-3.5" />
+        </IconBtn>
+        <button type="button" onClick={() => { setMonth(new Date(new Date().getFullYear(), new Date().getMonth(), 1)); setDay(today); }} className="rounded px-1.5 py-0.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground">
+          {t("planning.today")}
+        </button>
+        <IconBtn label={t("planning.nextMonth")} onClick={() => setMonth((m) => new Date(m.getFullYear(), m.getMonth() + 1, 1))}>
+          <ChevronRight className="size-3.5" />
+        </IconBtn>
+      </div>
+      <div className={cn("relative grid grid-cols-7 gap-px overflow-hidden rounded-xl border bg-border/60", isLoading && "opacity-70")}>
+        {cells.slice(0, 7).map((d) => (
+          <span key={`h${d.getDay()}`} className="bg-background/60 py-1 text-center text-[10px] uppercase text-muted-foreground">
+            {d.toLocaleDateString(l, { weekday: "short" }).replace(".", "")}
+          </span>
+        ))}
+        {cells.map((d) => {
+          const k = ymd(d);
+          const items = onDay(k);
+          const people = [...new Set(items.map((b) => b.technicianId))];
+          const roadCount = items.filter((b) => placeOf(b) === "road").length;
+          return (
+            <button
+              key={k}
+              type="button"
+              onClick={() => setDay(k)}
+              aria-pressed={k === day}
+              className={cn(
+                "flex min-h-14 flex-col items-start gap-1 bg-background/50 p-1 text-left transition hover:bg-accent/40",
+                d.getMonth() !== month.getMonth() && "opacity-45",
+                k === day && "bg-[color:var(--gold)]/12 ring-1 ring-inset ring-[color:var(--gold)]/60",
+              )}
+            >
+              <span className="flex w-full items-center justify-between">
+                <span className={cn("font-mono text-[11px]", k === today && "font-semibold text-primary")}>{d.getDate()}</span>
+                {roadCount > 0 && <Car className="size-2.5 text-orange-300" aria-label={t("planning.place.road")} />}
+              </span>
+              <span className="flex flex-wrap gap-0.5">
+                {people.slice(0, 6).map((id) => (
+                  <span key={id} className="size-1.5 rounded-full" style={{ background: colorOf(byId.get(id)) }} />
+                ))}
+                {items.length > 0 && <span className="font-mono text-[9px] leading-none text-muted-foreground">{items.length}</span>}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="pt-1 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+        {t("planning.dayListTitle")} · {new Date(`${day}T12:00:00`).toLocaleDateString(l, { weekday: "long", day: "numeric", month: "long" })}
+      </p>
+      {list.length === 0 ? (
+        <p className="text-xs text-muted-foreground">{t("planning.noItemsDay")}</p>
+      ) : (
+        <ul className="space-y-1">
+          {list.map((b) => {
+            const p = byId.get(b.technicianId);
+            const color = colorOf(p);
+            const s = new Date(b.startsAt);
+            const e = new Date(b.endsAt);
+            return (
+              <li key={b.id}>
+                <button
+                  type="button"
+                  onClick={() => b.ticketId && openTicket(b.ticketId)}
+                  className="flex w-full items-center gap-2 rounded-lg border-l-4 bg-background/40 px-2 py-1.5 text-left text-xs hover:bg-accent/40"
+                  style={{ borderLeftColor: color }}
+                >
+                  <span className="w-24 shrink-0 font-mono text-[11px] text-muted-foreground">
+                    {hm(s)}–{hm(e)}
+                  </span>
+                  {!b.busy && <PlaceIcon block={b} className="size-3.5" />}
+                  <span className="min-w-0 flex-1 truncate">
+                    {b.busy ? <i>{t("planning.busy")}</i> : (b.ticketNumber ? `${b.ticketNumber.slice(-4)} · ` : "") + (b.companyName && b.kind === "onsite" ? `${b.companyName} — ` : "") + b.title}
+                  </span>
+                  {!technicianId && (
+                    <span className="shrink-0 font-semibold" style={{ color }}>
+                      {p?.name.split(" ")[0]}
+                    </span>
+                  )}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
     </section>
   );
 }
@@ -1130,7 +1268,7 @@ export function WeekCalendar({ technicianId, technicianName, planner }: { techni
                             </span>
                           )}
                           <span className="flex items-center gap-0.5 font-mono text-[9px]">
-                            {b.kind === "onsite" && <MapPin className="size-2.5 shrink-0 text-orange-300" />}
+                            <PlaceIcon block={b} />
                             {b.ticketNumber && <span className={b.kind === "onsite" ? "text-orange-200" : "text-primary"}>{b.ticketNumber.slice(-4)}</span>}
                           </span>
                           <span className="line-clamp-2">{b.kind === "onsite" && b.companyName ? b.companyName : b.title}</span>
@@ -1216,6 +1354,9 @@ function BlockDialog({
   const { data: pins = [] } = usePriorities(tech, ymd(start));
   const [kind, setKind] = useState<BlockKind>(block?.kind ?? "work");
   const [reminder, setReminder] = useState(block?.reminderMinutes ?? 15);
+  const [place, setPlace] = useState<"office" | "road">(block ? placeOf(block) : "office");
+  const [toSupport, setToSupport] = useState(block?.toSupport ?? true);
+  const { data: support } = useQuery({ queryKey: ["planning", "support-calendar"], queryFn: () => api.get<{ enabled: boolean; mailbox: string; ready: boolean }>("/planning/support-calendar"), staleTime: 5 * 60_000 });
   const [picked, setPicked] = useState<{ id: number; number: string; title: string } | null>(block?.ticketId ? { id: block.ticketId, number: block.ticketNumber ?? "", title: block.title } : null);
   const [title, setTitle] = useState(block && !block.ticketId ? block.title : "");
   const [date, setDate] = useState(ymd(start));
@@ -1235,6 +1376,8 @@ function BlockDialog({
             endsAt: at(date, until),
             note: note.trim(),
             reminderMinutes: reminder,
+            place,
+            toSupport,
             ...(kind === "slot" && title.trim() ? { title: title.trim() } : {}),
           })
         : api.post<{ warnings: string[] }>("/planning/calendar", {
@@ -1245,6 +1388,8 @@ function BlockDialog({
             title: kind === "slot" ? title.trim() : "",
             note: note.trim(),
             reminderMinutes: reminder,
+            place,
+            toSupport,
             startsAt: at(date, from),
             endsAt: at(date, until),
           }),
@@ -1310,6 +1455,24 @@ function BlockDialog({
               ))}
             </div>
           )}
+          <div className="space-y-1.5">
+            <Label>{t("planning.place.label")}</Label>
+            <div className="grid grid-cols-2 gap-1 rounded-xl border p-1 text-xs" role="radiogroup" aria-label={t("planning.place.label")}>
+              {(["office", "road"] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  role="radio"
+                  aria-checked={place === k}
+                  onClick={() => setPlace(k)}
+                  className={cn("flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 font-medium", place === k ? (k === "road" ? "bg-orange-500 text-white" : "bg-sky-600 text-white") : "text-muted-foreground hover:text-foreground")}
+                >
+                  {k === "road" ? <Car className="size-3.5" /> : <Building2 className="size-3.5" />}
+                  {t(`planning.place.${k}`)}
+                </button>
+              ))}
+            </div>
+          </div>
           {kind !== "slot" ? (
             <div className="space-y-1.5">
               <Label>{t("planning.ticket")}</Label>
@@ -1403,6 +1566,12 @@ function BlockDialog({
               </SelectContent>
             </Select>
           </div>
+          {support?.ready && support.enabled && (
+            <label className="flex items-center gap-2 text-xs">
+              <input type="checkbox" className="size-3.5 accent-[color:var(--gold)]" checked={toSupport} onChange={(e) => setToSupport(e.target.checked)} />
+              {t("planning.toSupport", { mailbox: support.mailbox })}
+            </label>
+          )}
           <div className="space-y-1.5">
             <Label htmlFor="bl-note">{t("planning.blockNote")}</Label>
             <AiTextarea id="bl-note" rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />

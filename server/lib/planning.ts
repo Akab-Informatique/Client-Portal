@@ -68,6 +68,21 @@ export function onCalendar<T>(t: CalendarTarget, fn: () => Promise<T>): Promise<
   return asConnection(t.source === "user" ? t.ownerId : null, fn);
 }
 
+/** The shared support calendar (a mailbox, through the organisation access) that also receives the reserved time. */
+export type SupportCalendar = { enabled: boolean; mailbox: string };
+export async function supportCalendar(): Promise<SupportCalendar> {
+  const [row] = await db().select().from(schema.integrations).where(eq(schema.integrations.provider, "planning.support"));
+  const c = (row?.config ?? {}) as { mailbox?: string };
+  return { enabled: row?.enabled ?? true, mailbox: (c.mailbox || "support@akab.ca").toLowerCase() };
+}
+export async function saveSupportCalendar(actorId: string, p: Partial<SupportCalendar>): Promise<SupportCalendar> {
+  const cur = await supportCalendar();
+  const next = { enabled: p.enabled ?? cur.enabled, mailbox: (p.mailbox ?? cur.mailbox).trim().toLowerCase() };
+  const values = { enabled: next.enabled, config: { mailbox: next.mailbox }, updatedBy: actorId, updatedAt: new Date() };
+  await db().insert(schema.integrations).values({ provider: "planning.support", ...values }).onConflictDoUpdate({ target: schema.integrations.provider, set: values });
+  return next;
+}
+
 const KIND_LABEL = { work: "Billet", onsite: "Appel de service sur place", slot: "Temps réservé" } as const;
 
 function blockEvent(b: Block) {
@@ -79,26 +94,55 @@ function blockEvent(b: Block) {
     b.ticketId ? `Billet ${b.ticketNumber ?? b.ticketId} — portail AKAB` : "Portail AKAB",
   ].filter(Boolean);
   return {
-    subject: b.kind === "onsite" ? `📍 ${subject}` : subject,
+    subject: b.place === "road" ? `🚗 ${subject}` : b.kind === "onsite" ? `📍 ${subject}` : subject,
     body: lines.join("\n"),
     startsAt: b.startsAt,
     endsAt: b.endsAt,
-    location: b.kind === "onsite" ? b.companyName : null,
+    location: b.place === "road" ? (b.companyName ?? "Sur la route") : "Bureau",
     reminderMinutes: b.reminderMinutes,
   };
 }
 
-/** Create / update the technician's Outlook event for this block. Returns a warning, or null. */
+/**
+ * Create / update the Outlook events of this block: on the technician's own
+ * calendar (so it takes up their time) and, when asked, on the shared support
+ * calendar. Returns a warning, or null.
+ */
 export async function syncBlock(b: Block): Promise<string | null> {
+  let warning: string | null = null;
   const target = await pushTarget(b.technicianId);
-  if (!target) return null;
+  if (target) {
+    try {
+      await onCalendar(target, async () => {
+        if (b.o365EventId) {
+          await updateEvent(target.mailbox, b.o365EventId, blockEvent(b));
+        } else {
+          const id = await createEvent(target.mailbox, blockEvent(b), target.calendarId);
+          await db().update(schema.calendarBlocks).set({ o365EventId: id }).where(eq(schema.calendarBlocks.id, b.id));
+        }
+      });
+    } catch (e) {
+      warning = o365Warning(e);
+    }
+  }
+  const sup = await syncSupport(b);
+  return warning ?? sup;
+}
+
+/** The block on the shared support calendar (organisation access); removed when it is turned off for this block. */
+async function syncSupport(b: Block): Promise<string | null> {
   try {
-    await onCalendar(target, async () => {
-      if (b.o365EventId) {
-        await updateEvent(target.mailbox, b.o365EventId, blockEvent(b));
-      } else {
-        const id = await createEvent(target.mailbox, blockEvent(b), target.calendarId);
-        await db().update(schema.calendarBlocks).set({ o365EventId: id }).where(eq(schema.calendarBlocks.id, b.id));
+    const s = await supportCalendar();
+    if (!s.enabled || !(await o365Ready())) return null;
+    if (!b.toSupport) return unsyncSupport(b);
+    const [u] = await db().select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, b.technicianId));
+    const ev = blockEvent(b);
+    const withWho = { ...ev, subject: `[${u?.name?.split(" ")[0] ?? "?"}] ${ev.subject}` };
+    await asConnection(null, async () => {
+      if (b.supportEventId) await updateEvent(s.mailbox, b.supportEventId, withWho);
+      else {
+        const id = await createEvent(s.mailbox, withWho);
+        await db().update(schema.calendarBlocks).set({ supportEventId: id }).where(eq(schema.calendarBlocks.id, b.id));
       }
     });
     return null;
@@ -106,14 +150,26 @@ export async function syncBlock(b: Block): Promise<string | null> {
     return o365Warning(e);
   }
 }
+async function unsyncSupport(b: Block): Promise<string | null> {
+  if (!b.supportEventId) return null;
+  try {
+    const s = await supportCalendar();
+    await asConnection(null, () => deleteEvent(s.mailbox, b.supportEventId!));
+    await db().update(schema.calendarBlocks).set({ supportEventId: null }).where(eq(schema.calendarBlocks.id, b.id));
+    return null;
+  } catch (e) {
+    return o365Warning(e);
+  }
+}
 
 export async function unsyncBlock(b: Block): Promise<string | null> {
-  if (!b.o365EventId) return null;
+  const sup = await unsyncSupport(b);
+  if (!b.o365EventId) return sup;
   const target = await pushTarget(b.technicianId);
-  if (!target) return null;
+  if (!target) return sup;
   try {
     await onCalendar(target, () => deleteEvent(target.mailbox, b.o365EventId!));
-    return null;
+    return sup;
   } catch (e) {
     return o365Warning(e);
   }

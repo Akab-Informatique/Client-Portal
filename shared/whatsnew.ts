@@ -8,6 +8,37 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-14.ph1",
+    date: "2026-12-14",
+    sections: [
+      {
+        fr: "Téléphone (VoIP)",
+        en: "Phone (VoIP)",
+        items: [
+          { fr: "Nouvel onglet Historique : chaque appel entrant ou sortant est gardé avec le client trouvé par le numéro, la durée et le billet créé à partir de l'appel.", en: "New History tab: every incoming or outgoing call is kept with the client found by the number, the duration and the ticket made from the call." },
+          { fr: "Pendant un appel : mise en attente / reprise et transfert vers un poste ou un numéro.", en: "During a call: hold / resume and transfer to an extension or a number." },
+          { fr: "Les numéros de la fiche d'un client et de ses contacts appellent directement avec le téléphone du portail.", en: "The numbers on a client page and its contacts call straight from the portal phone." },
+          { fr: "Le portail s'installe comme une application (bouton dans l'onglet Téléphone) et un appel entrant affiche une notification quand l'onglet est caché.", en: "The portal installs as an app (button in the Phone tab) and an incoming call shows a notification when the tab is hidden." },
+        ],
+      },
+    ],
+  },
+  {
+    id: "2026-12-11.cal1",
+    date: "2026-12-11",
+    sections: [
+      {
+        fr: "Calendrier d'Opérations",
+        en: "Operations calendar",
+        items: [
+          { fr: "Le calendrier ouvert montre la semaine en haut, le mois en dessous (un point de couleur par technicien) et la liste du jour choisi sous le mois.", en: "The opened calendar shows the week on top, the month below it (a colored dot per technician) and the list of the chosen day under the month." },
+          { fr: "Chaque temps réservé dit s'il est au bureau ou sur la route (icône). Chaque technicien garde sa couleur.", en: "Each reserved time says whether it is at the office or on the road (icon). Each technician keeps their color." },
+          { fr: "Le temps réservé est aussi ajouté à l'agenda Microsoft 365 de support@akab.ca (case à cocher par réservation) en plus de l'agenda personnel du technicien, qui voit alors son temps pris.", en: "Reserved time is also added to the support@akab.ca Microsoft 365 calendar (a checkbox per booking) on top of the technician's own calendar, so their time is taken." },
+        ],
+      },
+    ],
+  },
+  {
     id: "2026-12-14.statement-number",
     date: "2026-12-14",
     sections: [
