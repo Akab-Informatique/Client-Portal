@@ -18,6 +18,7 @@ import { getQuote, listQuotes, nextQuoteNumber, saveLines, todayQc } from "../li
 import { QUOTE_KINDS, QUOTE_RECURRENCES, QUOTE_STATUSES, isBankLine, recurrenceOf } from "../../shared/quotes.ts";
 import { makeQuoteBanks } from "../lib/hourBanks.ts";
 import { ticketScopeOf } from "../lib/selfManaged.ts";
+import { quoteToTicket } from "../lib/quoteTicket.ts";
 
 /** Lower case, no accents, punctuation as spaces: "Exchange Online (Plan 1)" → "exchange online plan 1" */
 const fold = (s: string) =>
@@ -391,6 +392,13 @@ await audit(a.user.id, "quote.updated", id, { number: cur.number, lines: p.lines
       }
     }
     return c.json({ invoice: { id: made.id, number: made.number, totalCents: made.totalCents }, payLink: p.payOnline && (await stripePayReady()), emailed, mailError, quote: await getQuote(id) }, 201);
+  })
+
+  /** The accepted quote becomes one long-term ticket (projects are tickets now): see server/lib/quoteTicket.ts */
+  .post("/:id/to-ticket", requirePermission("quotes.manage"), requirePermission("tickets.edit"), async (c) => {
+    const a = auth(c);
+    const id = zUuid.parse(c.req.param("id"));
+    return c.json(await quoteToTicket(id, a.user.id), 201);
   })
 
   /** A copy as a new draft (same client and lines), for a similar quote. */

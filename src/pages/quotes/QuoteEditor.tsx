@@ -27,7 +27,7 @@ import { LineAdder } from "./LineAdder";
 import { ScopePicker } from "@/pages/crm/SellBankDialog";
 import { MarginsPanel } from "./Margins";
 import { DepositDialog } from "./DepositDialog";
-import { useMakeProject } from "@/pages/proj/useMakeProject";
+import { useTicketWorkspace } from "@/pages/tickets/workspace";
 import { fromCents, fromPct, fromQty, parseNum, STATUS_STYLE, toCents, toPct, toQtyX100, useQuoteClients, useQuoteStaff, type Quote, type QuoteProduct, type QuoteService } from "./shared";
 
 /** A line as it is typed: numbers stay text until saved, so "12," and "1 299" can be written. */
@@ -250,7 +250,18 @@ export function QuoteEditor() {
     onError: (e) => toast.error(errorText(t, e)),
   });
   const [deposit, setDeposit] = useState(false);
-  const makeProject = useMakeProject();
+  const ws = useTicketWorkspace();
+  const toTicket = useMutation({
+    mutationFn: () => api.post<{ ticketId: number; ticketNumber: string }>(`/quotes/${id}/to-ticket`, {}),
+    onSuccess: (r) => {
+      void qc.invalidateQueries({ queryKey: ["quotes"] });
+      void qc.invalidateQueries({ queryKey: ["tickets"] });
+      void qc.invalidateQueries({ queryKey: ["billables"] });
+      toast.success(t("quoteTicket.done", { number: r.ticketNumber }));
+      ws.open(r.ticketId);
+    },
+    onError: (e) => toast.error(errorText(t, e)),
+  });
   /** A deposit can be invoiced: accepted, a CRM client, something to pay now, none made yet (or it was voided) */
   const canDeposit = (q: Quote) => can("accounting.manage") && q.status === "accepted" && q.totals.subtotalCents > 0 && q.lines.some((l) => !l.optional && recurrenceOf(l) === "once" && !isBankLine(l)) && (!q.depositInvoiceId || Boolean(q.depositVoided));
 
@@ -629,7 +640,11 @@ export function QuoteEditor() {
                   {save.isPending ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} {t("quotes.editor.save")}
                 </Button>
               )}
-              {quote?.projId ? (
+              {quote?.ticketId ? (
+                <button type="button" onClick={() => ws.open(quote.ticketId!)} className="flex w-full items-center gap-2 rounded-lg border border-[color:var(--gold)]/30 bg-[color:var(--gold)]/10 px-3 py-2 text-sm text-primary hover:bg-[color:var(--gold)]/15">
+                  <FolderKanban className="size-4 shrink-0" /> {t("quoteTicket.badge", { number: quote.ticketNumber })}
+                </button>
+              ) : quote?.projId ? (
                 <a href={`/pipeline?section=tickets&pj=${quote.projId}`} className="flex items-center gap-2 rounded-lg border border-violet-500/30 bg-violet-500/10 px-3 py-2 text-sm text-violet-300 hover:bg-violet-500/20">
                   <FolderKanban className="size-4 shrink-0" /> {t("quotes.project.badge", { number: quote.projNumber })}
                 </a>
@@ -655,9 +670,14 @@ export function QuoteEditor() {
                   <Receipt className="size-4 shrink-0" /> {t("quotes.deposit.badge", { pct: (quote.depositPercentX100 ?? 0) / 100, number: quote.depositNumber, total: money(quote.depositTotalCents ?? 0, i18n.language) })}
                 </a>
               )}
-              {quote && !isNew && (status === "accepted" || status === "sent") && quote.clientId && can("proj.edit") && can("quotes.view") && !quote.projectNumber && !quote.projId && (
-                <Button variant="outline" className="w-full" disabled={busy || makeProject.pending} onClick={() => void makeProject.fromQuote(quote.id)}>
-                  <FolderKanban className="size-4" /> {t("projBill.fromQuote.button")}
+              {quote && !isNew && status === "accepted" && quote.clientId && can("tickets.edit") && !quote.ticketId && !quote.projectNumber && !quote.projId && (
+                <Button
+                  variant="outline"
+                  className="w-full"
+                  disabled={busy || toTicket.isPending}
+                  onClick={() => void confirm({ title: t("quoteTicket.title"), description: t("quoteTicket.text"), confirmLabel: t("quoteTicket.confirm") }).then((ok) => ok && toTicket.mutate())}
+                >
+                  <FolderKanban className="size-4" /> {t("quoteTicket.button")}
                 </Button>
               )}
               {quote && canDeposit(quote) && (

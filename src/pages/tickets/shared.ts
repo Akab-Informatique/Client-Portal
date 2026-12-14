@@ -96,6 +96,8 @@ export type TicketDetail = Omit<TicketSummary, "checklist"> & {
   /** The contract the work is billed on (the ticket's own, else the client's default), and the client's others */
   contract?: TicketContract | null;
   contracts?: TicketContract[];
+  /** The portal (CRM) client of the ticket company */
+  clientId?: string | null;
   /** Estimated time to resolve (none: not estimated) */
   estimate?: { minutes: number; source: "tech" | "ai" } | null;
   client?: { class: { key: string; name: string; color: string } | null; month: string; hours: number; goal: number | null } | null;

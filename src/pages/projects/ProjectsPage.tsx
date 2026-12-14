@@ -21,7 +21,6 @@ import { useCan, useMe } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { useCrmClients } from "@/pages/crm/shared";
 import { shortDate } from "@/pages/tickets/shared";
-import { NewProjectDialog } from "./NewProjectDialog";
 import { ProjectDialog } from "./ProjectDialog";
 import { ProjectTypeSelect } from "./ProjectTypeSelect";
 import { ProjectToDayDialog } from "@/pages/pipeline/ProjectToDayDialog";
@@ -66,7 +65,6 @@ export function ProjectsPage() {
   const client = params.get("client") ?? "";
   const q = params.get("q") ?? "";
   const openId = params.get("project");
-  const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState(q);
   useEffect(() => {
     const id = setTimeout(() => set({ q: search.trim() || null }), 250);
@@ -142,11 +140,6 @@ export function ProjectsPage() {
           <h1 className="text-2xl font-bold">{t("projects.title")}</h1>
           <p className="text-sm text-muted-foreground">{t("projects.subtitle")}</p>
         </div>
-        {canEdit && (
-          <Button onClick={() => setCreating(true)} className="bg-grad-gold font-semibold text-[#1a1204] hover:brightness-105">
-            <Plus className="size-4" /> {t("projects.new")}
-          </Button>
-        )}
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
@@ -437,16 +430,6 @@ export function ProjectsPage() {
         </DndContext>
       </div>
 
-      {creating && (
-        <NewProjectDialog
-          onClose={() => setCreating(false)}
-          onCreated={(id) => {
-            refresh();
-            setCreating(false);
-            set({ project: id, tab: null });
-          }}
-        />
-      )}
       {dayFor && <ProjectToDayDialog projectId={dayFor} onClose={() => setDayFor(null)} />}
       {openId && <ProjectDialog id={openId} onClose={() => set({ project: null, tab: null, milestone: null })} tab={params.get("tab")} milestone={params.get("milestone")} onTab={(tab) => set({ tab })} />}
     </div>

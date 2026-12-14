@@ -28,7 +28,8 @@ function useCharges(o: OppDetail, enabled: boolean) {
 /** Link an existing quote, contract, project or charge of the client to the opportunity. */
 export function LinkDialog({ o, onClose }: { o: OppDetail; onClose: () => void }) {
   const { t } = useTranslation();
-  const kinds = OPP_LINK_KINDS.filter((k) => k !== "charge" || Boolean(o.ticket));
+  // projects are removed: they stay readable on old links, but a ticket is what gets linked now
+  const kinds = OPP_LINK_KINDS.filter((k) => k !== "project" && (k !== "charge" || Boolean(o.ticket)));
   const [kind, setKind] = useState<OppLinkKind>(kinds[0] ?? "quote");
   const hasClient = Boolean(o.client);
   const isCharge = kind === "charge";

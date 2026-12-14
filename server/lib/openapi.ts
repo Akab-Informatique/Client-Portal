@@ -64,6 +64,7 @@ const OPS: Array<[string, "get" | "post" | "patch" | "put" | "delete", Op]> = [
   ["/api/kb/{id}", "get", { summary: "One knowledge-base article with its text", right: "kb.view", params: [["id","path","Article id (uuid)"]] }],
   ["/api/sops", "get", { summary: "Procedures (published and own drafts)", right: "sops.view" }],
   ["/api/sops/{id}", "get", { summary: "One procedure with its steps", right: "sops.view", params: [["id","path","Procedure id (uuid)"]] }],
+  ["/api/quotes/{id}/to-ticket", "post", { summary: "Turn an ACCEPTED quote (with a CRM client) into ONE long-term ticket: lines in the description, a checklist, the hours sold as a prepaid hours bank tied to the ticket (billed once, less the deposit), the products as billable charges. Projects no longer exist", right: "quotes.manage + tickets.edit", write: true, params: [["id", "path", "Quote id (uuid)"]] }],
   ["/api/quotes/staff", "get", { summary: "Active staff members (id, name, title)", right: "quotes.view" }],
   ["/api/opps", "get", { summary: "Opportunities (status open|closed|all, owner, client, q, page, size)", right: "opps.view", params: [["status","query","open | closed | all"],["q","query","Search text"],["client","query","Client id"]] }],
   ["/api/vendor-payments/summary", "get", { summary: "Vendor bills: late, due soon, totals", right: "accounting.view" }],

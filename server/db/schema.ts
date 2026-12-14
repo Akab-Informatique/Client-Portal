@@ -2780,6 +2780,9 @@ export const quotes = pgTable(
     opportunityId: uuid("opportunity_id").references(() => salesOpportunities.id, { onDelete: "set null" }),
     /** The project (Projets) made from this quote */
     projectId: uuid("project_id"),
+    /** The long-term ticket made from this quote (projects are tickets now) */
+    ticketId: bigint("ticket_id", { mode: "number" }),
+    ticketNumber: text("ticket_number"),
     /** The deposit invoice made when the quote was accepted (a share of the implementation), and that share in percent ×100 */
     depositInvoiceId: uuid("deposit_invoice_id").references(() => clientInvoices.id, { onDelete: "set null" }),
     depositPercentX100: integer("deposit_percent_x100"),

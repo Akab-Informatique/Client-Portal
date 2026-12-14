@@ -38,7 +38,7 @@ import {
   UserX,
 
   X,
-  type LucideIcon, CalendarPlus, Star, GitMerge, ListChecks, Flag, AlertTriangle, Hand, FolderPlus } from "lucide-react";
+  type LucideIcon, CalendarPlus, Star, GitMerge, ListChecks, Flag, AlertTriangle, Hand } from "lucide-react";
 import { HiddenBadge, ManagedBadge, useManagedCompanies, useTakeOver, type ManagedCompany } from "./managed";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -88,8 +88,6 @@ import { useIsReviewer, useMyProjectCount, useProjectRows } from "@/pages/proj/s
 import { KickoffDialog } from "@/pages/proj/KickoffDialog";
 import { ALL_PROJECTS_QUERY, AllProjectsButton, dueBandsMixed, GroupToggle, KindLegend, KindSwitch, ProjRow, ProjectsViewChips, filterProjectRows, slotProjects, useProjectCounts, type ProjKind, type ProjectsView } from "@/pages/proj/ProjRows";
 import { ProjView } from "@/pages/proj/ProjView";
-import { NewProjDialog } from "@/pages/proj/NewProjDialog";
-import { ArchiveImportDialog } from "@/pages/proj/ArchiveImportDialog";
 
 type Saved = { id: string; name: string; query: string; pinned?: boolean };
 type SetFn = (patch: Record<string, string | null>) => void;
@@ -133,8 +131,6 @@ export function TicketsPage() {
   const takeOver = useTakeOver();
   const [creating, setCreating] = useState(false);
   // projects (new format, src/pages/proj): the new-project window
-  const [creatingProj, setCreatingProj] = useState(false);
-  const [importingArchive, setImportingArchive] = useState(false);
   const me = useMe();
   // tickets ticked in the list (several at a time: the bar above the filters)
   const [picked, setPicked] = useState<Set<number>>(new Set());
@@ -290,16 +286,6 @@ export function TicketsPage() {
           <GlobalSearch demo={Boolean(data?.demo)} />
           {can("tickets.ai") && data && (data.ai ? <AiPlanButton visibleIds={data.items.map((x) => x.id)} /> : <AiSetupHint label={t("tickets.ai.plan")} />)}
           {can("tickets.edit") && data && <PendingMails facets={data.facets} onCreated={(id) => ws.open(id)} />}
-          {canProj && can("proj.edit") && (
-            <Button size="sm" variant="outline" onClick={() => setCreatingProj(true)} className="h-9 border-violet-400/50 font-semibold text-violet-200 hover:bg-violet-500/10 hover:text-violet-100">
-              <FolderPlus className="size-4" /> {t("projList.newProject")}
-            </Button>
-          )}
-          {canProj && can("proj.manage") && (
-            <Button size="sm" variant="ghost" onClick={() => setImportingArchive(true)} className="h-9 text-xs text-muted-foreground hover:text-violet-200">
-              {t("projBill.archive.button")}
-            </Button>
-          )}
           {can("tickets.edit") && (
             <Button size="sm" onClick={() => setCreating(true)} className="h-9 bg-grad-gold font-semibold text-[#1a1204] glow-gold hover:brightness-105">
               <Plus className="size-4" /> {t("tickets.new")}
@@ -519,24 +505,6 @@ export function TicketsPage() {
       {/* a project opens with ?pj=<id> in the address (kept with the other filters), closing removes it */}
       {canProj && pj && <ProjView id={pj} onClose={() => set({ pj: null, kickoff: null })} />}
       {canProj && pj && params.get("kickoff") === "1" && <KickoffDialog id={pj} onClose={() => set({ kickoff: null })} />}
-      {canProj && importingArchive && (
-        <ArchiveImportDialog
-          onClose={() => setImportingArchive(false)}
-          onOpen={(id) => {
-            setImportingArchive(false);
-            set({ pj: id });
-          }}
-        />
-      )}
-      {canProj && creatingProj && (
-        <NewProjDialog
-          onClose={() => setCreatingProj(false)}
-          onCreated={(id) => {
-            setCreatingProj(false);
-            set({ pj: id, kickoff: "1" });
-          }}
-        />
-      )}
     </div>
     {smsInbox !== null && <SmsInboxDialog initialId={smsInbox || null} onClose={() => setSmsInbox(null)} />}
     </div>

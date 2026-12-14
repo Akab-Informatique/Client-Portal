@@ -1,12 +1,10 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router-dom";
-import { FolderKanban, Plus, Search } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { FolderKanban, Search } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { useCan } from "@/lib/session";
 import { cn } from "@/lib/utils";
-import { NewProjDialog } from "./NewProjDialog";
 import { ProjView } from "./ProjView";
 import { STATUS_TONE } from "./ProjRows";
 import { paidLabel } from "./ProjBankBill";
@@ -35,7 +33,6 @@ export function ProjectManagementPage({ embedded = false }: { embedded?: boolean
   const bill: Bill = BILLS.includes(params.get("bill") as Bill) ? (params.get("bill") as Bill) : "all";
   const pay = ["paid", "unpaid"].includes(params.get("pay") ?? "") ? (params.get("pay") as "paid" | "unpaid") : "all";
   const [q, setQ] = useState("");
-  const [creating, setCreating] = useState(false);
   const rows = useProjectRows(true, view);
 
   const set = (patch: Record<string, string | null>) =>
@@ -69,11 +66,6 @@ export function ProjectManagementPage({ embedded = false }: { embedded?: boolean
           {!embedded && <h1 className="font-display text-2xl font-semibold">{t("projMgmt.title")}</h1>}
           <p className="text-sm text-muted-foreground">{t("projMgmt.subtitle")}</p>
         </div>
-        {can("proj.edit") && (
-          <Button onClick={() => setCreating(true)}>
-            <Plus className="size-4" aria-hidden /> {t("projMgmt.newProject")}
-          </Button>
-        )}
       </header>
 
       <div className="flex flex-wrap items-center gap-3">
@@ -195,15 +187,6 @@ export function ProjectManagementPage({ embedded = false }: { embedded?: boolean
       </div>
 
       {pj && <ProjView id={pj} onClose={() => set({ pj: null })} />}
-      {creating && (
-        <NewProjDialog
-          onClose={() => setCreating(false)}
-          onCreated={(id) => {
-            setCreating(false);
-            set({ pj: id });
-          }}
-        />
-      )}
     </div>
   );
 }

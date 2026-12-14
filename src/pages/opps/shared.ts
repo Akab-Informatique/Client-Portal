@@ -8,7 +8,7 @@ import { OPP_LOST_REASONS, type OppHandling, type OppLinkKind, type OppSource, t
 
 export type OppLostReason = (typeof OPP_LOST_REASONS)[number];
 
-export type OppClient = { id: string; name: string };
+export type OppClient = { id: string; name: string; companyId?: number | null };
 export type OppRow = {
   id: string;
   number: string;
@@ -150,7 +150,7 @@ export function useOppContacts(clientId: string | null) {
 }
 
 /** What of the client an opportunity can be linked to (opps.manage): quotes, contracts or projects, with the labels the link stores. */
-export function useOppLinkables(clientId: string | null, kind: "quote" | "contract" | "project", enabled = true) {
+export function useOppLinkables(clientId: string | null, kind: "quote" | "contract" | "project" | "ticket", enabled = true) {
   return useQuery({
     queryKey: ["opps", "linkables", clientId, kind],
     queryFn: () => api.get<{ id: string; label: string }[]>(`/opps/clients/${clientId}/linkables?kind=${kind}`),

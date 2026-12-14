@@ -179,7 +179,7 @@ async function runningWork() {
 // ── Projects (new format) in progress ──
 async function projectData() {
   const d = db();
-  const rows = await d.select().from(schema.projProjects).where(inArray(schema.projProjects.status, ["planning", "active", "waiting_customer", "waiting_vendor"]));
+  const rows = await d.select().from(schema.projProjects).where(and(isNull(schema.projProjects.convertedTicketId), inArray(schema.projProjects.status, ["planning", "active", "waiting_customer", "waiting_vendor"])));
   if (!rows.length) return { items: [] as never[], total: 0 };
   const ids = rows.map((p) => p.id);
   const [tasks, hours, clients] = await Promise.all([

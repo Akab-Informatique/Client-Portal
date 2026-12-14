@@ -14,6 +14,7 @@ import { useCan } from "@/lib/session";
 import { cn } from "@/lib/utils";
 import { money } from "@/pages/crm/shared";
 import { shortDate } from "@/pages/tickets/shared";
+import { useTicketWorkspace } from "@/pages/tickets/workspace";
 import { QUOTE_STATUSES } from "@shared/quotes";
 import { STATUS_STYLE, type QuoteListItem } from "./shared";
 
@@ -23,6 +24,7 @@ export function QuotesPage() {
   const nav = useNavigate();
   const can = useCan();
   const confirm = useConfirm();
+  const ws = useTicketWorkspace();
   const qc = useQueryClient();
   const decline = useMutation({
     mutationFn: (id: string) => api.post(`/quotes/${id}/status`, { status: "declined" }),
@@ -145,7 +147,11 @@ export function QuotesPage() {
                   </Link>
                   {x.status !== "declined" && can("quotes.manage") && (
                     <div className="flex w-full shrink-0 flex-wrap items-center justify-end gap-2 px-4 pb-3 sm:w-auto sm:flex-nowrap sm:px-3 sm:pb-0">
-                      {x.projId ? (
+                      {x.ticketId ? (
+                        <button type="button" onClick={() => ws.open(x.ticketId!)} className="inline-flex items-center gap-1.5 rounded-full border border-[color:var(--gold)]/40 bg-[color:var(--gold)]/10 px-2.5 py-1 text-xs text-primary hover:bg-[color:var(--gold)]/15" title={t("quoteTicket.doneTitle")}>
+                          <FolderKanban className="size-3.5" /> {t("quoteTicket.badge", { number: x.ticketNumber })}
+                        </button>
+                      ) : x.projId ? (
                         <Link to={`/pipeline?section=tickets&pj=${x.projId}`} className="inline-flex items-center gap-1.5 rounded-full border border-violet-500/40 bg-violet-500/10 px-2.5 py-1 text-xs text-violet-300 hover:bg-violet-500/20" title={t("quotes.project.doneTitle")}>
                           <FolderKanban className="size-3.5" /> {t("quotes.project.badge", { number: x.projNumber })}
                         </Link>

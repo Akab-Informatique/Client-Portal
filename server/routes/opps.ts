@@ -11,6 +11,7 @@ import { rateLimit } from "../lib/http.ts";
 import { notify, usersWith } from "../lib/notify.ts";
 import { notifyTechs } from "../lib/techNotify.ts";
 import { ticketSource, type NTicket } from "../lib/ticketSource.ts";
+import { ticketScopeOf } from "../lib/selfManaged.ts";
 import { todayQc } from "../lib/quotes.ts";
 import { body, zUuid } from "../lib/validate.ts";
 import { quoteTotals } from "../../shared/quotes.ts";
@@ -67,11 +68,12 @@ const zClose = z.object({
   lostReason: z.enum(OPP_LOST_REASONS).nullable().optional(),
   closeNote: z.string().trim().max(1000).transform((s) => s || null).nullable().optional(),
 });
-const zLink = z.object({ kind: z.enum(OPP_LINK_KINDS), refId: zUuid });
+// a ticket is linked by its number id; everything else by uuid
+const zLink = z.object({ kind: z.enum(OPP_LINK_KINDS), refId: z.string().trim().min(1).max(40) }).refine((v) => (v.kind === "ticket" ? /^\d{1,15}$/.test(v.refId) : zUuid.safeParse(v.refId).success), { message: "invalid_ref" });
 const zNote = z.object({ text: zText(4000) });
 
 const HANDLING_FR: Record<string, string> = { quote_only: "Soumission seulement", needs_call: "Appeler le client pour faire la vente" };
-const KIND_FR: Record<OppLinkKind, string> = { quote: "soumission", contract: "contrat", charge: "frais", project: "projet" };
+const KIND_FR: Record<OppLinkKind, string> = { quote: "soumission", contract: "contrat", charge: "frais", project: "projet", ticket: "billet" };
 const STATUS_FR: Record<string, string> = { won: "gagnée", lost: "perdue", canceled: "annulée" };
 const CLOSED = ["won", "lost", "canceled"];
 
@@ -85,6 +87,7 @@ function joined() {
     .select({
       opp: opps,
       clientName: schema.clients.name,
+      clientCompanyId: schema.clients.autotaskId,
       contactFirst: schema.clientContacts.firstName,
       contactLast: schema.clientContacts.lastName,
       contactEmail: schema.clientContacts.email,
@@ -102,6 +105,7 @@ function joined() {
 type Joined = {
   opp: typeof opps.$inferSelect;
   clientName: string;
+  clientCompanyId: number | null;
   contactFirst: string;
   contactLast: string;
   contactEmail: string | null;
@@ -121,7 +125,7 @@ function shape(r: Joined) {
     handling: o.handling,
     status: o.status,
     open: isOpenOpp(o.status),
-    client: { id: o.clientId, name: r.clientName },
+    client: { id: o.clientId, name: r.clientName, companyId: r.clientCompanyId },
     contact: { id: o.contactId, name: `${r.contactFirst} ${r.contactLast}`.trim(), email: r.contactEmail, phone: r.contactPhone },
     owner: o.ownerId ? { id: o.ownerId, name: r.ownerName ?? "" } : null,
     createdBy: r.creatorName,
@@ -236,6 +240,13 @@ async function targetOf(kind: OppLinkKind, refId: string, client: { id: string; 
     if (!k) throw notFound();
     if (k.clientId !== client.id) throw other();
     return k.name;
+  }
+  if (kind === "ticket") {
+    // only through the staff-scoped ticket source: a ticket the caller cannot see is missing
+    const tk = await (await ticketSource()).get(Number(refId)).catch(() => null);
+    if (!tk) throw notFound();
+    if (client.autotaskId === null || tk.company.id !== client.autotaskId) throw other();
+    return `${tk.number} — ${tk.title}`.slice(0, 200);
   }
   if (kind === "project") {
     const [p] = await d.select({ number: schema.projProjects.number, name: schema.projProjects.name, clientId: schema.projProjects.clientId }).from(schema.projProjects).where(eq(schema.projProjects.id, refId));
@@ -620,9 +631,18 @@ export const oppsRoutes = new Hono<AppEnv>()
     const id = c.req.param("id") ?? "";
     if (!isUuid(id)) throw new HTTPException(404, { message: "not_found" });
     const kind = c.req.query("kind");
-    if (kind !== "quote" && kind !== "contract" && kind !== "project") throw new HTTPException(400, { message: "invalid_kind" });
-    const [client] = await db().select({ id: schema.clients.id }).from(schema.clients).where(and(eq(schema.clients.id, id), eq(schema.clients.active, true)));
+    if (kind !== "quote" && kind !== "contract" && kind !== "project" && kind !== "ticket") throw new HTTPException(400, { message: "invalid_kind" });
+    const [client] = await db().select({ id: schema.clients.id, autotaskId: schema.clients.autotaskId }).from(schema.clients).where(and(eq(schema.clients.id, id), eq(schema.clients.active, true)));
     if (!client) throw new HTTPException(404, { message: "not_found" });
+    if (kind === "ticket") {
+      // the client's open tickets the caller can see (long-term ones first)
+      if (client.autotaskId === null) return c.json([]);
+      const rows = await db().select({ id: schema.tickets.id, number: schema.tickets.number, title: schema.tickets.title }).from(schema.tickets).where(and(eq(schema.tickets.companyId, client.autotaskId), isNull(schema.tickets.completedAt), isNull(schema.tickets.mergedIntoId))).orderBy(desc(schema.tickets.createdAt)).limit(60);
+      const src = await ticketSource(ticketScopeOf(c));
+      const out: { id: string; label: string }[] = [];
+      for (const r of rows) if (await src.get(r.id).catch(() => null)) out.push({ id: String(r.id), label: `${r.number} — ${r.title}`.slice(0, 200) });
+      return c.json(out);
+    }
     if (kind === "quote") {
       const rows = await db().select({ id: schema.quotes.id, number: schema.quotes.number, title: schema.quotes.title }).from(schema.quotes).where(eq(schema.quotes.clientId, id)).orderBy(desc(schema.quotes.createdAt)).limit(100);
       return c.json(rows.map((q) => ({ id: q.id, label: quoteLabel(q) })));
@@ -634,7 +654,7 @@ export const oppsRoutes = new Hono<AppEnv>()
     const rows = await db()
       .select({ id: schema.projProjects.id, number: schema.projProjects.number, name: schema.projProjects.name })
       .from(schema.projProjects)
-      .where(and(eq(schema.projProjects.clientId, id), sql`${schema.projProjects.status} not in ('done', 'cancelled')`))
+      .where(and(eq(schema.projProjects.clientId, id), isNull(schema.projProjects.convertedTicketId), sql`${schema.projProjects.status} not in ('done', 'cancelled')`))
       .orderBy(desc(schema.projProjects.createdAt))
       .limit(100);
     return c.json(rows.map((p) => ({ id: p.id, label: projectLabel(p) })));

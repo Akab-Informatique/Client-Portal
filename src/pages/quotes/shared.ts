@@ -26,6 +26,9 @@ export type QuoteListItem = {
   preparedBy: string | null;
   projectTicketId: number | null;
   projectTicketNumber: string | null;
+  /** The long-term ticket made from it */
+  ticketId: number | null;
+  ticketNumber: string | null;
   projectAt: string | null;
   /** The project of Projets made from it */
   projectId: string | null;

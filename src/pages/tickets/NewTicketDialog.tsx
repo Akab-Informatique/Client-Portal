@@ -39,7 +39,7 @@ export function NewTicketDialog({
   facets: TicketList["facets"];
   onCreated: (id: number) => void;
   /** Pre-filled title / description (e.g. a ticket made from an email). */
-  initial?: { title?: string; description?: string; companyId?: number | null; contactId?: string | null; source?: string };
+  initial?: { title?: string; description?: string; companyId?: number | null; contactId?: string | null; source?: string; term?: TicketTerm };
   /** A planned ticket: the same form plus the day it appears; saved as a plan, not as a ticket (no files). */
   planned?: boolean;
   /** A planned ticket being changed */
@@ -64,7 +64,7 @@ export function NewTicketDialog({
     assigneeId: (editing ? (editing.assigneeId ?? "none") : me.id) as string,
     dueDate: editing?.dueOn ?? (planned ? inDays(9) : inDays(2)),
     dueTime: "17:00",
-    term: (editing?.term ?? "short") as TicketTerm,
+    term: (editing?.term ?? initial?.term ?? "short") as TicketTerm,
     // planned only: the day the ticket appears
     showOn: editing?.showOn ?? inDays(7),
   });

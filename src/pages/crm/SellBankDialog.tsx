@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { useCan } from "@/lib/session";
 import { money } from "./shared";
 
 /** The client's open tickets and projects a prepaid bank can be tied to */
@@ -74,15 +75,17 @@ export const scopeBody = (s: BankScope) => (s.kind === "ticket" && s.id ? { tick
  * day, and optionally one ticket or project it is tied to. From invoicing the bank always goes to the invoice; from the client's
  * page the switch says whether to bill it now (off: a bank given, or paid elsewhere).
  */
-export function SellBankDialog({ clientId, onClose, onDone, billing = "ask" }: { clientId?: string; onClose: () => void; onDone?: () => void; billing?: "ask" | "always" }) {
+export function SellBankDialog({ clientId, onClose, onDone, billing = "ask", ticket }: { clientId?: string; onClose: () => void; onDone?: () => void; billing?: "ask" | "always"; /** Opened from a ticket: the bank is tied to it (no scope to pick) */ ticket?: { id: number; number: string } }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   const [client, setClient] = useState(clientId ?? "");
   const clients = useQuery({ queryKey: ["billables", "quick-clients"], queryFn: () => api.get<{ id: string; name: string }[]>("/billables/quick-clients"), enabled: !clientId });
   const defaults = useQuery({ queryKey: ["hour-banks", "defaults", client], queryFn: () => api.get<{ rate: number }>(`/hour-banks/defaults?clientId=${client}`), enabled: Boolean(client), staleTime: 60_000 });
   const [f, setF] = useState({ name: "", hours: "", rate: "", expiresOn: "" });
-  const [scope, setScope] = useState<BankScope>({ kind: "none", id: "" });
-  const [invoice, setInvoice] = useState(true);
+  const [scope, setScope] = useState<BankScope>(ticket ? { kind: "ticket", id: String(ticket.id) } : { kind: "none", id: "" });
+  const can = useCan();
+  // billing the bank is accounting's; without that right the bank is only added to the client
+  const [invoice, setInvoice] = useState(can("accounting.manage"));
   const rate = f.rate !== "" ? f.rate : defaults.data ? String(defaults.data.rate) : "";
   const hours = Number(f.hours.replace(",", ".")) || 0;
   const rateN = Number(rate.replace(",", ".")) || 0;
@@ -148,7 +151,7 @@ export function SellBankDialog({ clientId, onClose, onDone, billing = "ask" }: {
           </label>
           <div className="space-y-1.5">
             <p className="text-xs text-muted-foreground">{t("hourBank.scope.title")}</p>
-            {client ? <ScopePicker clientId={client} value={scope} onChange={setScope} /> : <p className="text-[11px] text-muted-foreground">{t("hourBank.sell.pickClientFirst")}</p>}
+            {ticket ? <p className="rounded-md border bg-background/30 px-2 py-1.5 text-xs">{t("hourBank.tiedTicket", { number: ticket.number })}</p> : client ? <ScopePicker clientId={client} value={scope} onChange={setScope} /> : <p className="text-[11px] text-muted-foreground">{t("hourBank.sell.pickClientFirst")}</p>}
           </div>
           {billing === "ask" && (
             <label className="flex items-start gap-3 rounded-lg border bg-background/30 p-3 text-sm">
@@ -169,7 +172,7 @@ export function SellBankDialog({ clientId, onClose, onDone, billing = "ask" }: {
 }
 
 /** A button that opens the sale window */
-export function SellBankButton({ clientId, billing, size = "sm", className, onDone }: { clientId?: string; billing?: "ask" | "always"; size?: "sm" | "default"; className?: string; onDone?: () => void }) {
+export function SellBankButton({ clientId, billing, size = "sm", className, onDone, ticket }: { clientId?: string; billing?: "ask" | "always"; size?: "sm" | "default"; className?: string; onDone?: () => void; ticket?: { id: number; number: string } }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return (
@@ -177,7 +180,7 @@ export function SellBankButton({ clientId, billing, size = "sm", className, onDo
       <Button type="button" size={size} variant="outline" className={className} onClick={() => setOpen(true)}>
         <PiggyBank className="size-3.5" /> {t("hourBank.sell.button")}
       </Button>
-      {open && <SellBankDialog clientId={clientId} billing={billing} onClose={() => setOpen(false)} onDone={onDone} />}
+      {open && <SellBankDialog clientId={clientId} billing={billing} ticket={ticket} onClose={() => setOpen(false)} onDone={onDone} />}
     </>
   );
 }

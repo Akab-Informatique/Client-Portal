@@ -37,7 +37,7 @@ await initDb();
 await seed();
 await loadPhoneCsp();
 // the archive projects become projects of the new format (once each), so they show in the Tickets list
-await (await import("./lib/projBilling.ts")).importArchiveAtStart();
+// projects are removed: the archive is no longer brought over at start (importArchiveAtStart)
 // every contact with an email has a client account (dormant until its company's portal is switched on)
 
 const app = createApp();

@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { projectsRemoved } from "../lib/projectsRemoved.ts";
 import { HTTPException } from "hono/http-exception";
 import { and, asc, desc, eq, gte, ilike, inArray, isNotNull, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -432,6 +433,7 @@ export const projectsRoutes = new Hono<AppEnv>()
       .from(p)
       .where(
         and(
+          isNull(p.convertedTicketId),
           q.status === "open" ? sql`${p.status} not in ('done','cancelled')` : q.status === "done" ? sql`${p.status} in ('done','cancelled')` : undefined,
           q.state ? eq(p.status, q.state) : undefined,
           q.lead ? eq(p.leadId, q.lead) : undefined,
@@ -493,6 +495,7 @@ export const projectsRoutes = new Hono<AppEnv>()
   })
 
   .post("/", requirePermission("projects.edit"), async (c) => {
+    projectsRemoved();
     const a = auth(c);
     const p = await body(c, zProject);
     checkDays(p.startDate, p.dueDate);

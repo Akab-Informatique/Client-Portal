@@ -28,6 +28,7 @@ import { ProjCalendar } from "./ProjCalendar";
 import { ProjSide } from "./ProjSide";
 import { ProjGauge } from "./ProjGauge";
 import { ProjTasks, projError, initials } from "./ProjTasks";
+import { useTicketWorkspace } from "@/pages/tickets/workspace";
 import { useProject, type ProjDetail, type ProjStatus, type ProjTask, type ProjTimer } from "./shared";
 
 const STATUSES: ProjStatus[] = ["planning", "active", "waiting_customer", "waiting_vendor", "done"]; // both waiting ones read "En attente": the vendor one is offered only to a project that already has it
@@ -165,7 +166,23 @@ function TeamTile({ project, canEdit, onSave }: { project: ProjDetail; canEdit: 
  * The opened project: a near full-screen window (violet, "Projet" tag) with the header tiles,
  * the task list and notes on the left, the calendar and the client card on the right.
  */
+/** A project turned into a long-term ticket opens that ticket instead */
 export function ProjView({ id, onClose }: { id: string; onClose: () => void }) {
+  const ws = useTicketWorkspace();
+  const { data } = useProject(id);
+  const converted = (data as { convertedTicketId?: number } | undefined)?.convertedTicketId ?? null;
+  useEffect(() => {
+    if (converted) {
+      ws.open(converted);
+      onClose();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [converted]);
+  if (converted) return null;
+  return <ProjViewBody id={id} onClose={onClose} />;
+}
+
+function ProjViewBody({ id, onClose }: { id: string; onClose: () => void }) {
   const { t } = useTranslation();
   const can = useCan();
   const qc = useQueryClient();

@@ -49,6 +49,7 @@ import * as billTimingTexts from "./billTiming";
 import * as stmtAutoTexts from "./stmtAuto";
 import * as plannedTexts from "./planned";
 import * as hourBankTexts from "./hourBank";
+import * as quoteTicketTexts from "./quoteTicket";
 import * as invChangeTexts from "./invChange";
 import * as cashFlowTexts from "./cashFlow";
 import * as cashActualsTexts from "./cashActuals";
@@ -90,7 +91,7 @@ function applyLocale(lng: string) {
   document.title = TITLE[l];
 }
 // the self-managed clients feature keeps its texts in their own files
-for (const lng of ["fr", "en"] as const) for (const m of [oauthTexts, smStaff, smClient, smDelegate, listTexts, todoTexts, reportTexts, assistantTexts, projTexts, projListTexts, projTicketTexts, projWorkTexts, projDeliverTexts, projBillTexts, projMgmtTexts, watchTexts, devicesTexts, termTexts, oppsTexts, ordersTexts, processMapTexts, storeCodesTexts, billTimingTexts, stmtAutoTexts, plannedTexts, hourBankTexts, invChangeTexts, cashFlowTexts, cashActualsTexts, cashBriefTexts, costCheckTexts, launcherTexts, itdrSettingsTexts, itdrActionTexts, teamsWarnTexts, unifiTexts, hexapulseTexts, itdr2Texts, itdrTexts, itdrAlertTexts, itdrIdentityTexts, itdrRetroTexts, vendorInvoiceTexts, univiewTexts, graphifyTexts, hexalinkGuideTexts, inkyTexts, fleetTexts, inkyMsTexts, phoneTexts, clientIntegrationsTexts, clientGoogleTexts, clientO365Texts, nocTexts, vaultTexts, equipLabelTexts]) i18n.addResourceBundle(lng, "translation", m[lng], true, false);
+for (const lng of ["fr", "en"] as const) for (const m of [oauthTexts, smStaff, smClient, smDelegate, listTexts, todoTexts, reportTexts, assistantTexts, projTexts, projListTexts, projTicketTexts, projWorkTexts, projDeliverTexts, projBillTexts, projMgmtTexts, watchTexts, devicesTexts, termTexts, oppsTexts, ordersTexts, processMapTexts, storeCodesTexts, billTimingTexts, stmtAutoTexts, plannedTexts, hourBankTexts, quoteTicketTexts, invChangeTexts, cashFlowTexts, cashActualsTexts, cashBriefTexts, costCheckTexts, launcherTexts, itdrSettingsTexts, itdrActionTexts, teamsWarnTexts, unifiTexts, hexapulseTexts, itdr2Texts, itdrTexts, itdrAlertTexts, itdrIdentityTexts, itdrRetroTexts, vendorInvoiceTexts, univiewTexts, graphifyTexts, hexalinkGuideTexts, inkyTexts, fleetTexts, inkyMsTexts, phoneTexts, clientIntegrationsTexts, clientGoogleTexts, clientO365Texts, nocTexts, vaultTexts, equipLabelTexts]) i18n.addResourceBundle(lng, "translation", m[lng], true, false);
 
 applyLocale(i18n.language);
 i18n.on("languageChanged", applyLocale);

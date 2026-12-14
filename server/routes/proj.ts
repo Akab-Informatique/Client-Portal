@@ -1,6 +1,7 @@
 import { Hono } from "hono";
+import { projectsRemoved } from "../lib/projectsRemoved.ts";
 import { HTTPException } from "hono/http-exception";
-import { and, asc, desc, eq, inArray, like, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, like, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "../db/index.ts";
 import { auth, requirePermission, requireStaff, type AppEnv } from "../lib/auth.ts";
@@ -273,7 +274,8 @@ export const projRoutes = new Hono<AppEnv>()
     const q = zListQuery.safeParse(c.req.query());
     if (!q.success) throw new HTTPException(400, { message: "Validation failed" });
     const status = q.data.status ?? "open";
-    const conds = [];
+    // a project already turned into a long-term ticket is hidden everywhere
+    const conds = [isNull(schema.projProjects.convertedTicketId)];
     if (status === "open") {
       // the people who check and bill (managers, the picked reviewers) also see the delivered ones until closed; decided here, never by the browser
       const a = auth(c);
@@ -365,11 +367,23 @@ export const projRoutes = new Hono<AppEnv>()
     return c.json(rows.map((k) => ({ id: k.id, name: k.name, hourlyRate: ((r) => (r == null ? null : r / 100))(hourlyRateOf(k, usual)), ...(k.bankPrepaid ? { prepaid: true, bankLeft: banks.get(k.id)?.left ?? null } : {}) })));
   })
 
+  /** How many projects are left (not turned into tickets): the project surfaces are hidden at 0 */
+  .get("/remaining", requirePermission("proj.view"), async (c) => {
+    const d = db();
+    const [n] = await d.select({ n: sql<number>`count(*)::int` }).from(schema.projProjects).where(isNull(schema.projProjects.convertedTicketId));
+    const [m] = await d
+      .select({ n: sql<number>`count(*)::int` })
+      .from(schema.projects)
+      .where(and(isNull(schema.projects.convertedTicketId), sql`${schema.projects.id} not in (select legacy_id from proj_projects where legacy_id is not null)`));
+    return c.json({ count: (n?.n ?? 0) + (m?.n ?? 0) });
+  })
+
   /** The archive projects and whether each is already brought into this format (administrators) */
   .get("/archive", requirePermission("proj.manage"), async (c) => c.json((await archiveProjects()).filter((r) => !r.skipped)))
 
   /** Brings one archive project over (once): see importArchiveProject */
   .post("/archive/:id/import", requirePermission("proj.manage"), async (c) => {
+    projectsRemoved();
     const a = auth(c);
     const id = zUuid.safeParse(c.req.param("id"));
     if (!id.success) throw new HTTPException(404, { message: "not_found" });
@@ -380,6 +394,7 @@ export const projRoutes = new Hono<AppEnv>()
 
   /** A project made from an accepted or sent quote: hours and price of its hour lines, billed the way it was sold */
   .post("/from-quote/:quoteId", requirePermission("proj.edit"), async (c) => {
+    projectsRemoved();
     const a = auth(c);
     if (!a.permissions.includes("quotes.view")) throw new HTTPException(403, { message: "quote_forbidden" });
     const id = zUuid.safeParse(c.req.param("quoteId"));
@@ -403,6 +418,7 @@ export const projRoutes = new Hono<AppEnv>()
 
   /** A project made from a ticket: its notes, files and checklist come along; the ticket is closed as transformed */
   .post("/from-ticket/:ticketId", requirePermission("proj.edit"), async (c) => {
+    projectsRemoved();
     const a = auth(c);
     if (!a.permissions.includes("tickets.edit")) throw new HTTPException(403, { message: "forbidden" });
     const tid = Number(c.req.param("ticketId"));
@@ -420,6 +436,7 @@ export const projRoutes = new Hono<AppEnv>()
 
   /** A new project: the next number, the team (the lead always in it), the quote it is sold from (a snapshot) */
   .post("/", requirePermission("proj.edit"), async (c) => {
+    projectsRemoved();
     const a = auth(c);
     const p = await body(c, zProjectCreate);
     let clientId = p.clientId ?? null;
@@ -534,6 +551,8 @@ export const projRoutes = new Hono<AppEnv>()
   .get("/:id", requirePermission("proj.view"), async (c) => {
     const a = auth(c);
     const p = await loadProj(c.req.param("id"));
+    // a project turned into a long-term ticket: the browser goes to that ticket
+    if (p.convertedTicketId) return c.json({ id: p.id, number: p.number, convertedTicketId: p.convertedTicketId });
     return c.json(await viewFor(p, a));
   })
 

@@ -1,14 +1,12 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "react-router-dom";
-import { CalendarClock, FolderPlus, Loader2, Plus, Receipt, Ticket } from "lucide-react";
+import { CalendarClock, Loader2, Plus, Receipt, Ticket } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { api } from "@/lib/api";
 import { useCan } from "@/lib/session";
-import { NewProjDialog } from "@/pages/proj/NewProjDialog";
 import { ChargesDialog } from "@/pages/tickets/Charges";
 import { NewTicketDialog } from "@/pages/tickets/NewTicketDialog";
 import { TicketSearch } from "@/pages/tickets/TicketSearch";
@@ -28,10 +26,7 @@ export function QuickAdd() {
   const qc = useQueryClient();
   const [charge, setCharge] = useState(false);
   const [picked, setPicked] = useState<number | null>(null);
-  const [project, setProject] = useState(false);
-  const navigate = useNavigate();
-  const canProject = can("proj.edit");
-  const allowed = can("tickets.edit") || canProject;
+  const allowed = can("tickets.edit");
   // the new-ticket form's lists (queues, priorities…), loaded when it is asked for
   const facets = useQuery({ queryKey: ["tickets", "view=mine"], queryFn: () => api.get<TicketList>("/tickets?view=mine"), enabled: can("tickets.edit") && (ticket || planned), staleTime: 60_000 });
   const detail = useQuery({ queryKey: ["tickets", "detail", picked], queryFn: () => api.get<TicketDetail>(`/tickets/${picked}`), enabled: picked !== null });
@@ -64,23 +59,8 @@ export function QuickAdd() {
               <Receipt className="size-4 text-primary" /> {t("quickAdd.charge")}
             </DropdownMenuItem>
           )}
-          {canProject && (
-            <DropdownMenuItem onSelect={() => setProject(true)}>
-              <FolderPlus className="size-4 text-violet-300" /> {t("projDeliver.quickProject")}
-            </DropdownMenuItem>
-          )}
         </DropdownMenuContent>
       </DropdownMenu>
-
-      {project && (
-        <NewProjDialog
-          onClose={() => setProject(false)}
-          onCreated={(id) => {
-            setProject(false);
-            navigate(`/pipeline?section=tickets&pj=${id}&kickoff=1`);
-          }}
-        />
-      )}
 
       {ticket && facets.data && <NewTicketDialog open onOpenChange={(o) => !o && setTicket(false)} facets={facets.data.facets} onCreated={(id) => ws.open(id)} />}
       {planned && facets.data && <NewTicketDialog planned open onOpenChange={(o) => { if (!o) { setPlanned(false); void qc.invalidateQueries({ queryKey: ["planned-tickets"] }); } }} facets={facets.data.facets} onCreated={() => undefined} />}

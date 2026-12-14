@@ -502,6 +502,8 @@ async function detailOf(src: TicketSource, id: number, a: AuthContext) {
     contactInfo,
     client,
     contract: billing?.contract ?? null,
+    /** The portal client (CRM) of the ticket's company, for the sale of an hours bank from the ticket window */
+    clientId: (await db().select({ id: schema.clients.id }).from(schema.clients).where(eq(schema.clients.autotaskId, t.company.id)).limit(1))[0]?.id ?? null,
     /** The checklist: tasks to complete before the ticket can be */
     checklist: await checklistOf(t.id),
     contracts: billing?.contracts ?? [],

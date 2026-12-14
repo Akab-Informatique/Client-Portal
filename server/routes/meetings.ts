@@ -376,7 +376,7 @@ export const meetingRoutes = new Hono<AppEnv>()
             .select({ id: p.id, number: p.number, name: p.name, client: schema.clients.name, dueDate: p.dueDate })
             .from(p)
             .leftJoin(schema.clients, eq(schema.clients.id, p.clientId))
-            .where(and(inArray(p.status, ["planning", "active", "waiting_customer", "waiting_vendor"]), gte(p.dueDate, from), lte(p.dueDate, to)))
+            .where(and(isNull(p.convertedTicketId), inArray(p.status, ["planning", "active", "waiting_customer", "waiting_vendor"]), gte(p.dueDate, from), lte(p.dueDate, to)))
             .orderBy(asc(p.dueDate))
         ).map((x) => ({ id: x.id, title: `${x.number} ${x.name}`, client: x.client, dueDate: x.dueDate }))
       : [];
@@ -527,7 +527,7 @@ export const meetingRoutes = new Hono<AppEnv>()
     const rows = await db()
       .select()
       .from(p)
-      .where(inArray(p.status, done ? [...closed] : [...open]))
+      .where(and(isNull(p.convertedTicketId), inArray(p.status, done ? [...closed] : [...open])))
       // open: the closest due date first (none last); done: the latest first
       .orderBy(...(done ? [desc(p.updatedAt)] : [sql`${p.dueDate} asc nulls last`, asc(p.createdAt)]))
       .limit(done ? 50 : 500);

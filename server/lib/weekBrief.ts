@@ -70,9 +70,9 @@ export async function gatherFacts(from: string): Promise<Facts> {
       .select({ title: schema.projProjects.name, number: schema.projProjects.number, client: schema.clients.name, due: schema.projProjects.dueDate })
       .from(schema.projProjects)
       .leftJoin(schema.clients, eq(schema.clients.id, schema.projProjects.clientId))
-      .where(and(inArray(schema.projProjects.status, OPEN_PROJECT), gte(schema.projProjects.dueDate, from), lte(schema.projProjects.dueDate, to)))
+      .where(and(isNull(schema.projProjects.convertedTicketId), inArray(schema.projProjects.status, OPEN_PROJECT), gte(schema.projProjects.dueDate, from), lte(schema.projProjects.dueDate, to)))
       .orderBy(asc(schema.projProjects.dueDate)),
-    d.select({ id: schema.projProjects.id }).from(schema.projProjects).where(and(inArray(schema.projProjects.status, OPEN_PROJECT), lte(schema.projProjects.dueDate, addDay(from, -1)))),
+    d.select({ id: schema.projProjects.id }).from(schema.projProjects).where(and(isNull(schema.projProjects.convertedTicketId), inArray(schema.projProjects.status, OPEN_PROJECT), lte(schema.projProjects.dueDate, addDay(from, -1)))),
     d.select({ assigneeId: schema.pipelineTasks.assigneeId, due: schema.pipelineTasks.dueDate }).from(schema.pipelineTasks).where(and(eq(schema.pipelineTasks.visibility, "team"), isNull(schema.pipelineTasks.completedAt))),
     pipelineSettings(),
   ]);

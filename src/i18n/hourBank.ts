@@ -2,6 +2,8 @@
 export const fr = {
   hourBank: {
     prepaid: "Banque prépayée",
+    ticketBalance: "Banque prépayée : {{bought}} h achetées · {{used}} h utilisées · {{left}} h restantes",
+    tiedTicket: "Cette banque est liée au billet {{number}}.",
     sold: "Banque d'heures vendue : elle est sur le client et à facturer.",
     soldNoInvoice: "Banque d'heures ajoutée au client (rien à facturer).",
     sell: {
@@ -98,6 +100,8 @@ export const fr = {
 export const en = {
   hourBank: {
     prepaid: "Prepaid bank",
+    ticketBalance: "Prepaid bank: {{bought}} h bought · {{used}} h used · {{left}} h left",
+    tiedTicket: "This bank is tied to ticket {{number}}.",
     sold: "Hours bank sold: it is on the client and ready to invoice.",
     soldNoInvoice: "Hours bank added to the client (nothing to invoice).",
     sell: {

@@ -24,5 +24,5 @@ export const isOpenOpp = (s: string) => s === "new" || s === "working";
 export const OPP_LOST_REASONS = ["price", "timing", "incumbent", "no_answer", "other"] as const;
 
 /** What an opportunity can be linked to: what it became */
-export const OPP_LINK_KINDS = ["quote", "contract", "charge", "project"] as const;
+export const OPP_LINK_KINDS = ["quote", "contract", "charge", "project", "ticket"] as const;
 export type OppLinkKind = (typeof OPP_LINK_KINDS)[number];
