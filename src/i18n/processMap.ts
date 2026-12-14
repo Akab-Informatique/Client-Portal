@@ -15,7 +15,7 @@ export const fr = {
     newChild: { branch: "Nouveau département", process: "Nouveau processus", step: "Nouvelle étape" },
     addChild: "Ajouter un élément en dessous",
     stats: { pct: "{{pct}} % automatisé", unknown: "Rien d'évalué", processes_one: "{{count}} processus", processes_other: "{{count}} processus", ideas_one: "{{count}} idée", ideas_other: "{{count}} idées", evaluated: "{{done}} évalués sur {{total}}" },
-    canvas: { hintAuto: "Disposition automatique : les boîtes ne se déplacent pas. Passez à « Manuelle » pour les déplacer.", fit: "Tout voir", hint: "Glissez un élément pour le déplacer. Tirez depuis le point doré d'un élément vers un autre pour tracer un flux.", empty: "Rien ne correspond à ce filtre." },
+    canvas: { fit: "Tout voir", hint: "Glissez un élément pour le déplacer. Tirez depuis le point doré d'un élément vers un autre pour tracer un flux.", empty: "Rien ne correspond à ce filtre." },
     flow: { label: "Nom du flux", add: "Ajouter un flux", remove: "Retirer le flux", none: "Aucun flux.", from: "Sortie vers", to: "Entrée depuis", edit: "Nommer" },
     tree: { expand: "Déplier", collapse: "Replier", drag: "Glisser pour déplacer", moved: "Élément déplacé" },
     panel: {
@@ -105,7 +105,7 @@ export const en = {
     newChild: { branch: "New department", process: "New process", step: "New step" },
     addChild: "Add an item below",
     stats: { pct: "{{pct}}% automated", unknown: "Nothing assessed", processes_one: "{{count}} process", processes_other: "{{count}} processes", ideas_one: "{{count}} idea", ideas_other: "{{count}} ideas", evaluated: "{{done}} assessed of {{total}}" },
-    canvas: { hintAuto: "Automatic layout: boxes do not move. Switch to \"Manual\" to move them.", fit: "Fit view", hint: "Drag an item to move it. Drag from an item's gold dot to another item to draw a flow.", empty: "Nothing matches this filter." },
+    canvas: { fit: "Fit view", hint: "Drag an item to move it. Drag from an item's gold dot to another item to draw a flow.", empty: "Nothing matches this filter." },
     flow: { label: "Flow name", add: "Add a flow", remove: "Remove the flow", none: "No flows.", from: "Output to", to: "Input from", edit: "Name it" },
     tree: { expand: "Expand", collapse: "Collapse", drag: "Drag to move", moved: "Item moved" },
     panel: {

@@ -106,7 +106,9 @@ function Canvas({ data, filters, selectedId, canEdit, onSelect, onAdd, onDelete,
       const right = Math.max(...first.map((f) => f.x + f.w));
       const w = wrap.current?.clientWidth ?? 1200;
       const zoom = Math.min(1, Math.max(0.6, w / (right - left + 80)));
-      void setViewport({ x: w / 2 - ((left + right) / 2) * zoom, y: 20 - (root ? (placed.get(root.id)?.y ?? 0) : top) * zoom, zoom }, { duration: 0 });
+      const span = (right - left) * zoom;
+      // wider than the view: start at the first frame (left edge) instead of cutting it
+      void setViewport({ x: span + 80 > w ? 40 - left * zoom : w / 2 - ((left + right) / 2) * zoom, y: 20 - (root ? (placed.get(root.id)?.y ?? 0) : top) * zoom, zoom }, { duration: 0 });
       return;
     }
     void fitView({ padding: 0.15, maxZoom: 1, duration: 0 }).then(() => {

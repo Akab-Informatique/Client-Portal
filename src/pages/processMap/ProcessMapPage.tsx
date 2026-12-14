@@ -126,7 +126,7 @@ export function ProcessMapPage() {
           ) : view === "map" ? (
             <>
               <MapCanvas data={data} filters={filters} selectedId={nodeId} canEdit={canEdit} onSelect={select} onAdd={onAdd} onDelete={setToDelete} prefs={prefs} />
-              {canEdit && <p className="pointer-events-none absolute left-4 top-3 max-w-xs text-xs text-white/35">{t(prefs.layout === "auto" ? "processMap.canvas.hintAuto" : "processMap.canvas.hint")}</p>}
+              {canEdit && prefs.layout !== "auto" && <p className="pointer-events-none absolute left-4 top-3 max-w-xs text-xs text-white/35">{t("processMap.canvas.hint")}</p>}
             </>
           ) : (
             <MapTree data={data} filters={filters} selectedId={nodeId} canEdit={canEdit} onSelect={select} onAdd={onAdd} prefs={prefs} />
