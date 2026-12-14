@@ -10,8 +10,8 @@ import { notify } from "../lib/notify.ts";
 import { body, zUuid } from "../lib/validate.ts";
 import { SourceError, ticketSource } from "../lib/ticketSource.ts";
 import { hiddenFromCaller, hiddenIdsFor, ticketScopeOf, type TicketScope } from "../lib/selfManaged.ts";
-import { calendarsOf, onCalendar, syncBlock, syncPin, unsyncBlock, unsyncPin } from "../lib/planning.ts";
-import { O365Error, outlookEvents, type OutlookEvent } from "../lib/o365.ts";
+import { calendarsOf, onCalendar, saveSupportCalendar, supportCalendar, syncBlock, syncPin, unsyncBlock, unsyncPin } from "../lib/planning.ts";
+import { O365Error, o365Ready, outlookEvents, type OutlookEvent } from "../lib/o365.ts";
 import { holidaysBetween } from "../../shared/holidays.ts";
 
 /**
@@ -402,6 +402,19 @@ export const planningRoutes = new Hono<AppEnv>()
     return c.json(rows.filter((b) => byId.has(b.technicianId)).map((b) => asSeen(b, seesFull(a, byId.get(b.technicianId)!))));
   })
 
+  /** The shared support calendar that also receives the reserved time. */
+  .get("/support-calendar", async (c) => {
+    auth(c);
+    return c.json({ ...(await supportCalendar()), ready: await o365Ready() });
+  })
+  .put("/support-calendar", requirePermission("admin.o365"), async (c) => {
+    const a = auth(c);
+    const p = await body(c, z.object({ enabled: z.boolean().optional(), mailbox: z.string().trim().email().max(200).optional() }));
+    const next = await saveSupportCalendar(a.user.id, p);
+    await audit(a.user.id, "planning.support_calendar", "planning.support", { enabled: next.enabled, mailbox: next.mailbox });
+    return c.json(next);
+  })
+
   /** The technician's absences (from the weekly meeting calendar), read only. */
   .get("/absences", async (c) => {
     const a = auth(c);
@@ -469,6 +482,8 @@ export const planningRoutes = new Hono<AppEnv>()
         title: z.string().trim().max(200).default(""),
         note: z.string().trim().max(2000).default(""),
         reminderMinutes: z.number().int().min(0).max(1440).default(15),
+        place: z.enum(["office", "road"]).optional(),
+        toSupport: z.boolean().default(true),
         startsAt: zIso,
         endsAt: zIso,
         /** The ticket becomes a priority of that day or week (the week by default), or not */
@@ -506,6 +521,8 @@ export const planningRoutes = new Hono<AppEnv>()
         note: p.note,
         companyName,
         reminderMinutes: p.reminderMinutes,
+        place: p.place ?? (p.kind === "onsite" ? "road" : "office"),
+        toSupport: p.toSupport,
         startsAt,
         endsAt,
         createdBy: a.user.id,
@@ -531,6 +548,8 @@ export const planningRoutes = new Hono<AppEnv>()
         note: z.string().trim().max(2000).optional(),
         title: z.string().trim().min(1).max(200).optional(),
         reminderMinutes: z.number().int().min(0).max(1440).optional(),
+        place: z.enum(["office", "road"]).optional(),
+        toSupport: z.boolean().optional(),
       }),
     );
     const [cur] = await db().select().from(schema.calendarBlocks).where(eq(schema.calendarBlocks.id, id));
@@ -548,6 +567,8 @@ export const planningRoutes = new Hono<AppEnv>()
         ...(p.note !== undefined ? { note: p.note } : {}),
         ...(p.title ? { title: p.title } : {}),
         ...(p.reminderMinutes !== undefined ? { reminderMinutes: p.reminderMinutes } : {}),
+        ...(p.place ? { place: p.place } : {}),
+        ...(p.toSupport !== undefined ? { toSupport: p.toSupport } : {}),
         // new time or delay: the alert is sent again
         ...(startsAt.getTime() !== cur.startsAt.getTime() || p.reminderMinutes !== undefined ? { reminderSentAt: null } : {}),
         updatedAt: new Date(),

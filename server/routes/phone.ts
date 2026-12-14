@@ -1,9 +1,9 @@
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, lt } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "../db/index.ts";
-import { auth, requirePermission, type AppEnv } from "../lib/auth.ts";
+import { auth, permissionsOf, requirePermission, type AppEnv } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { seal } from "../lib/crypto.ts";
 import { body } from "../lib/validate.ts";
@@ -165,6 +165,86 @@ export const phoneRoutes = new Hono<AppEnv>()
     if (s.stun.length) iceServers.push({ urls: s.stun });
     if (s.turnUrl) iceServers.push({ urls: [s.turnUrl], ...(s.turnUser ? { username: s.turnUser } : {}), ...(s.turnCredential ? { credential: s.turnCredential } : {}) });
     return c.json({ ready: true, wssUrl: s.wssUrl, domain: s.domain, extension: ext.extension, secret: ext.secret, displayName: a.user.name, iceServers, dialPrefix: s.dialPrefix });
+  })
+  /**
+   * The call just ended, written by the browser that handled it (the PBX is only reached by the browser, so the portal learns
+   * of a call from it). One row per call; the person is always the signed-in one. Who the other party is gets worked out here
+   * from the number, never taken from the browser.
+   */
+  .post("/calls", async (c) => {
+    const a = auth(c);
+    if (!rateLimit(`phone-calls:${a.user.id}`, 120, 60_000).ok) throw new HTTPException(429, { message: "rate_limited" });
+    const p = await body(
+      c,
+      z.object({
+        direction: z.enum(["in", "out"]),
+        number: z.string().trim().max(40),
+        name: z.string().trim().max(120).default(""),
+        outcome: z.enum(["answered", "missed", "declined", "busy", "no_answer", "failed", "canceled", "unknown"]),
+        startedAt: z.string().datetime(),
+        answeredAt: z.string().datetime().nullable().default(null),
+        endedAt: z.string().datetime().nullable().default(null),
+      }),
+    );
+    const started = new Date(p.startedAt);
+    const answered = p.answeredAt ? new Date(p.answeredAt) : null;
+    const ended = p.endedAt ? new Date(p.endedAt) : null;
+    if (Math.abs(Date.now() - started.getTime()) > 24 * 3_600_000) throw new HTTPException(400, { message: "invalid_time" });
+    const seconds = answered && ended && ended > answered ? Math.min(24 * 3600, Math.round((ended.getTime() - answered.getTime()) / 1000)) : 0;
+    // the same call is only kept once (a retry of the browser)
+    const dup = await db().select({ id: schema.phoneCalls.id }).from(schema.phoneCalls).where(and(eq(schema.phoneCalls.userId, a.user.id), eq(schema.phoneCalls.startedAt, started), eq(schema.phoneCalls.number, p.number)));
+    if (dup[0]) return c.json({ id: dup[0].id, duplicate: true });
+    let clientName: string | null = null;
+    let companyId: number | null = null;
+    let name = p.name;
+    const last = lastTen(p.number);
+    if (last.length >= 10) {
+      const src = await ticketSource(ticketScopeOf(c));
+      const contact = await src.contactByPhone(last).catch(() => null);
+      if (contact) {
+        clientName = contact.companyName ?? null;
+        companyId = contact.companyId ?? null;
+        name = contact.contactName || name;
+      } else {
+        const rows = await db().select({ name: schema.clients.name, phone: schema.clients.phone, companyId: schema.clients.autotaskId }).from(schema.clients).where(eq(schema.clients.active, true));
+        const hit = rows.find((x) => x.phone && lastTen(x.phone) === last && x.companyId != null);
+        if (hit) {
+          clientName = hit.name;
+          companyId = hit.companyId;
+        }
+      }
+    }
+    const [row] = await db()
+      .insert(schema.phoneCalls)
+      .values({ userId: a.user.id, direction: p.direction, number: p.number, name, clientName, companyId, outcome: p.outcome, startedAt: started, answeredAt: answered, endedAt: ended, durationSec: seconds })
+      .returning({ id: schema.phoneCalls.id });
+    return c.json({ id: row.id }, 201);
+  })
+  /** The call log: one's own calls (newest first, 50 a page, `before` = the started time of the last one seen); a phone manager may look at someone's with `userId`. */
+  .get("/calls", async (c) => {
+    const a = auth(c);
+    const asked = c.req.query("userId");
+    let userId = a.user.id;
+    if (asked && asked !== a.user.id) {
+      if (!(await permissionsOf(a.user)).includes("phone.manage")) throw new HTTPException(403, { message: "forbidden" });
+      userId = z.string().uuid().parse(asked);
+    }
+    const before = c.req.query("before");
+    const conds = [eq(schema.phoneCalls.userId, userId), ...(before ? [lt(schema.phoneCalls.startedAt, new Date(z.string().datetime().parse(before)))] : [])];
+    const rows = await db().select().from(schema.phoneCalls).where(and(...conds)).orderBy(desc(schema.phoneCalls.startedAt)).limit(50);
+    return c.json(rows);
+  })
+  /** Remember the ticket made from a call (only one's own call; the ticket must be one this person can see). */
+  .patch("/calls/:id", async (c) => {
+    const a = auth(c);
+    const id = z.string().uuid().parse(c.req.param("id"));
+    const p = await body(c, z.object({ ticketId: z.number().int().positive() }));
+    const src = await ticketSource(ticketScopeOf(c));
+    const t = await src.get(p.ticketId).catch(() => null);
+    if (!t) throw new HTTPException(404, { message: "not_found" });
+    const [row] = await db().update(schema.phoneCalls).set({ ticketId: p.ticketId, ticketNumber: t.number }).where(and(eq(schema.phoneCalls.id, id), eq(schema.phoneCalls.userId, a.user.id))).returning({ id: schema.phoneCalls.id });
+    if (!row) throw new HTTPException(404, { message: "not_found" });
+    return c.json({ ok: true });
   })
   /** Who is calling: the contact or client with this number, their last tickets and how many are open. Tickets of self-managed clients that our team does not see stay hidden. */
   .get("/lookup", async (c) => {
