@@ -29,7 +29,7 @@ const hashOf = (t: { title: string; status: string; priority: string; assignee: 
     .digest("hex")
     .slice(0, 24);
 
-export type PassCounts = { notesToMonday?: number; notesToPortal?: number; /** the first error message of the pass (shown under the counts) */ firstError?: string; /** portal tickets sent to Monday as new items */ pushed?: number; items: number; created: number; toTicket: number; toMonday: number; skipped: number; errors: number; /** boards found by the handler */ boards?: number };
+export type PassCounts = { /** closed items older than the start day, left on Monday */ beforeStart?: number; notesToMonday?: number; notesToPortal?: number; /** the first error message of the pass (shown under the counts) */ firstError?: string; /** portal tickets sent to Monday as new items */ pushed?: number; items: number; created: number; toTicket: number; toMonday: number; skipped: number; errors: number; /** boards found by the handler */ boards?: number };
 
 async function clientOf(clientId: string) {
   const [c] = await db().select({ id: schema.clients.id, name: schema.clients.name, companyId: schema.clients.autotaskId }).from(schema.clients).where(eq(schema.clients.id, clientId));
@@ -155,8 +155,9 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
         if (!link) {
           if (creates >= (handler.maxCreates ?? 100)) continue; // the rest comes in the next pass
           // a start day was chosen: what Monday had before it stays on Monday
-          if (syncFrom && item.createdAt && day(item.createdAt) < syncFrom) {
-            counts.skipped++;
+          // (an item still open comes over anyway: the day only keeps the closed history on Monday)
+          if (syncFrom && item.createdAt && day(item.createdAt) < syncFrom && !(handler.isOpen?.(item) ?? false)) {
+            counts.beforeStart = (counts.beforeStart ?? 0) + 1;
             continue;
           }
           const draft = handler.toTicket(item, ctx);
@@ -166,7 +167,14 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
           }
           const hint = handler.companyHint?.(item);
           const target = hint ? kids.find((k) => k.companyId != null && norm(k.name).includes(norm(hint))) : undefined;
-          const made = await src.createSystem({ ...draft, companyId: target?.companyId ?? client.companyId, source: SOURCE, queue: "" });
+          let made: { id: number; number: string };
+          try {
+            made = await src.createSystem({ ...draft, companyId: target?.companyId ?? client.companyId, source: SOURCE, queue: "" });
+          } catch (e) {
+            // a child company the ticket system does not know (inactive…): the parent keeps the ticket
+            if (target && e instanceof Error && /invalid_company/.test(e.message)) made = await src.createSystem({ ...draft, companyId: client.companyId, source: SOURCE, queue: "" });
+            else throw e;
+          }
           creates++;
           // what the item already says (a closed request comes over closed)
           const first = await src.get(made.id);

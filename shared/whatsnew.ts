@@ -8,6 +8,14 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-14.grid5",
+    date: "2026-12-14",
+    sections: [{ fr: "Monday → portail", en: "Monday → portal", items: [
+      { fr: "Les éléments Monday encore ouverts viennent toujours dans le portail, même plus vieux que le jour de départ; seuls les éléments fermés plus anciens restent dans Monday (compte affiché sous les compteurs).", en: "Monday items still open always come into the portal, even older than the start day; only older closed items stay on Monday (count shown under the counters)." },
+      { fr: "Un billet Monday rangé sous une entreprise enfant inconnue du portail est créé sous la maison mère au lieu d'échouer.", en: "A Monday ticket filed under a child company the portal does not know is created under the parent instead of failing." },
+    ] }],
+  },
+  {
     id: "2026-12-14.grid3",
     date: "2026-12-14",
     sections: [

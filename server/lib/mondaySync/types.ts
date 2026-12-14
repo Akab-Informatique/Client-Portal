@@ -37,6 +37,8 @@ export type SyncMapRow = { key: string; /** both = kept in step; onCreate = copi
 export interface MondayHandler {
   /** Public notes of the ticket and the Monday updates travel both ways (internal notes never leave the portal) */
   syncNotes?: boolean;
+  /** Is this item still open? Items made before the start day come over anyway when they are open (only the closed history stays on Monday) */
+  isOpen?(item: MondayItem): boolean;
   /** What the page « what is synced where » lists for this client */
   syncMap?: SyncMapRow[];
   /** Which CRM client this is for (its name, normalised, or its id) */

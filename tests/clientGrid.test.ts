@@ -142,7 +142,7 @@ describe("Monday: sync from a day chosen, portal tickets become Monday items", (
       id, name, created_at: created, updated_at: created, url: `https://x.monday.com/boards/9/pulses/${id}`,
       column_values: [col("cat", "dropdown", "Catégorie", "Support TI/Monday"), col("status", "status", "Statut", "En cours")],
     });
-    const items = [mk("1", "Vieux", "2026-01-05T10:00:00Z"), mk("2", "Récent", "2026-12-10T10:00:00Z")];
+    const items = [{ ...mk("1", "Vieux fermé", "2026-01-05T10:00:00Z"), column_values: [col("cat", "dropdown", "Catégorie", "Support TI/Monday"), col("status", "status", "Statut", "Terminé")] }, mk("2", "Récent", "2026-12-10T10:00:00Z"), mk("3", "Vieux encore ouvert", "2026-02-01T10:00:00Z")];
     const mondayUpdates: { id: string; text_body: string; created_at: string; creator: { name: string } }[] = [{ id: "u1", text_body: "Un vieux commentaire", created_at: "2026-12-09T10:00:00Z", creator: { name: "Marie" } }];
     const updatesMade: { item: string; body: string }[] = [];
     const made: { board: string; name: string; values: any; group: string | null }[] = [];
@@ -197,7 +197,7 @@ describe("Monday: sync from a day chosen, portal tickets become Monday items", (
       for (let i = 0; i < 6 && !made.some((m) => m.name === "Aujourd'hui"); i++) first = await syncClient(parent);
       // Monday → portal: the old item stays on Monday, the recent one comes in
       const links = await db().select().from(schema.mondayLinks).where(eq(schema.mondayLinks.clientId, parent));
-      expect(links.filter((l) => Number(l.itemId) < 700).map((l) => l.itemId)).toEqual(["2"]);
+      expect(links.filter((l) => Number(l.itemId) < 700).map((l) => l.itemId).sort()).toEqual(["2", "3"]);
       // portal → Monday: only the ticket made after the start day, with the category label the board offers
       expect(made.map((m) => m.name)).toContain("Aujourd'hui");
       expect(made.map((m) => m.name)).not.toContain("Nouveau du portail");

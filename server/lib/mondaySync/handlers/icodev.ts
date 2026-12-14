@@ -72,6 +72,7 @@ export const icodevHandler: MondayHandler = {
   boardNames: ["Guichet Interne"],
   everyMinutes: 10,
   syncNotes: true,
+  isOpen: (item) => kindOfLabel(stateText(item)) !== "complete",
   syncMap: [
     { key: "creation", direction: "both" },
     { key: "title", direction: "both" },
