@@ -53,6 +53,7 @@ export function MondaySyncPanel({ base, canConfigure = false }: { base: string; 
             </span>
           )}
           {data.lastOk && c.items !== undefined && <span>{t("clientIntegrations.admin.mondaySync.counts", { items: c.items ?? 0, created: c.created ?? 0, skipped: c.skipped ?? 0, errors: c.errors ?? 0 })} · {t("clientIntegrations.admin.mondaySync.boards", { count: c.boards ?? 0 })}</span>}
+          {data.lastOk && (c.errors ?? 0) > 0 && data.lastError && <span className="w-full text-red-400">{data.lastError}</span>}
           <Button size="sm" variant="outline" disabled={run.isPending} onClick={() => run.mutate()}>
             {run.isPending && <Loader2 className="size-3.5 animate-spin" />} {t("clientIntegrations.admin.mondaySync.run")}
           </Button>

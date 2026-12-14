@@ -28,7 +28,7 @@ const hashOf = (t: { title: string; status: string; priority: string; assignee: 
     .digest("hex")
     .slice(0, 24);
 
-export type PassCounts = { /** portal tickets sent to Monday as new items */ pushed?: number; items: number; created: number; toTicket: number; toMonday: number; skipped: number; errors: number; /** boards found by the handler */ boards?: number };
+export type PassCounts = { /** the first error message of the pass (shown under the counts) */ firstError?: string; /** portal tickets sent to Monday as new items */ pushed?: number; items: number; created: number; toTicket: number; toMonday: number; skipped: number; errors: number; /** boards found by the handler */ boards?: number };
 
 async function clientOf(clientId: string) {
   const [c] = await db().select({ id: schema.clients.id, name: schema.clients.name, companyId: schema.clients.autotaskId }).from(schema.clients).where(eq(schema.clients.id, clientId));
@@ -141,6 +141,7 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
         }
       } catch (e) {
         counts.errors++;
+        counts.firstError ??= `item ${item.id} « ${item.name.slice(0, 40)} » : ${e instanceof Error ? e.message : String(e)}`.slice(0, 300);
         console.warn("[monday] item", item.id, e instanceof Error ? e.message : e);
       }
     }
@@ -165,6 +166,7 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
           counts.pushed = (counts.pushed ?? 0) + 1;
         } catch (e) {
           counts.errors++;
+          counts.firstError ??= `billet ${t.number} → Monday : ${e instanceof Error ? e.message : String(e)}`.slice(0, 300);
           console.warn("[monday] push ticket", t.id, e instanceof Error ? e.message : e);
         }
       }
@@ -184,7 +186,8 @@ export async function runClient(clientId: string, actorId: string | null = null)
   } catch (e) {
     out = { ok: false, error: (e instanceof Error ? e.message : String(e)).slice(0, 200) };
   }
-  const set = { lastRunAt: new Date(), lastOk: out.ok, lastError: out.error ?? null, counts: (out.counts ?? {}) as Record<string, number> };
+  const { firstError, ...numbers } = out.counts ?? ({} as PassCounts);
+  const set = { lastRunAt: new Date(), lastOk: out.ok, lastError: out.error ?? (numbers.errors ? (firstError ?? null) : null), counts: numbers as Record<string, number> };
   await db().insert(schema.mondaySyncState).values({ clientId, ...set }).onConflictDoUpdate({ target: schema.mondaySyncState.clientId, set });
   if (actorId) await audit(actorId, "client_integration.monday_sync", clientId, { ok: out.ok, ...(out.counts ?? {}), error: out.error });
   return out;

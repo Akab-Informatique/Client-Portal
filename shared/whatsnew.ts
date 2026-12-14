@@ -8,6 +8,17 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-14.grid2",
+    date: "2026-12-14",
+    sections: [
+      {
+        fr: "Synchronisation Monday",
+        en: "Monday sync",
+        items: [{ fr: "Quand des éléments Monday échouent, la première erreur s'affiche sous les compteurs de la synchro (Admin › Intégrations clients).", en: "When Monday items fail, the first error is shown under the sync counts (Admin › Client integrations)." }],
+      },
+    ],
+  },
+  {
     id: "2026-12-14.grid1",
     date: "2026-12-14",
     sections: [
