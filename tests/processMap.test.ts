@@ -110,3 +110,96 @@ describe("process map: access and read", () => {
     expect(res.json.nodes.filter((n: any) => n.kind === "branch").length).toBe(0);
   });
 });
+
+describe("process map: nodes and edges", () => {
+  const post = (path: string, body: unknown, cookie = admin) => call("POST", `/api/process-map${path}`, { cookie, body });
+  let rootId = "";
+  let svc = "";
+  let other = "";
+
+  beforeAll(async () => {
+    const { ensureProcessRoot } = await import("../server/lib/processMap.ts");
+    rootId = await ensureProcessRoot();
+    const [a, b] = await db().insert(schema.processNodes).values([
+      { kind: "branch", title: "Service", parentId: rootId, x: 100, y: 220 },
+      { kind: "branch", title: "Vente", parentId: rootId, x: 400, y: 220 },
+    ]).returning();
+    svc = a!.id;
+    other = b!.id;
+  });
+
+  it("creates with auto placement, enforces kinds, cycles and root rules", async () => {
+    const p1 = await post("/nodes", { parentId: svc, kind: "process", title: "Billets", automation: "partial" });
+    expect(p1.status).toBe(201);
+    expect(p1.json.x).toBe(100);
+    expect(p1.json.y).toBe(380);
+    const p2 = await post("/nodes", { parentId: svc, kind: "process", title: "Appels" });
+    expect(p2.json.x).toBe(340);
+    const badStep = await post("/nodes", { parentId: svc, kind: "step", title: "x" });
+    expect(badStep.status).toBe(400);
+    expect(badStep.text).toContain("node_kind_invalid");
+    expect((await post("/nodes", { parentId: rootId, kind: "root", title: "x" })).status).toBe(400);
+    const br = await post("/nodes", { parentId: rootId, kind: "branch", title: "Zeta", automation: "auto" });
+    expect(br.json.automation).toBeNull();
+    const child = await post("/nodes", { parentId: p1.json.id, kind: "process", title: "Sous" });
+    const cyc = await call("PATCH", `/api/process-map/nodes/${svc}`, { cookie: admin, body: { parentId: child.json.id } });
+    expect(cyc.status).toBe(400);
+    expect(cyc.text).toContain("node_cycle");
+    const badOwner = await post("/nodes", { parentId: svc, kind: "process", title: "o", ownerUserId: "00000000-0000-4000-8000-000000000000" });
+    expect(badOwner.text).toContain("owner_invalid");
+    expect((await call("PATCH", `/api/process-map/nodes/${rootId}`, { cookie: admin, body: { parentId: svc } })).text).toContain("node_root");
+    const del = await call("DELETE", `/api/process-map/nodes/${svc}`, { cookie: admin });
+    expect(del.status).toBe(409);
+    expect(del.text).toContain("node_has_children");
+    const delRoot = await call("DELETE", `/api/process-map/nodes/${rootId}`, { cookie: admin });
+    expect(delRoot.status).toBe(400);
+    expect(delRoot.text).toContain("node_root");
+  });
+
+  it("saves the layout", async () => {
+    const res = await call("PUT", "/api/process-map/layout", { cookie: admin, body: { nodes: [{ id: other, x: 12, y: 34 }] } });
+    expect(res.json).toEqual({ ok: true });
+    const [n] = await db().select().from(schema.processNodes).where(eq(schema.processNodes.id, other));
+    expect([n!.x, n!.y]).toEqual([12, 34]);
+  });
+
+  it("edges: self, duplicates, update, delete", async () => {
+    const a = (await post("/nodes", { parentId: other, kind: "process", title: "A" })).json.id;
+    const b = (await post("/nodes", { parentId: other, kind: "process", title: "B" })).json.id;
+    expect((await post("/edges", { sourceId: a, targetId: a })).text).toContain("edge_self");
+    const e = await post("/edges", { sourceId: a, targetId: b, label: "ensuite" });
+    expect(e.status).toBe(201);
+    const dup = await post("/edges", { sourceId: a, targetId: b });
+    expect(dup.status).toBe(409);
+    expect(dup.text).toContain("edge_exists");
+    const up = await call("PATCH", `/api/process-map/edges/${e.json.id}`, { cookie: admin, body: { kind: "data", label: "" } });
+    expect(up.json.kind).toBe("data");
+    expect(up.json.label).toBeNull();
+    expect((await call("DELETE", `/api/process-map/edges/${e.json.id}`, { cookie: admin })).json).toEqual({ ok: true });
+    expect((await call("DELETE", `/api/process-map/edges/${e.json.id}`, { cookie: admin })).status).toBe(404);
+  });
+
+  it("cascade delete removes children, edges, ideas and links but keeps the linked task", async () => {
+    const br = (await post("/nodes", { parentId: rootId, kind: "branch", title: "Cascade" })).json.id;
+    const pr = (await post("/nodes", { parentId: br, kind: "process", title: "Pr" })).json.id;
+    const st = (await post("/nodes", { parentId: pr, kind: "step", title: "St" })).json.id;
+    const outside = (await post("/nodes", { parentId: other, kind: "process", title: "Out" })).json.id;
+    await post("/edges", { sourceId: outside, targetId: st });
+    const [task] = await db().insert(schema.pipelineTasks).values({ title: "keep me" }).returning();
+    await db().insert(schema.processIdeas).values({ nodeId: st, title: "idée", taskId: task!.id });
+    await db().insert(schema.processLinks).values({ nodeId: pr, kind: "url", ref: "https://akab.ca" });
+    const res = await call("DELETE", `/api/process-map/nodes/${br}?cascade=1`, { cookie: admin });
+    expect(res.json).toEqual({ deleted: 3 });
+    for (const id of [br, pr, st]) expect((await db().select().from(schema.processNodes).where(eq(schema.processNodes.id, id))).length).toBe(0);
+    expect((await db().select().from(schema.processEdges).where(eq(schema.processEdges.targetId, st))).length).toBe(0);
+    expect((await db().select().from(schema.processIdeas).where(eq(schema.processIdeas.nodeId, st))).length).toBe(0);
+    expect((await db().select().from(schema.processLinks).where(eq(schema.processLinks.nodeId, pr))).length).toBe(0);
+    expect((await db().select().from(schema.pipelineTasks).where(eq(schema.pipelineTasks.id, task!.id))).length).toBe(1);
+  });
+
+  it("technician is refused and writes are audited", async () => {
+    expect((await post("/nodes", { parentId: svc, kind: "process", title: "no" }, tech)).status).toBe(403);
+    const rows = await db().select().from(schema.auditLog).where(eq(schema.auditLog.action, "process_map.node_created"));
+    expect(rows.length).toBeGreaterThan(0);
+  });
+});
