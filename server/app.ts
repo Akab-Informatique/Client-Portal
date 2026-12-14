@@ -50,6 +50,7 @@ import { quoteRoutes } from "./routes/quotes.ts";
 import { salesRoutes } from "./routes/sales.ts";
 import { oppsRoutes } from "./routes/opps.ts";
 import { orderRoutes } from "./routes/orders.ts";
+import { projToTicketRoutes } from "./routes/projToTicket.ts";
 import { fleetRoutes } from "./routes/fleet.ts";
 import { processMapRoutes } from "./routes/processMap.ts";
 import { vendorPaymentRoutes } from "./routes/vendorPayments.ts";
@@ -218,6 +219,7 @@ export function createApp() {
   api.route("/admin/client-classes", classRoutes);
   api.route("/admin/ticket-setup", ticketSetupRoutes);
   api.route("/admin/mail-intake", mailIntakeAdminRoutes);
+  api.route("/admin/projects-to-tickets", projToTicketRoutes);
   api.route("/mail-intake", mailIntakeRoutes);
   api.route("/admin", adminRoutes);
   api.use("/messages/*", requireStaff);

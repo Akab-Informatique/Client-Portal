@@ -2996,6 +2996,9 @@ export const projects = pgTable(
     quoteId: uuid("quote_id"),
     /** When the sold price went to Approbation (once; "Facturer le projet") */
     invoicedAt: timestamp("invoiced_at", { withTimezone: true }),
+    /** The long-term ticket this archive project was converted into */
+    convertedTicketId: bigint("converted_ticket_id", { mode: "number" }),
+    convertedAt: timestamp("converted_at", { withTimezone: true }),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     closedAt: timestamp("closed_at", { withTimezone: true }),
     createdAt: created(),
@@ -3998,6 +4001,9 @@ export const projProjects = pgTable(
     externalDepositNote: text("external_deposit_note"),
     /** The archive project (projects.id) this one was brought from: a project is brought once */
     legacyId: uuid("legacy_id").unique(),
+    /** The long-term ticket this project was converted into (projects are being removed): a project is converted once */
+    convertedTicketId: bigint("converted_ticket_id", { mode: "number" }),
+    convertedAt: timestamp("converted_at", { withTimezone: true }),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: created(),
     updatedAt: updated(),

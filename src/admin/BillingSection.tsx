@@ -19,6 +19,7 @@ import { InvoiceSheet } from "@/components/InvoiceSheet";
 import { DEFAULT_FOOTER_TEXT, DEFAULT_PAYMENT_TEXT } from "@shared/invoiceDefaults";
 import { CleanupCard } from "./CleanupCard";
 import { ProjectsMigrationCard } from "./ProjectsMigrationCard";
+import { ProjectsToTicketsCard } from "./ProjectsToTicketsCard";
 import { BillingMailTab } from "./BillingMailTab";
 
 type Settings = {
@@ -102,6 +103,7 @@ export function BillingSection() {
       <div className="mt-8">
         <CleanupCard />
         <ProjectsMigrationCard />
+        <ProjectsToTicketsCard />
       </div>
     </div>
   );

@@ -21,6 +21,7 @@ export async function billProj(projectId: string) {
   const d = db();
   const [p] = await d.select().from(schema.projProjects).where(eq(schema.projProjects.id, projectId));
   if (!p) throw new ProjBillError("not_found");
+  if (p.convertedTicketId) throw new ProjBillError("project_converted");
   const sold = (p.soldHoursX100 ?? 0) / 100;
   const packaged = p.billingMode === "fixed" || p.billingMode === "bank";
   // a project is always billed by its hours sold (never the hours worked): none sold, nothing to bill. A project under a prepaid hours bank
@@ -118,6 +119,7 @@ export async function billBank(projectId: string, hoursOverride?: number | null)
   const d = db();
   const [p] = await d.select().from(schema.projProjects).where(eq(schema.projProjects.id, projectId));
   if (!p) throw new ProjBillError("not_found");
+  if (p.convertedTicketId) throw new ProjBillError("project_converted");
   if (!p.clientId) throw new ProjBillError("project_no_client");
   const bank = await bankOf(p);
   if (!bank) throw new ProjBillError("project_no_bank");
@@ -235,7 +237,7 @@ export async function archiveProjects() {
     files: count(files, p.id),
     entries: count(entries, p.id),
     imported: done.has(p.id),
-    skipped: skipped.has(p.id),
+    skipped: skipped.has(p.id) || p.convertedTicketId != null,
     newId: done.get(p.id) ?? null,
   }));
 }
