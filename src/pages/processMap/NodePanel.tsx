@@ -282,7 +282,7 @@ export function NodePanel({ node, data, canEdit, onClose, onDelete }: { node: Ma
   const state = stateOf(node.automation);
   const leaf = node.kind === "process" || node.kind === "step";
   return (
-    <aside className="flex h-full w-full flex-col border-l border-white/10 bg-[#0d0d0f] md:w-[420px]" aria-label={node.title}>
+    <aside className="flex h-full w-full flex-col border-l border-white/10 bg-[#0d0d0f]" aria-label={node.title}>
       <header className="flex items-start gap-3 border-b border-white/10 px-5 py-4">
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-2 text-xs text-white/50">

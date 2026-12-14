@@ -2,7 +2,7 @@ import "@xyflow/react/dist/style.css";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
-import { Background, BackgroundVariant, Controls, MarkerType, MiniMap, ReactFlow, ReactFlowProvider, type Edge, type OnNodesChange, type OnConnect } from "@xyflow/react";
+import { Background, useNodesInitialized, useReactFlow, BackgroundVariant, Controls, MarkerType, MiniMap, ReactFlow, ReactFlowProvider, type Edge, type OnNodesChange, type OnConnect } from "@xyflow/react";
 import { pm, STATE_TONE, stateOf, useMapMutation, type MapNode, type MapView } from "./api";
 import { NODE_TYPES, openIdeas, type PmFlowNode } from "./nodes";
 
@@ -45,6 +45,28 @@ function Canvas({ data, filters, selectedId, canEdit, onSelect, onAdd, onDelete 
   const layout = useMapMutation(pm.layout, t, { refresh: false });
   const connect = useMapMutation(pm.createEdge, t);
   const deleteEdge = useMapMutation(pm.deleteEdge, t);
+  const { fitView, setCenter, getViewport } = useReactFlow();
+  const initialized = useNodesInitialized();
+  const fitted = useRef(false);
+  const wrap = useRef<HTMLDivElement>(null);
+  const [wide, setWide] = useState(true);
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setWide(el.clientWidth >= 1100));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  // first load: fit everything, but never smaller than 0.8 (then centre on the root so titles stay readable)
+  useEffect(() => {
+    if (!initialized || fitted.current) return;
+    fitted.current = true;
+    void fitView({ padding: 0.15, maxZoom: 1, duration: 0 }).then(() => {
+      if (getViewport().zoom >= 0.8) return;
+      const root = data.nodes.find((n) => n.kind === "root");
+      if (root) void setCenter(root.x + 128, root.y + 200, { zoom: 0.8, duration: 0 });
+    });
+  }, [initialized, fitView, setCenter, getViewport, data.nodes]);
   const hasFilter = filters.state !== "all" || filters.q.trim() !== "";
 
   useEffect(() => {
@@ -122,6 +144,7 @@ function Canvas({ data, filters, selectedId, canEdit, onSelect, onAdd, onDelete 
   const onConnect: OnConnect = useCallback((c) => c.source && c.target && connect.mutate({ sourceId: c.source, targetId: c.target }), [connect]);
 
   return (
+    <div ref={wrap} className="h-full w-full">
     <ReactFlow
       nodes={nodes}
       edges={edges}
@@ -140,8 +163,6 @@ function Canvas({ data, filters, selectedId, canEdit, onSelect, onAdd, onDelete 
         else for (const e of es) if (!e.id.startsWith("p:")) deleteEdge.mutate(e.id);
         return false;
       }}
-      fitView
-      fitViewOptions={{ padding: 0.2, maxZoom: 1 }}
       minZoom={0.15}
       maxZoom={1.6}
       proOptions={{ hideAttribution: true }}
@@ -149,7 +170,9 @@ function Canvas({ data, filters, selectedId, canEdit, onSelect, onAdd, onDelete 
     >
       <Background variant={BackgroundVariant.Dots} gap={28} size={1.2} color="rgba(255,255,255,0.07)" />
       <Controls showInteractive={false} position="bottom-left" aria-label={t("processMap.canvas.fit")} />
+      {wide && (
       <MiniMap
+        style={{ width: 160, height: 110 }}
         pannable
         zoomable
         position="bottom-right"
@@ -160,7 +183,9 @@ function Canvas({ data, filters, selectedId, canEdit, onSelect, onAdd, onDelete 
           return node && (node.kind === "process" || node.kind === "step") ? STATE_TONE[stateOf(node.automation)] : "#52525b";
         }}
       />
+      )}
     </ReactFlow>
+    </div>
   );
 }
 

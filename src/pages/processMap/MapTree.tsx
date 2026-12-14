@@ -45,9 +45,9 @@ function Row({ node, depth, kids, open, toggle, dim, selected, canEdit, pct, onS
         <ChevronRight className={cn("size-4 transition-transform", open && "rotate-90")} />
       </button>
       {leaf ? <span className="size-2.5 shrink-0 rounded-full" style={{ background: STATE_TONE[stateOf(node.automation)] }} /> : <span className="w-2.5" />}
-      <button type="button" onClick={onSelect} className="min-w-0 flex-1 truncate text-left text-sm text-white">
+      <button type="button" onClick={onSelect} className="min-w-0 flex-1 whitespace-normal break-words text-left text-sm leading-snug text-white">
         <span className={cn(node.kind === "branch" || node.kind === "root" ? "font-semibold" : "font-medium")}>{node.title}</span>
-        <span className="ml-2 text-xs text-white/40">{t(`processMap.kind.${node.kind}`)}</span>
+        <span className="ml-2 hidden text-xs text-white/40 xl:inline">{t(`processMap.kind.${node.kind}`)}</span>
       </button>
       {node.kind === "branch" && <span className="text-xs tabular-nums text-white/50">{pct != null ? `${Math.round(pct)} %` : ""}</span>}
       {ideas > 0 && (

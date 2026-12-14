@@ -76,7 +76,7 @@ function PmNodeView({ data, selected }: NodeProps<PmFlowNode>) {
         <div>
           <div className="flex items-start gap-2">
             {leaf && <StateDot state={state} className="mt-[5px]" />}
-            <p className={cn("min-w-0 break-words font-medium leading-snug text-white", node.kind === "step" ? "text-xs" : "text-sm")}>{node.title}</p>
+            <p className={cn("min-w-0 break-words font-medium leading-snug text-white", node.kind === "step" ? "text-[13px]" : "text-sm")}>{node.title}</p>
           </div>
           {node.kind === "process" && node.ownerRole && <p className="mt-1 truncate pl-[18px] text-[11px] text-white/45">{node.ownerRole}</p>}
         </div>

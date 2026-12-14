@@ -29,12 +29,16 @@ export function ProcessMapPage() {
 
   const setParam = useCallback(
     (k: string, v: string | null) =>
-      setSp((p) => {
-        const n = new URLSearchParams(p);
-        if (v) n.set(k, v);
-        else n.delete(k);
-        return n;
-      }, { replace: true }),
+      setSp(
+        // built from the live address: the router's own copy can be a render behind
+        (() => {
+          const n = new URLSearchParams(window.location.search);
+          if (v) n.set(k, v);
+          else n.delete(k);
+          return n;
+        })(),
+        { replace: true },
+      ),
     [setSp],
   );
   const select = useCallback((id: string | null) => setParam("node", id), [setParam]);
@@ -91,7 +95,7 @@ export function ProcessMapPage() {
       </div>
 
       <div className="flex min-h-0 flex-1 overflow-hidden rounded-2xl border border-white/10 bg-[#0a0a0b]">
-        <div className="relative min-w-0 flex-1">
+        <div className={cn("relative min-w-0 flex-1", view === "tree" && "min-w-[320px]")}>
           {isLoading || !data ? (
             <p className="p-6 text-sm text-muted-foreground">{t("processMap.loading")}</p>
           ) : view === "map" ? (
@@ -104,7 +108,7 @@ export function ProcessMapPage() {
           )}
         </div>
         {data && selected && (
-          <div className="absolute inset-0 z-20 md:static md:inset-auto md:z-auto">
+          <div className="absolute inset-0 z-20 md:static md:inset-auto md:z-auto md:shrink md:basis-[360px] lg:basis-[420px]">
             <NodePanel key={selected.id} node={selected} data={data} canEdit={canEdit} onClose={() => select(null)} onDelete={setToDelete} />
           </div>
         )}
