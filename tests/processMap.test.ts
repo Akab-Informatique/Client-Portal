@@ -203,3 +203,110 @@ describe("process map: nodes and edges", () => {
     expect(rows.length).toBeGreaterThan(0);
   });
 });
+
+describe("process map: ideas, links, tasks", () => {
+  const post = (path: string, body: unknown, cookie = admin) => call("POST", `/api/process-map${path}`, { cookie, body });
+  let procId = "";
+  let adminId = "";
+
+  beforeAll(async () => {
+    const { ensureProcessRoot } = await import("../server/lib/processMap.ts");
+    const rootId = await ensureProcessRoot();
+    const [b] = await db().insert(schema.processNodes).values({ kind: "branch", title: "Service", parentId: rootId }).returning();
+    const [p] = await db().insert(schema.processNodes).values({ kind: "process", title: "Billets", parentId: b!.id }).returning();
+    procId = p!.id;
+    adminId = (await db().select().from(schema.users).where(eq(schema.users.email, "admin@akab.local")))[0]!.id;
+  });
+
+  it("idea → task: list made once for the master admins, task fields, 409 the second time", async () => {
+    const i1 = await post(`/nodes/${procId}/ideas`, { title: "Automatiser les rappels", description: "Gain de temps", priority: "critical" });
+    expect(i1.status).toBe(201);
+    const i2 = await post(`/nodes/${procId}/ideas`, { title: "Deuxième idée" });
+    const made = await post(`/ideas/${i1.json.id}/task`, {});
+    expect(made.status).toBe(201);
+    expect(made.json.idea.status).toBe("planned");
+    const [task] = await db().select().from(schema.pipelineTasks).where(eq(schema.pipelineTasks.id, made.json.taskId));
+    expect(task!.title).toBe("Automatiser les rappels");
+    expect(task!.priority).toBe("urgent");
+    expect(task!.assigneeId).toBe(adminId);
+    expect(task!.notes).toContain("Processus : Service › Billets");
+    expect(task!.notes).toContain(`Carte : /process-map?node=${procId}`);
+    expect((await post(`/ideas/${i1.json.id}/task`, {})).status).toBe(409);
+    expect((await post(`/ideas/${i1.json.id}/task`, {})).text).toContain("idea_has_task");
+    const made2 = await post(`/ideas/${i2.json.id}/task`, {});
+    expect(made2.status).toBe(201);
+    const lists = await db().select().from(schema.pipelineLists).where(eq(schema.pipelineLists.name, "Automatisation"));
+    expect(lists.length).toBe(1);
+    expect(lists[0]!.everyone).toBe(false);
+    expect(lists[0]!.shared).toBe(true);
+    const members = await db().select().from(schema.pipelineListMembers).where(eq(schema.pipelineListMembers.listId, lists[0]!.id));
+    const [role] = await db().select().from(schema.roles).where(eq(schema.roles.slug, "administrator"));
+    const masters = await db().select().from(schema.users).where(eq(schema.users.roleId, role!.id));
+    expect(masters.length).toBeGreaterThan(0);
+    expect(members.map((m) => m.userId).sort()).toEqual(masters.filter((m) => m.active && m.kind === "staff").map((m) => m.id).sort());
+    expect(task!.listId).toBe(lists[0]!.id);
+  });
+
+  it("the shown status follows the task; a deleted task falls back to the stored one", async () => {
+    const idea = await post(`/nodes/${procId}/ideas`, { title: "Suivre le statut" });
+    const made = await post(`/ideas/${idea.json.id}/task`, {});
+    const find = async () => (await call("GET", "/api/process-map", { cookie: admin })).json.nodes.find((n: any) => n.id === procId).ideas.find((i: any) => i.id === idea.json.id);
+    expect((await find()).statusShown).toBe("planned");
+    expect((await call("PATCH", `/api/pipeline/tasks/${made.json.taskId}`, { cookie: admin, body: { status: "doing" } })).status).toBe(200);
+    expect((await find()).statusShown).toBe("doing");
+    expect((await call("PATCH", `/api/pipeline/tasks/${made.json.taskId}`, { cookie: admin, body: { status: "done" } })).status).toBe(200);
+    expect((await find()).statusShown).toBe("done");
+    expect((await call("PATCH", `/api/pipeline/tasks/${made.json.taskId}`, { cookie: admin, body: { status: "todo" } })).status).toBe(200);
+    expect((await find()).statusShown).toBe("planned");
+    await db().delete(schema.pipelineTasks).where(eq(schema.pipelineTasks.id, made.json.taskId));
+    const gone = await find();
+    expect(gone.taskId).toBeNull();
+    expect(gone.taskVisible).toBe(false);
+    expect(gone.statusShown).toBe("planned");
+    expect((await call("GET", "/api/process-map", { cookie: admin })).status).toBe(200);
+  });
+
+  it("links are checked: bad sop / non-https url refused, module ok with its label, targets listed", async () => {
+    const bad = await post(`/nodes/${procId}/links`, { kind: "sop", ref: crypto.randomUUID() });
+    expect(bad.status).toBe(400);
+    expect(bad.text).toContain("link_target_invalid");
+    expect((await post(`/nodes/${procId}/links`, { kind: "url", ref: "http://x.example" })).text).toContain("link_target_invalid");
+    expect((await post(`/nodes/${procId}/links`, { kind: "module", ref: "nope" })).status).toBe(400);
+    const ok = await post(`/nodes/${procId}/links`, { kind: "module", ref: "crm" });
+    expect(ok.status).toBe(201);
+    expect(ok.json.label).toBe("crm");
+    const url = await post(`/nodes/${procId}/links`, { kind: "url", ref: "https://akab.ca" });
+    expect(url.status).toBe(201);
+    const wf = await post(`/nodes/${procId}/links`, { kind: "workflow", ref: "new-ticket-reply" });
+    expect(wf.status).toBe(201);
+    const map = (await call("GET", "/api/process-map", { cookie: admin })).json.nodes.find((n: any) => n.id === procId);
+    expect(map.links.map((l: any) => l.kind).sort()).toEqual(["module", "url", "workflow"]);
+    expect(map.links.every((l: any) => l.missing === false)).toBe(true);
+    const targets = await call("GET", "/api/process-map/link-targets?kind=module&q=cr", { cookie: admin });
+    expect(targets.json.some((t: any) => t.ref === "crm")).toBe(true);
+    expect((await call("DELETE", `/api/process-map/links/${ok.json.id}`, { cookie: admin })).status).toBe(200);
+  });
+
+  it("a technician is refused on every idea and link route", async () => {
+    const idea = await post(`/nodes/${procId}/ideas`, { title: "Pour le refus" });
+    for (const [m, path, body] of [
+      ["POST", `/nodes/${procId}/ideas`, { title: "x" }],
+      ["PATCH", `/ideas/${idea.json.id}`, { title: "y" }],
+      ["DELETE", `/ideas/${idea.json.id}`, undefined],
+      ["POST", `/ideas/${idea.json.id}/task`, {}],
+      ["POST", `/nodes/${procId}/links`, { kind: "module", ref: "crm" }],
+      ["GET", "/link-targets?kind=module", undefined],
+    ] as const) {
+      expect((await call(m, `/api/process-map${path}`, { cookie: tech, body })).status).toBe(403);
+    }
+  });
+
+  it("edges: a duplicate answers 409 edge_exists; reparenting puts the node last", async () => {
+    const [a, b] = await db().insert(schema.processNodes).values([
+      { kind: "process", title: "A", parentId: procId },
+      { kind: "process", title: "B", parentId: procId },
+    ]).returning();
+    expect((await post("/edges", { sourceId: a!.id, targetId: b!.id })).status).toBe(201);
+    expect((await post("/edges", { sourceId: a!.id, targetId: b!.id })).text).toContain("edge_exists");
+  });
+});

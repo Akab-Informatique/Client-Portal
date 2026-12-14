@@ -4,7 +4,7 @@ import { auth, requirePermission, requireStaff, type AppEnv } from "../lib/auth.
 import { audit } from "../lib/audit.ts";
 import { body, zUuid } from "../lib/validate.ts";
 import { HTTPException } from "hono/http-exception";
-import { createEdge, createNode, deleteEdge, deleteNode, ensureProcessRoot, loadMap, saveLayout, updateEdge, updateNode } from "../lib/processMap.ts";
+import { createEdge, createIdea, createIdeaTask, createLink, createNode, deleteEdge, deleteIdea, deleteLink, deleteNode, ensureProcessRoot, LINK_KINDS, linkTargets, loadMap, saveLayout, updateEdge, updateIdea, updateNode } from "../lib/processMap.ts";
 
 /** Carte des processus: master administrators only (processMap.view / processMap.edit are MASTER_ONLY). */
 export const processMapRoutes = new Hono<AppEnv>();
@@ -26,6 +26,14 @@ const zEdgeKind = z.enum(["flow", "data", "trigger"]);
 const zLabel = z.string().trim().max(80).transform((s) => (s === "" ? null : s)).nullable();
 const zEdge = z.object({ sourceId: zUuid, targetId: zUuid, kind: zEdgeKind.optional(), label: zLabel.optional() });
 const zEdgePatch = z.object({ kind: zEdgeKind.optional(), label: zLabel.optional() });
+
+const zIdeaFields = {
+  description: zDesc.optional(), priority: z.enum(["low", "medium", "high", "critical"]).optional(), ownerUserId: zUuid.nullable().optional(),
+  status: z.enum(["idea", "planned", "doing", "done", "dropped"]).optional(), gain: z.string().trim().max(500).nullable().optional(),
+};
+const zIdea = z.object({ title: z.string().trim().min(1).max(160), ...zIdeaFields });
+const zIdeaPatch = z.object({ title: z.string().trim().min(1).max(160).optional(), position: z.number().int().min(0).max(100000).optional(), ...zIdeaFields });
+const zLink = z.object({ kind: z.enum(LINK_KINDS), ref: z.string().trim().min(1).max(500) });
 
 const idOf = (v: string) => {
   const r = zUuid.safeParse(v);
@@ -93,4 +101,61 @@ processMapRoutes.delete("/edges/:id", requirePermission("processMap.edit"), asyn
   await deleteEdge(id);
   await audit(a.realUser.id, "process_map.edge_deleted", id, {});
   return c.json({ ok: true });
+});
+
+processMapRoutes.post("/nodes/:id/ideas", requirePermission("processMap.edit"), async (c) => {
+  const a = auth(c);
+  const nodeId = idOf(c.req.param("id"));
+  const row = await createIdea(nodeId, await body(c, zIdea));
+  await audit(a.realUser.id, "process_map.idea_created", row.id, { nodeId });
+  return c.json({ ...row, statusShown: row.status, taskVisible: false }, 201);
+});
+
+processMapRoutes.patch("/ideas/:id", requirePermission("processMap.edit"), async (c) => {
+  const a = auth(c);
+  const id = idOf(c.req.param("id"));
+  const p = await body(c, zIdeaPatch);
+  const row = await updateIdea(id, p);
+  await audit(a.realUser.id, "process_map.idea_updated", id, { fields: Object.keys(p) });
+  return c.json(row);
+});
+
+processMapRoutes.delete("/ideas/:id", requirePermission("processMap.edit"), async (c) => {
+  const a = auth(c);
+  const id = idOf(c.req.param("id"));
+  await deleteIdea(id);
+  await audit(a.realUser.id, "process_map.idea_deleted", id, {});
+  return c.json({ ok: true });
+});
+
+processMapRoutes.post("/ideas/:id/task", requirePermission("processMap.edit"), requirePermission("pipeline.edit"), async (c) => {
+  const a = auth(c);
+  const id = idOf(c.req.param("id"));
+  const { idea, taskId } = await createIdeaTask({ id: a.realUser.id, name: a.realUser.name }, id);
+  await audit(a.realUser.id, "process_map.idea_task_created", id, { taskId });
+  const view = (await loadMap(a.realUser.id)).nodes.flatMap((n) => n.ideas).find((i) => i.id === idea.id);
+  return c.json({ idea: view ?? { ...idea, statusShown: idea.status, taskVisible: true }, taskId }, 201);
+});
+
+processMapRoutes.post("/nodes/:id/links", requirePermission("processMap.edit"), async (c) => {
+  const a = auth(c);
+  const nodeId = idOf(c.req.param("id"));
+  const p = await body(c, zLink);
+  const row = await createLink(a.realUser.id, nodeId, p.kind, p.ref);
+  await audit(a.realUser.id, "process_map.link_created", row.id, { nodeId, kind: p.kind });
+  return c.json(row, 201);
+});
+
+processMapRoutes.delete("/links/:id", requirePermission("processMap.edit"), async (c) => {
+  const a = auth(c);
+  const id = idOf(c.req.param("id"));
+  await deleteLink(id);
+  await audit(a.realUser.id, "process_map.link_deleted", id, {});
+  return c.json({ ok: true });
+});
+
+processMapRoutes.get("/link-targets", requirePermission("processMap.view"), async (c) => {
+  const kind = z.enum(LINK_KINDS).safeParse(c.req.query("kind"));
+  if (!kind.success) throw new HTTPException(400, { message: "link_kind_invalid" });
+  return c.json(await linkTargets(auth(c).realUser.id, kind.data, (c.req.query("q") ?? "").slice(0, 100)));
 });
