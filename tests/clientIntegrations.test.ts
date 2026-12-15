@@ -901,6 +901,7 @@ describe("Monday: the company of a ticket", () => {
     const [deva] = await db().insert(schema.clients).values({ name: "Développement Deva6", autotaskId: 9_400_003, parentId: parent!.id }).returning();
     const [other] = await db().insert(schema.clients).values({ name: "Autre Filiale", autotaskId: 9_400_004, parentId: parent!.id }).returning();
     await db().insert(schema.clientContacts).values({ clientId: other!.id, firstName: "Al", lastName: "Autre", email: "al@autre-filiale.example" });
+    await db().insert(schema.clientContacts).values({ clientId: loca!.id, autotaskId: "local-marie-loca", firstName: "Marie", lastName: "Loca", email: "Marie@Loca6.com" });
     const col = (title: string, type: string, text: string | null, value: string | null = null) => ({ id: title, type, text, value, column: { title } });
     let items: any[] = [
       { id: "a0", name: "Nom court", updated_at: "1", creator: { email: "x@deva6.com" }, column_values: [col("Compagnie", "text", "Loca6")] },
@@ -930,6 +931,9 @@ describe("Monday: the company of a ticket", () => {
       expect(await companyOf("a0")).toBe(9_400_002); // « Loca6 » on the item = Locas6
       expect(await companyOf("a1")).toBe(9_400_003); // named on the item, wins over the domain
       expect(await companyOf("a2")).toBe(9_400_002); // loca6.com
+      // the person who asked is the ticket's contact when the company has a contact with that email; else none
+      expect((await src.get(links.find((l) => l.itemId === "a2")!.ticketId))!.contact).toBe("Marie Loca");
+      expect((await src.get(links.find((l) => l.itemId === "a3")!.ticketId))!.contactId).toBeNull();
       expect(await companyOf("a3")).toBe(9_400_003); // deva6.com, any case
       expect(await companyOf("a4")).toBe(9_400_001); // icodev.co = the parent
       expect(await companyOf("a5")).toBe(9_400_004); // a domain used by one company's contacts

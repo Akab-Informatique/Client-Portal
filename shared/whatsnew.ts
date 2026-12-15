@@ -8,6 +8,16 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-14.client-grid-overlay",
+    date: "2026-12-14",
+    sections: [{ fr: "Billets du portail client (Icodev et ses filiales)", en: "Client portal tickets (Icodev and its companies)", items: [
+      { fr: "La liste montre le N°, le nom, l'entreprise, la source (Monday ou Portail), le demandeur, la priorité, le statut et la synchro.", en: "The list shows the number, name, company, source (Monday or Portal), requester, priority, status and sync." },
+      { fr: "Un clic sur un billet l'ouvre en grand par-dessus la liste (description, conversation, réponse, priorité et statut); Échap ou la croix le ferme. Le crayon renomme un billet.", en: "Clicking a ticket opens it large over the list (description, conversation, reply, priority and status); Escape or the cross closes it. The pencil renames a ticket." },
+      { fr: "« Escalader » devient une bouée : demander l'aide d'AKAB, dans la liste et dans le billet; dorée quand AKAB s'en occupe.", en: "« Escalate » is now a lifebuoy: ask AKAB for help, in the list and inside the ticket; gold when AKAB is on it." },
+      { fr: "Un billet Monday prend comme contact la personne qui a fait la demande (le contact de l'entreprise avec ce courriel).", en: "A Monday ticket takes the person who asked as its contact (the company contact with that email)." },
+    ] }],
+  },
+  {
     id: "2026-12-14.monday-company",
     date: "2026-12-14",
     sections: [{ fr: "Monday → portail", en: "Monday → portal", items: [

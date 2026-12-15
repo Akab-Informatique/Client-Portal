@@ -30,7 +30,7 @@ const hashOf = (t: { title: string; status: string; priority: string; assignee: 
     .digest("hex")
     .slice(0, 24);
 
-export type PassCounts = { /** linked tickets moved from the parent to the company their item belongs to */ companyFixed?: number; /** closed items older than the start day, left on Monday */ beforeStart?: number; notesToMonday?: number; notesToPortal?: number; /** the first error message of the pass (shown under the counts) */ firstError?: string; /** portal tickets sent to Monday as new items */ pushed?: number; items: number; created: number; toTicket: number; toMonday: number; skipped: number; errors: number; /** boards found by the handler */ boards?: number };
+export type PassCounts = { /** tickets given the requester as contact */ contactSet?: number; /** linked tickets moved from the parent to the company their item belongs to */ companyFixed?: number; /** closed items older than the start day, left on Monday */ beforeStart?: number; notesToMonday?: number; notesToPortal?: number; /** the first error message of the pass (shown under the counts) */ firstError?: string; /** portal tickets sent to Monday as new items */ pushed?: number; items: number; created: number; toTicket: number; toMonday: number; skipped: number; errors: number; /** boards found by the handler */ boards?: number };
 
 async function clientOf(clientId: string) {
   const [c] = await db().select({ id: schema.clients.id, name: schema.clients.name, companyId: schema.clients.autotaskId }).from(schema.clients).where(eq(schema.clients.id, clientId));
@@ -191,6 +191,14 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
   counts.boards = boardIds.length;
   let creates = 0;
   const companyFor = await companyChooser(handler, client as { id: string; name: string; companyId: number }, kids);
+  // the person who asked, as the ticket's contact: the contact of that company with the requester's email (none = left empty)
+  const contactsOf = new Map<number, Promise<{ id: string; email: string | null }[]>>();
+  const contactFor = async (item: MondayItem, companyId: number): Promise<string | null> => {
+    const email = (handler.requesterEmail?.(item) ?? item.creatorEmail ?? "").trim().toLowerCase();
+    if (!email) return null;
+    if (!contactsOf.has(companyId)) contactsOf.set(companyId, src.contacts(companyId).catch(() => []));
+    return (await contactsOf.get(companyId)!).find((c) => (c.email ?? "").trim().toLowerCase() === email)?.id ?? null;
+  };
   const changedItems = new Set<string>();
 
   for (const boardId of boardIds) {
@@ -222,10 +230,11 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
           const target = companyId !== client.companyId ? { companyId } : undefined;
           let made: { id: number; number: string };
           try {
-            made = await src.createSystem({ ...draft, priority: priorityValue(draft.priority), companyId: target?.companyId ?? client.companyId, source: SOURCE, queue: "" });
+            const co = target?.companyId ?? client.companyId;
+            made = await src.createSystem({ ...draft, contactId: draft.contactId ?? (await contactFor(item, co)), priority: priorityValue(draft.priority), companyId: co, source: SOURCE, queue: "" });
           } catch (e) {
             // a child company the ticket system does not know (inactive…): the parent keeps the ticket
-            if (target && e instanceof Error && /invalid_company/.test(e.message)) made = await src.createSystem({ ...draft, priority: priorityValue(draft.priority), companyId: client.companyId, source: SOURCE, queue: "" });
+            if (target && e instanceof Error && /invalid_company/.test(e.message)) made = await src.createSystem({ ...draft, contactId: draft.contactId ?? (await contactFor(item, client.companyId)), priority: priorityValue(draft.priority), companyId: client.companyId, source: SOURCE, queue: "" });
             else throw e;
           }
           creates++;
@@ -258,6 +267,19 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
             link.ticketHash = hashOf(t);
           } catch (e) {
             console.warn("[monday] company of ticket", t.id, e instanceof Error ? e.message : e);
+          }
+        }
+        // a ticket with no contact gets the person who asked, once found among its company's contacts
+        if (!t.contactId) {
+          const who = await contactFor(item, t.company.id);
+          if (who) {
+            try {
+              await src.update(t.id, { contactId: who }, SYSTEM);
+              t = (await src.get(t.id)) ?? t;
+              counts.contactSet = (counts.contactSet ?? 0) + 1;
+            } catch (e) {
+              console.warn("[monday] contact of ticket", t.id, e instanceof Error ? e.message : e);
+            }
           }
         }
         const mondayChanged = item.updatedAt !== link.itemUpdatedAt;

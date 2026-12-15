@@ -12,7 +12,8 @@ import { contactOfUser, ticketCompanyOf } from "../lib/clientTickets.ts";
 import { customUiOn, descendantsOf } from "../lib/customTicketUi.ts";
 import { defaultQueueKey } from "../lib/queues.ts";
 import { syncSoon } from "../lib/mondaySync/index.ts";
-import { SourceError, ticketSource, type NTicket, type TicketPatch } from "../lib/ticketSource.ts";
+import { isSmsNote, SourceError, ticketSource, type NTicket, type TicketPatch } from "../lib/ticketSource.ts";
+import { tellTechnicians } from "./portal.ts";
 import { isAlert, lookup } from "./tickets.ts";
 
 /**
@@ -23,6 +24,8 @@ import { isAlert, lookup } from "./tickets.ts";
  * delegate right) shows the company's.
  */
 const HIDDEN_STATUS = new Set(["merged", "transformed"]);
+/** A link to the item on Monday, only when it really points to monday.com (it is shown as a link to the client) */
+const mondayHref = (u: string | null | undefined) => (u && /^https:\/\/([a-z0-9-]+\.)*monday\.com\//i.test(u) ? u : null);
 const SHOWN_LIMIT = 100;
 
 const gridOnly: MiddlewareHandler<AppEnv> = async (c, next) => {
@@ -167,7 +170,7 @@ export const clientGridRoutes = new Hono<AppEnv>()
           priority: priorityOf(ctx, t.priority),
           status: statusOf(ctx, t.status),
           synced: Boolean(l),
-          mondayUrl: l?.url ?? null,
+          mondayUrl: mondayHref(l?.url),
           // AKAB works it: the client escalated it, AKAB took it, or one of our people has it
           escalated: Boolean(f?.esc || f?.akab || t.assignee),
           escalatedByClient: Boolean(f?.esc),
@@ -194,6 +197,55 @@ export const clientGridRoutes = new Hono<AppEnv>()
       .sort((x, y) => y.updatedAt.localeCompare(x.updatedAt));
     const pages = Math.max(1, Math.ceil(rows.length / size));
     return c.json({ items: rows.slice((page - 1) * size, page * size), total: rows.length, page: Math.min(page, pages), pages, size });
+  })
+
+  /**
+   * One ticket, opened over the list: only what was said to the client (description, public replies, the public text of
+   * time entries, files not internal), never an internal or system note, hours or money. Child companies included.
+   */
+  .get("/tickets/:id", async (c) => {
+    const a = auth(c);
+    const ctx = await ctxOf(a);
+    const t = await ticketOr404(ctx, c.req.param("id"));
+    const [flags] = await db().select({ akab: schema.tickets.akabTakenAt, esc: schema.tickets.escalatedToAkabAt }).from(schema.tickets).where(inArray(schema.tickets.id, [t.id]));
+    const [link] = await db().select({ url: schema.mondayLinks.url }).from(schema.mondayLinks).where(inArray(schema.mondayLinks.ticketId, [t.id]));
+    return c.json({
+      id: t.id,
+      number: t.number,
+      title: t.title,
+      description: t.description,
+      companyName: t.company.name,
+      source: t.source === "monday" ? "monday" : "portal",
+      contact: t.contact || null,
+      priority: priorityOf(ctx, t.priority),
+      status: statusOf(ctx, t.status),
+      synced: Boolean(link),
+      mondayUrl: mondayHref(link?.url),
+      escalated: Boolean(flags?.esc || flags?.akab || t.assignee),
+      createdAt: t.createdAt,
+      updatedAt: t.updatedAt,
+      dueAt: t.dueAt,
+      attachments: (t.attachments ?? []).filter((f) => !f.internal).map((f) => ({ id: f.id, name: f.name, size: f.size, at: f.at, author: f.author })),
+      activity: t.notes
+        .filter((n) => !n.internal && !n.system && n.text.trim() && !isSmsNote(n.text))
+        .map((n) => ({ id: n.id, author: n.author, at: n.at, text: n.text, work: n.kind === "time" }))
+        .sort((x, y) => x.at.localeCompare(y.at)),
+    });
+  })
+
+  /** An answer on the ticket (a public note in the person's name; a complete ticket is reopened) */
+  .post("/tickets/:id/comments", requirePermission("clientTickets.comment"), async (c) => {
+    const a = auth(c);
+    const { text } = await body(c, z.object({ text: z.string().trim().min(1).max(6000) }).strict());
+    limit(a, "comment", 60);
+    const ctx = await ctxOf(a);
+    const t = await ticketOr404(ctx, c.req.param("id"));
+    await run(() => ctx.src.addNote(t.id, { text, internal: false }, a));
+    await ctx.src.markNeedsAttention(t.id, { reopen: true }).catch(() => false);
+    await audit(a.user.id, "grid.ticket_comment", String(t.id));
+    await tellTechnicians(t, a, "comment", text);
+    void syncSoon(a.user.clientId!);
+    return c.json({ ok: true }, 201);
   })
 
   /** Name, priority, status: right in the list (clientTickets.edit) */

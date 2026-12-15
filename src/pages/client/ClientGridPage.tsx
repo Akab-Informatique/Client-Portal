@@ -3,18 +3,19 @@ import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowUpRight, Check, Link2, Plus, Search, Ticket } from "lucide-react";
+import { Check, Link2, Pencil, Plus, Search, Ticket } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Pager, pageSizeOf } from "@/components/Pager";
-import { ApiError, api } from "@/lib/api";
+import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { PageHeader, Pane, Segmented } from "./ui";
-import { TicketOverlay } from "./ClientTicketsPage";
+import { ChoiceSelect, HelpButton, useGridError, type Choice } from "./gridShared";
+import { GridTicketOverlay } from "./GridTicketOverlay";
+import { useCan } from "@/lib/session";
 
-type Choice = { key: string; label: string; kind: string };
 type Row = {
   id: number;
   number: string;
@@ -37,49 +38,9 @@ type Options = { canEdit: boolean; canAll: boolean; ownCompanyId: number; compan
 type Tab = "open" | "closed" | "all";
 const TABS: Tab[] = ["open", "closed", "all"];
 
-const KIND_TONE: Record<string, string> = {
-  complete: "border-emerald-500/40 text-emerald-400",
-  new: "border-sky-500/40 text-sky-400",
-  inProgress: "border-amber-500/40 text-amber-400",
-  waitingCustomer: "border-violet-500/40 text-violet-400",
-  waitingVendor: "border-violet-500/40 text-violet-400",
-  needsAttention: "border-red-500/40 text-red-400",
-  critical: "border-red-500/50 text-red-400",
-  high: "border-orange-500/50 text-orange-400",
-  medium: "border-amber-500/40 text-amber-400",
-  low: "border-emerald-500/40 text-emerald-400",
-};
-
-function useGridError() {
-  const { t } = useTranslation();
-  return (e: unknown) => {
-    const code = e instanceof ApiError ? e.message : "generic";
-    toast.error(t(`clientGrid.errors.${code}`, { defaultValue: t("clientGrid.errors.generic") }));
-  };
-}
-
-/** A select that saves as soon as it changes, coloured by the kind of its value */
-function ChoiceSelect({ value, options, disabled, onPick }: { value: Choice; options: Choice[]; disabled: boolean; onPick: (key: string) => void }) {
-  const list = options.some((o) => o.key === value.key) ? options : [value, ...options];
-  return (
-    <select
-      value={value.key}
-      disabled={disabled}
-      onChange={(e) => onPick(e.target.value)}
-      onClick={(e) => e.stopPropagation()}
-      className={cn("h-8 max-w-full rounded-md border bg-transparent px-2 text-xs font-medium outline-none focus:ring-1 focus:ring-primary", KIND_TONE[value.kind], disabled && "cursor-default appearance-none")}
-    >
-      {list.map((o) => (
-        <option key={o.key} value={o.key} className="bg-background text-foreground">
-          {o.label}
-        </option>
-      ))}
-    </select>
-  );
-}
-
 /** The ticket's name: click to change it, Enter or the check saves, Escape puts it back */
-function NameCell({ row, canEdit, onSave, onOpen }: { row: Row; canEdit: boolean; onSave: (title: string) => void; onOpen?: () => void }) {
+function NameCell({ row, canEdit, onSave }: { row: Row; canEdit: boolean; onSave: (title: string) => void }) {
+  const { t } = useTranslation();
   const [edit, setEdit] = useState(false);
   const [v, setV] = useState(row.title);
   useEffect(() => setV(row.title), [row.title]);
@@ -90,7 +51,7 @@ function NameCell({ row, canEdit, onSave, onOpen }: { row: Row; canEdit: boolean
       else setV(row.title);
     };
     return (
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
         <Input
           autoFocus
           value={v}
@@ -112,14 +73,22 @@ function NameCell({ row, canEdit, onSave, onOpen }: { row: Row; canEdit: boolean
     );
   }
   return (
-    <div className="flex min-w-0 items-center gap-2">
-      <span className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">{row.number}</span>
-      <button type="button" disabled={!canEdit} className={cn("min-w-0 truncate text-left text-sm font-medium", canEdit && "hover:text-primary")} title={row.title} onClick={() => setEdit(true)}>
+    <div className="group/name flex min-w-0 items-center gap-1.5">
+      <span className="min-w-0 truncate text-sm font-medium group-hover/row:text-primary" title={row.title}>
         {row.title}
-      </button>
-      {onOpen && (
-        <button type="button" className="shrink-0 text-muted-foreground hover:text-primary" onClick={onOpen}>
-          <ArrowUpRight className="size-3.5" />
+      </span>
+      {canEdit && (
+        <button
+          type="button"
+          aria-label={t("clientGrid.rename")}
+          title={t("clientGrid.rename")}
+          className="shrink-0 rounded p-1 text-muted-foreground opacity-0 transition hover:text-primary focus:opacity-100 group-hover/row:opacity-100"
+          onClick={(e) => {
+            e.stopPropagation();
+            setEdit(true);
+          }}
+        >
+          <Pencil className="size-3.5" />
         </button>
       )}
     </div>
@@ -212,6 +181,7 @@ export function ClientGridPage() {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const fail = useGridError();
+  const can = useCan();
   const [params, setParams] = useSearchParams();
   const set = (patch: Record<string, string | null>) =>
     setParams(
@@ -320,38 +290,50 @@ export function ClientGridPage() {
 
       <Pane className="overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[900px] text-sm">
+          <table className="w-full min-w-[1100px] text-sm">
             <thead className="border-b text-left text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
               <tr>
-                <th className="px-4 py-2.5">{t("clientGrid.cols.ticket")}</th>
-                {multi && <th className="px-3 py-2.5">{t("clientGrid.cols.company")}</th>}
+                <th className="w-px whitespace-nowrap px-4 py-2.5">{t("clientGrid.cols.number")}</th>
+                <th className="px-3 py-2.5">{t("clientGrid.cols.name")}</th>
+                <th className="px-3 py-2.5">{t("clientGrid.cols.company")}</th>
                 <th className="px-3 py-2.5">{t("clientGrid.cols.source")}</th>
+                <th className="px-3 py-2.5">{t("clientGrid.cols.contact")}</th>
                 <th className="px-3 py-2.5">{t("clientGrid.cols.priority")}</th>
                 <th className="px-3 py-2.5">{t("clientGrid.cols.status")}</th>
                 <th className="px-3 py-2.5">{t("clientGrid.cols.synced")}</th>
-                <th className="px-3 py-2.5">{t("clientGrid.cols.escalated")}</th>
+                <th className="w-px px-4 py-2.5 text-center">{t("clientGrid.cols.escalated")}</th>
               </tr>
             </thead>
             <tbody className="divide-y">
               {list.isLoading && (
                 <tr>
-                  <td colSpan={7} className="p-8 text-center text-muted-foreground">…</td>
+                  <td colSpan={9} className="p-8 text-center text-muted-foreground">…</td>
                 </tr>
               )}
               {!list.isLoading && items.length === 0 && (
                 <tr>
-                  <td colSpan={7} className="p-10 text-center text-muted-foreground">{t("clientGrid.empty")}</td>
+                  <td colSpan={9} className="p-10 text-center text-muted-foreground">{t("clientGrid.empty")}</td>
                 </tr>
               )}
               {items.map((r) => (
-                <tr key={r.id} className="hover:bg-muted/20">
-                  <td className="max-w-[28rem] px-4 py-2">
-                    <NameCell row={r} canEdit={canEdit} onSave={(title) => edit.mutate({ id: r.id, patch: { title } })} onOpen={r.companyId === o?.ownCompanyId ? () => set({ t: String(r.id) }) : undefined} />
+                <tr
+                  key={r.id}
+                  tabIndex={0}
+                  onClick={() => set({ t: String(r.id) })}
+                  onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && set({ t: String(r.id) })}
+                  className={cn("group/row cursor-pointer outline-none hover:bg-muted/20 focus-visible:bg-muted/30", openId === r.id && "bg-primary/5")}
+                >
+                  <td className="whitespace-nowrap px-4 py-2">
+                    <span className="rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-300">{r.number}</span>
                   </td>
-                  {multi && <td className="px-3 py-2 text-xs text-muted-foreground">{r.companyName}</td>}
+                  <td className="max-w-[26rem] px-3 py-2">
+                    <NameCell row={r} canEdit={canEdit} onSave={(title) => edit.mutate({ id: r.id, patch: { title } })} />
+                  </td>
+                  <td className="max-w-[14rem] truncate px-3 py-2 text-xs text-muted-foreground" title={r.companyName}>{r.companyName}</td>
                   <td className="px-3 py-2">
                     <span className={cn("rounded-full border px-2 py-0.5 text-xs", r.source === "monday" ? "border-fuchsia-500/40 text-fuchsia-400" : "border-primary/40 text-primary")}>{t(`clientGrid.source.${r.source}`)}</span>
                   </td>
+                  <td className="max-w-[12rem] truncate px-3 py-2 text-xs" title={r.contact ?? ""}>{r.contact ?? <span className="text-muted-foreground">{t("clientGrid.noContact")}</span>}</td>
                   <td className="px-3 py-2">
                     <ChoiceSelect value={r.priority} options={o?.priorities ?? []} disabled={!canEdit} onPick={(k) => edit.mutate({ id: r.id, patch: { priority: k } })} />
                   </td>
@@ -361,28 +343,20 @@ export function ClientGridPage() {
                   <td className="px-3 py-2">
                     {r.synced ? (
                       r.mondayUrl ? (
-                        <a href={r.mondayUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-emerald-400 hover:underline" title={t("clientGrid.synced")}>
+                        <a href={r.mondayUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-emerald-400 hover:underline" title={t("clientGrid.synced")}>
                           <Link2 className="size-3.5" /> {t("clientGrid.synced")}
                         </a>
                       ) : (
-                        <span className="inline-flex items-center gap-1 text-xs text-emerald-400">
+                        <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs text-emerald-400">
                           <Link2 className="size-3.5" /> {t("clientGrid.synced")}
                         </span>
                       )
                     ) : (
-                      <span className="text-xs text-muted-foreground">{t("clientGrid.notSynced")}</span>
+                      <span className="whitespace-nowrap text-xs text-muted-foreground">{t("clientGrid.notSynced")}</span>
                     )}
                   </td>
-                  <td className="px-3 py-2">
-                    {r.escalated ? (
-                      <span className="rounded-full border border-primary/50 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">{t("clientGrid.escalatedYes")}</span>
-                    ) : canEdit && r.status.kind !== "complete" ? (
-                      <Button size="sm" variant="outline" className="h-7 text-xs" disabled={escalate.isPending} onClick={() => window.confirm(t("clientGrid.escalateConfirm")) && escalate.mutate(r.id)}>
-                        {t("clientGrid.escalateBtn")}
-                      </Button>
-                    ) : (
-                      <span className="text-xs text-muted-foreground">{t("clientGrid.escalatedNo")}</span>
-                    )}
+                  <td className="px-4 py-2 text-center">
+                    <HelpButton escalated={r.escalated} canAsk={canEdit && r.status.kind !== "complete"} pending={escalate.isPending} onAsk={() => escalate.mutate(r.id)} />
                   </td>
                 </tr>
               ))}
@@ -393,7 +367,15 @@ export function ClientGridPage() {
       </Pane>
 
       {o && <NewTicketDialog open={creating} onClose={() => setCreating(false)} options={o} onCreated={() => void refresh()} />}
-      <TicketOverlay id={openId} onClose={() => set({ t: null })} contact={null} />
+      <GridTicketOverlay
+        id={openId}
+        onClose={() => set({ t: null })}
+        canEdit={canEdit}
+        canComment={can("clientTickets.comment")}
+        priorities={o?.priorities ?? []}
+        statuses={o?.statuses ?? []}
+        onChanged={() => void refresh()}
+      />
     </div>
   );
 }

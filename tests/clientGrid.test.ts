@@ -129,6 +129,22 @@ describe("custom ticket interface (client grid)", () => {
     // another person of a child company never reaches the parent's tickets
     expect((await call("PATCH", `/api/portal/grid/tickets/${t2}`, { cookie: childUser, body: { title: "piraté" } })).status).toBe(404);
     expect((await call("GET", "/api/portal/grid/tickets", { cookie: childUser })).json.items.some((r: any) => r.id === t2)).toBe(false);
+
+    // opened over the list: only what was said to the client; another company's person gets 404
+    const src = await ticketSource({ all: true });
+    await src.addNote(t2, { text: "Note interne secrète", internal: true }, { user: { id: "x", name: "Tech" }, realUser: { id: "x", name: "Tech" } } as never);
+    await db().insert(schema.mondayLinks).values({ clientId: parent, boardId: "b", itemId: "evil", ticketId: t2, itemUpdatedAt: "", ticketHash: "", url: "javascript:alert(1)" });
+    const open = await call("GET", `/api/portal/grid/tickets/${t2}`, { cookie: parentUser });
+    expect(open.status).toBe(200);
+    expect(open.json).toMatchObject({ id: t2, title: "Courriel lent", companyName: "Corporation Icodev Inc", source: "portal", escalated: true, synced: true, mondayUrl: null });
+    expect(JSON.stringify(open.json)).not.toContain("Note interne secrète");
+    expect(open.json.activity.some((n: any) => /Escaladé à AKAB/.test(n.text))).toBe(true);
+    expect((await call("GET", `/api/portal/grid/tickets/${t2}`, { cookie: childUser })).status).toBe(404);
+    expect((await call("GET", "/api/portal/grid/tickets/abc", { cookie: parentUser })).status).toBe(404);
+    // an answer from the overlay: a public note in the person's name
+    expect((await call("POST", `/api/portal/grid/tickets/${t2}/comments`, { cookie: parentUser, body: { text: "Toujours lent ce matin" } })).status).toBe(201);
+    expect((await call("GET", `/api/portal/grid/tickets/${t2}`, { cookie: parentUser })).json.activity.some((n: any) => n.text === "Toujours lent ce matin")).toBe(true);
+    expect((await call("POST", `/api/portal/grid/tickets/${t2}/comments`, { cookie: childUser, body: { text: "x" } })).status).toBe(404);
   });
 });
 

@@ -86,7 +86,7 @@ export const icodevHandler: MondayHandler = {
     { key: "time", direction: "none" },
     { key: "files", direction: "none" },
     { key: "assignee", direction: "none" },
-    { key: "contact", direction: "none" },
+    { key: "contact", direction: "onCreate" }, // the requester's email → the company contact with it
     { key: "checklist", direction: "none" },
   ],
   // the whole history comes over, 100 tickets at a time

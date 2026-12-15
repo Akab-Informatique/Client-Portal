@@ -377,7 +377,7 @@ async function run<T>(fn: () => Promise<T>): Promise<T> {
  * The client wrote, sent a file or asked for an escalation: the ticket's
  * technicians are told; nobody on it (or an escalation) → the dispatchers too.
  */
-async function tellTechnicians(t: NTicket, a: AuthContext, kind: "comment" | "file" | "escalation", text: string, dispatchers = false) {
+export async function tellTechnicians(t: NTicket, a: AuthContext, kind: "comment" | "file" | "escalation", text: string, dispatchers = false) {
   // a self-managed client's ticket that AKAB has not taken: our team is not told
   if (await isTicketHidden(t.id)) {
     // a self-managed company's own delegates work it (the author is left out), unless staff hid it from them
