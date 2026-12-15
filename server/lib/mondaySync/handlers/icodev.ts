@@ -138,7 +138,7 @@ export const icodevHandler: MondayHandler = {
     if (long && ticket.description) values[long.id] = { text: ticket.description.slice(0, 2000) };
     const prio = col(/priorit/, "status");
     if (prio) {
-      const want = ticket.priority;
+      const want = ctx.priorities?.find((p) => p.value === ticket.priority)?.kind ?? ticket.priority;
       const pick = (re: RegExp) => prio.labels.find((l) => re.test(norm(l)));
       const label = /critical|urgent/.test(norm(want)) ? pick(/(urgent|critique|critical)/) : /high|haute/.test(norm(want)) ? pick(/(haute|high|eleve)/) : /low|basse/.test(norm(want)) ? pick(/(basse|low|faible)/) : pick(/(moyenne|medium|normal)/);
       if (label) values[prio.id] = { label };

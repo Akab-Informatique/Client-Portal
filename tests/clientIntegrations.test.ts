@@ -7,7 +7,7 @@ delete process.env.REQUIRE_MFA;
 const { initDb, db, schema } = await import("../server/db/index.ts");
 const { seed } = await import("../server/db/seed.ts");
 const { createApp } = await import("../server/app.ts");
-const { eq } = await import("drizzle-orm");
+const { and, eq } = await import("drizzle-orm");
 const { resetRateLimit } = await import("../server/lib/http.ts");
 
 let app: ReturnType<typeof createApp>;
@@ -835,5 +835,54 @@ describe("Monday: a board whose groups are its statuses", () => {
     expect(icodevHandler.toPatch!(item, ticket, ctx)).toEqual({ status: "p" });
     // the ticket is closed here → the item moves to the closed group
     expect(icodevHandler.toMonday!({ title: "Sage", status: "c" } as any, item, ctx)).toMatchObject({ moveToGroup: "g3" });
+  });
+});
+
+describe("Monday: priorities kept under other values", () => {
+  it("a portal whose priorities are « 1 », « 2 »… still gets the Monday items as tickets (no invalid_value)", async () => {
+    const { setMondayHandlers, syncClient } = await import("../server/lib/mondaySync/index.ts");
+    const { ticketSource, sourceOptions } = await import("../server/lib/ticketSource.ts");
+    const { resetTicketMode } = await import("../server/lib/localTickets.ts");
+    const [prev] = await db().select().from(schema.integrations).where(eq(schema.integrations.provider, "tickets"));
+    const base = await sourceOptions();
+    const options = {
+      ...base,
+      priorities: [
+        { value: "1", label: "Critique", kind: "critical" as const },
+        { value: "2", label: "Haute", kind: "high" as const },
+        { value: "3", label: "Moyenne", kind: "medium" as const },
+        { value: "4", label: "Basse", kind: "low" as const },
+      ],
+    };
+    await db().insert(schema.integrations).values({ provider: "tickets", enabled: true, config: { mode: "local", options } }).onConflictDoUpdate({ target: schema.integrations.provider, set: { enabled: true, config: { mode: "local", options } } });
+    resetTicketMode();
+    await db().update(schema.clients).set({ autotaskId: 9_300_777, active: true }).where(eq(schema.clients.id, clientB));
+    const items = [{ id: "77", name: "Sage Deva6 Alliancis", updated_at: "2026-12-01T10:00:00Z", url: "https://x.monday.com/boards/7/pulses/77", column_values: [] }];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: any, init: any) => {
+      if (!String(url).startsWith("https://api.monday.com/")) return realFetch(url, init);
+      const { query } = JSON.parse(init.body);
+      const ok = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200 });
+      if (/boards\(ids/.test(query)) return ok({ boards: [{ items_page: { cursor: null, items } }] });
+      return ok({});
+    }) as typeof fetch;
+    try {
+      setMondayHandlers([{ match: (c) => c.id === clientB, boards: ["7"], toTicket: (item) => ({ title: item.name, description: "", contactId: null, assigneeId: null, priority: "high", dueDate: "2026-12-20" }) }]);
+      await call("PUT", `/api/admin/client-integrations/clients/${clientB}/monday`, { cookie: admin, body: { assigned: true } });
+      await call("PUT", `/api/admin/client-integrations/clients/${clientB}/monday/setup`, { cookie: admin, body: { values: { apiToken: "TOK" }, enabled: true } });
+      const counts = await syncClient(clientB);
+      expect(counts).toMatchObject({ created: 1, errors: 0 });
+      const [link] = await db().select().from(schema.mondayLinks).where(and(eq(schema.mondayLinks.clientId, clientB), eq(schema.mondayLinks.itemId, "77")));
+      const t = (await (await ticketSource({ all: true })).get(link!.ticketId))!;
+      expect(t.priority).toBe("2");
+      expect(t.source).toBe("monday");
+    } finally {
+      globalThis.fetch = realFetch;
+      setMondayHandlers([]);
+      await call("PUT", `/api/admin/client-integrations/clients/${clientB}/monday`, { cookie: admin, body: { assigned: false } });
+      if (prev) await db().update(schema.integrations).set({ enabled: prev.enabled, config: prev.config }).where(eq(schema.integrations.provider, "tickets"));
+      else await db().delete(schema.integrations).where(eq(schema.integrations.provider, "tickets"));
+      resetTicketMode();
+    }
   });
 });

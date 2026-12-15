@@ -1,7 +1,7 @@
-import type { Choice, NewTicket, NTicket, StatusKind, TicketPatch } from "../ticketSource.ts";
+import type { Choice, NewTicket, NTicket, PriorityKind, StatusKind, TicketPatch } from "../ticketSource.ts";
 
 /** What the portal tells a handler about itself (its ticket statuses) */
-export type SyncCtx = { statuses: Choice<StatusKind>[] };
+export type SyncCtx = { statuses: Choice<StatusKind>[]; /** the portal's priorities: a value may be « 1 », its kind says critical / high / medium / low */ priorities?: Choice<PriorityKind>[] };
 
 /** A Monday item as the handlers see it: its columns by id, each with the title, type and the text Monday shows. */
 export type MondayItem = {

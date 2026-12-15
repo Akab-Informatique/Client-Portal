@@ -130,7 +130,11 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
   const [settings] = await db().select({ syncFrom: schema.mondaySyncState.syncFrom, pushPortal: schema.mondaySyncState.pushPortal }).from(schema.mondaySyncState).where(eq(schema.mondaySyncState.clientId, clientId));
   const syncFrom = settings?.syncFrom ?? null;
 
-  const ctx = { statuses: (await src.options()).statuses };
+  const opts = await src.options();
+  const ctx = { statuses: opts.statuses, priorities: opts.priorities };
+  // a handler speaks of priorities by kind (critical, high, medium, low); the portal may keep other values (« 1 », « 2 »…)
+  const priorityValue = (p: string) =>
+    (opts.priorities.find((x) => x.value === p) ?? opts.priorities.find((x) => x.kind === p) ?? opts.priorities.find((x) => x.kind === "medium") ?? opts.priorities[0])?.value ?? p;
   const boardIds = [...handler.boards];
   if (handler.boardNames?.length) {
     const want = new Set(handler.boardNames.map(norm));
@@ -169,16 +173,17 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
           const target = hint ? kids.find((k) => k.companyId != null && norm(k.name).includes(norm(hint))) : undefined;
           let made: { id: number; number: string };
           try {
-            made = await src.createSystem({ ...draft, companyId: target?.companyId ?? client.companyId, source: SOURCE, queue: "" });
+            made = await src.createSystem({ ...draft, priority: priorityValue(draft.priority), companyId: target?.companyId ?? client.companyId, source: SOURCE, queue: "" });
           } catch (e) {
             // a child company the ticket system does not know (inactive…): the parent keeps the ticket
-            if (target && e instanceof Error && /invalid_company/.test(e.message)) made = await src.createSystem({ ...draft, companyId: client.companyId, source: SOURCE, queue: "" });
+            if (target && e instanceof Error && /invalid_company/.test(e.message)) made = await src.createSystem({ ...draft, priority: priorityValue(draft.priority), companyId: client.companyId, source: SOURCE, queue: "" });
             else throw e;
           }
           creates++;
           // what the item already says (a closed request comes over closed)
           const first = await src.get(made.id);
           const patch0 = first ? (handler.toPatch?.(item, first, ctx) ?? null) : null;
+          if (patch0?.priority) patch0.priority = priorityValue(patch0.priority);
           if (patch0 && Object.keys(patch0).length) await src.update(made.id, patch0, SYSTEM);
           const t = await src.get(made.id);
           await db().insert(schema.mondayLinks).values({ clientId, boardId, itemId: item.id, ticketId: made.id, itemUpdatedAt: item.updatedAt, ticketHash: t ? hashOf(t) : "", url: item.url });
@@ -205,6 +210,7 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
           if (push) counts.toMonday++;
         } else {
           const patch = handler.toPatch?.(item, t, ctx) ?? null;
+          if (patch?.priority) patch.priority = priorityValue(patch.priority);
           if (patch && Object.keys(patch).length) await src.update(t.id, patch, SYSTEM);
           const fresh = patch ? await src.get(t.id) : t;
           await db().update(schema.mondayLinks).set({ itemUpdatedAt: item.updatedAt, ticketHash: fresh ? hashOf(fresh) : link.ticketHash, syncedAt: new Date(), url: item.url }).where(linkWhere(clientId, boardId, item.id));

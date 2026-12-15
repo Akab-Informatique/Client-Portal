@@ -8,6 +8,13 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-14.monday-priority",
+    date: "2026-12-14",
+    sections: [{ fr: "Monday → portail", en: "Monday → portal", items: [
+      { fr: "Correction : les éléments Monday échouaient avec « invalid_value » et aucun billet n'arrivait, parce que la priorité était envoyée sous un nom (« medium ») que la liste des priorités du portail ne garde pas. La synchro prend maintenant la priorité du portail du même genre (critique, haute, moyenne, basse).", en: "Fix: Monday items failed with « invalid_value » and no ticket came in, because the priority was sent under a name (« medium ») the portal's priority list does not keep. The sync now uses the portal priority of the same kind (critical, high, medium, low)." },
+    ] }],
+  },
+  {
     id: "2026-12-14.grid5",
     date: "2026-12-14",
     sections: [{ fr: "Monday → portail", en: "Monday → portal", items: [
