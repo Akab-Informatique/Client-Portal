@@ -166,6 +166,10 @@ describe("custom ticket interface (client grid)", () => {
       expect((await call("POST", `/api/portal/grid/tickets/${id}/comments`, { cookie: parentUser, body: { text: "x", others: ["pas-un-courriel"] } })).status).toBe(400);
       const open = (await call("GET", `/api/portal/grid/tickets/${id}`, { cookie: parentUser })).json;
       expect(open.activity.find((n: any) => n.text === "J'ai redémarré le routeur")).toMatchObject({ workedMinutes: 25 });
+      // the company's own people's time is a note only: no time entry, no timesheet row, nothing to bill
+      expect(await db().select().from(schema.ticketTimeEntries).where(eq(schema.ticketTimeEntries.ticketId, id))).toEqual([]);
+      expect(await db().select().from(schema.timesheetEntries).where(eq(schema.timesheetEntries.ticketId, id))).toEqual([]);
+      expect((await db().select().from(schema.billingItems)).some((b) => String(b.sourceId).includes(String(id)))).toBe(false);
       // files: added, listed, downloaded; an internal file is never listed nor served
       const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex").toString("base64");
       const up = await call("POST", `/api/portal/grid/tickets/${id}/attachments`, { cookie: parentUser, body: { name: "capture.png", contentType: "image/png", data: png } });
