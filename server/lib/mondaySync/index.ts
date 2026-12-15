@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db, schema } from "../../db/index.ts";
 import { audit } from "../audit.ts";
 import type { AuthContext } from "../auth.ts";
@@ -9,7 +9,8 @@ import { isAlert, lookup } from "../../routes/tickets.ts";
 import { isSmsNote } from "../ticketSource.ts";
 import { addUpdate, boardColumns, itemUpdates, boardGroups, boardItems, changeColumns, columnLabels, createItem, itemUpdatedAt, listBoards, moveToGroup } from "./api.ts";
 import { HANDLERS } from "./handlers/index.ts";
-import type { MondayHandler } from "./types.ts";
+import type { MondayHandler, MondayItem } from "./types.ts";
+import { moveTicketClient } from "../ticketClient.ts";
 
 /** Handlers can be replaced in tests */
 let handlers: MondayHandler[] = HANDLERS;
@@ -29,7 +30,7 @@ const hashOf = (t: { title: string; status: string; priority: string; assignee: 
     .digest("hex")
     .slice(0, 24);
 
-export type PassCounts = { /** closed items older than the start day, left on Monday */ beforeStart?: number; notesToMonday?: number; notesToPortal?: number; /** the first error message of the pass (shown under the counts) */ firstError?: string; /** portal tickets sent to Monday as new items */ pushed?: number; items: number; created: number; toTicket: number; toMonday: number; skipped: number; errors: number; /** boards found by the handler */ boards?: number };
+export type PassCounts = { /** linked tickets moved from the parent to the company their item belongs to */ companyFixed?: number; /** closed items older than the start day, left on Monday */ beforeStart?: number; notesToMonday?: number; notesToPortal?: number; /** the first error message of the pass (shown under the counts) */ firstError?: string; /** portal tickets sent to Monday as new items */ pushed?: number; items: number; created: number; toTicket: number; toMonday: number; skipped: number; errors: number; /** boards found by the handler */ boards?: number };
 
 async function clientOf(clientId: string) {
   const [c] = await db().select({ id: schema.clients.id, name: schema.clients.name, companyId: schema.clients.autotaskId }).from(schema.clients).where(eq(schema.clients.id, clientId));
@@ -111,6 +112,53 @@ async function syncNotes(token: string, clientId: string, src: Awaited<ReturnTyp
   }
 }
 
+/**
+ * Which company an item goes to: the company the item names (its company column), else the company of the requester's
+ * email domain (the handler's own table, then the companies whose contacts use that domain), else the matched client.
+ * Only the matched client and its children are ever picked.
+ */
+async function companyChooser(handler: MondayHandler, client: { id: string; name: string; companyId: number }, kids: { id: string; name: string; companyId: number | null }[]) {
+  const all = [{ id: client.id, name: client.name, companyId: client.companyId as number | null }, ...kids].filter((c): c is { id: string; name: string; companyId: number } => c.companyId != null);
+  const byName = (re: RegExp) => all.find((c) => re.test(norm(c.name)) || re.test(norm(c.name).replace(/ /g, "")));
+  // email domain → company, from the contacts of these companies (only a domain used by ONE of them counts)
+  const contacts = await db().select({ clientId: schema.clientContacts.clientId, email: schema.clientContacts.email }).from(schema.clientContacts).where(inArray(schema.clientContacts.clientId, all.map((c) => c.id)));
+  const owners = new Map<string, Set<number>>();
+  for (const r of contacts) {
+    const dom = domainOf(r.email);
+    const co = all.find((c) => c.id === r.clientId);
+    if (!dom || !co) continue;
+    if (!owners.has(dom)) owners.set(dom, new Set());
+    owners.get(dom)!.add(co.companyId);
+  }
+  return (item: MondayItem): number => {
+    const hint = handler.companyHint?.(item);
+    if (hint) {
+      const h = norm(hint);
+      const k = h ? all.find((c) => norm(c.name).includes(h) || h.includes(norm(c.name))) : undefined;
+      if (k) return k.companyId;
+      // a short form of the name (« Loca6 » for « Locas6 »): the same patterns as the domains
+      for (const re of Object.values(handler.domainCompanies ?? {})) {
+        const named = re.test(h.replace(/ /g, "")) ? byName(re) : undefined;
+        if (named) return named.companyId;
+      }
+    }
+    const dom = domainOf(handler.requesterEmail?.(item) ?? item.creatorEmail ?? null);
+    if (dom) {
+      const re = handler.domainCompanies?.[dom];
+      const named = re ? byName(re) : undefined;
+      if (named) return named.companyId;
+      const o = owners.get(dom);
+      if (o?.size === 1) return [...o][0]!;
+    }
+    return client.companyId;
+  };
+}
+
+const domainOf = (email: string | null | undefined) => {
+  const m = /@([a-z0-9.-]+\.[a-z]{2,})\s*$/i.exec((email ?? "").trim());
+  return m ? m[1]!.toLowerCase() : null;
+};
+
 /** One pass for one client: new items become tickets, changes go both ways. */
 export async function syncClient(clientId: string): Promise<PassCounts> {
   const client = await clientOf(clientId);
@@ -142,6 +190,7 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
   }
   counts.boards = boardIds.length;
   let creates = 0;
+  const companyFor = await companyChooser(handler, client as { id: string; name: string; companyId: number }, kids);
   const changedItems = new Set<string>();
 
   for (const boardId of boardIds) {
@@ -169,8 +218,8 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
             counts.skipped++;
             continue;
           }
-          const hint = handler.companyHint?.(item);
-          const target = hint ? kids.find((k) => k.companyId != null && norm(k.name).includes(norm(hint))) : undefined;
+          const companyId = companyFor(item);
+          const target = companyId !== client.companyId ? { companyId } : undefined;
           let made: { id: number; number: string };
           try {
             made = await src.createSystem({ ...draft, priority: priorityValue(draft.priority), companyId: target?.companyId ?? client.companyId, source: SOURCE, queue: "" });
@@ -190,10 +239,26 @@ export async function syncClient(clientId: string): Promise<PassCounts> {
           counts.created++;
           continue;
         }
-        const t = await src.get(link.ticketId);
+        let t = await src.get(link.ticketId);
         if (!t) {
           counts.skipped++;
           continue;
+        }
+        // a ticket left on the parent while the item belongs to a child (made before the item named it, or before the
+        // domain rule): it goes to the right company once. A ticket someone put on a child is never touched.
+        const want = companyFor(item);
+        if (t.company.id === client.companyId && want !== client.companyId) {
+          try {
+            await src.update(t.id, { companyId: want }, SYSTEM);
+            await moveTicketClient(t.id, want);
+            await audit(null, "monday.ticket_company_fixed", String(t.id), { number: t.number, from: client.companyId, to: want });
+            counts.companyFixed = (counts.companyFixed ?? 0) + 1;
+            t = (await src.get(t.id)) ?? t;
+            await db().update(schema.mondayLinks).set({ ticketHash: hashOf(t) }).where(linkWhere(clientId, boardId, item.id));
+            link.ticketHash = hashOf(t);
+          } catch (e) {
+            console.warn("[monday] company of ticket", t.id, e instanceof Error ? e.message : e);
+          }
         }
         const mondayChanged = item.updatedAt !== link.itemUpdatedAt;
         const ticketChanged = hashOf(t) !== link.ticketHash;

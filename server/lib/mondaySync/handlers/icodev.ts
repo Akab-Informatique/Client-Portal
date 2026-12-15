@@ -79,7 +79,7 @@ export const icodevHandler: MondayHandler = {
     { key: "status", direction: "both" },
     { key: "priority", direction: "onCreate" },
     { key: "due", direction: "onCreate" },
-    { key: "company", direction: "onCreate" },
+    { key: "company", direction: "onCreate" }, // the company column, else the requester's email domain
     { key: "description", direction: "onCreate" },
     { key: "notes", direction: "both" },
     { key: "internalNotes", direction: "none" },
@@ -95,6 +95,28 @@ export const icodevHandler: MondayHandler = {
   companyHint(item) {
     const col = find(item, /(entreprise|compagnie|company|client|societe)/);
     return col?.[1].text?.trim() || null;
+  },
+  // no company named on the item: the domain of the person who asked says which one
+  domainCompanies: {
+    "icodev.co": /icodev/,
+    "loca6.com": /locas?6/,
+    "deva6.com": /deva6/,
+  },
+  requesterEmail(item) {
+    const EMAIL = /[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i;
+    const cols = Object.values(item.columns);
+    // an email column first, then a column that says who asked, then any text holding an address
+    for (const c of cols.filter((c) => c.type === "email")) {
+      const v = (c.value as { email?: string } | null)?.email ?? c.text;
+      const m = v ? EMAIL.exec(v) : null;
+      if (m) return m[0];
+    }
+    const asked = cols.filter((c) => /(demand|requer|request|courriel|email|e mail|contact)/.test(norm(c.title)));
+    for (const c of [...asked, ...cols]) {
+      const m = c.text ? EMAIL.exec(c.text) : null;
+      if (m) return m[0];
+    }
+    return item.creatorEmail ?? null;
   },
   toTicket(item) {
     if (!isSupportTi(item)) return null;

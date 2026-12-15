@@ -886,3 +886,71 @@ describe("Monday: priorities kept under other values", () => {
     }
   });
 });
+
+describe("Monday: the company of a ticket", () => {
+  it("takes the company the item names, else the requester's email domain, else the parent; a ticket left on the parent moves once", async () => {
+    const { setMondayHandlers, syncClient } = await import("../server/lib/mondaySync/index.ts");
+    const { ticketSource } = await import("../server/lib/ticketSource.ts");
+    const { resetTicketMode } = await import("../server/lib/localTickets.ts");
+    const { icodevHandler } = await import("../server/lib/mondaySync/handlers/icodev.ts");
+    const [prev] = await db().select().from(schema.integrations).where(eq(schema.integrations.provider, "tickets"));
+    await db().insert(schema.integrations).values({ provider: "tickets", enabled: true, config: { mode: "local" } }).onConflictDoUpdate({ target: schema.integrations.provider, set: { enabled: true, config: { mode: "local" } } });
+    resetTicketMode();
+    const [parent] = await db().insert(schema.clients).values({ name: "Corporation Icodev Test", autotaskId: 9_400_001 }).returning();
+    const [loca] = await db().insert(schema.clients).values({ name: "Gestion immobilières Locas6", autotaskId: 9_400_002, parentId: parent!.id }).returning();
+    const [deva] = await db().insert(schema.clients).values({ name: "Développement Deva6", autotaskId: 9_400_003, parentId: parent!.id }).returning();
+    const [other] = await db().insert(schema.clients).values({ name: "Autre Filiale", autotaskId: 9_400_004, parentId: parent!.id }).returning();
+    await db().insert(schema.clientContacts).values({ clientId: other!.id, firstName: "Al", lastName: "Autre", email: "al@autre-filiale.example" });
+    const col = (title: string, type: string, text: string | null, value: string | null = null) => ({ id: title, type, text, value, column: { title } });
+    let items: any[] = [
+      { id: "a0", name: "Nom court", updated_at: "1", creator: { email: "x@deva6.com" }, column_values: [col("Compagnie", "text", "Loca6")] },
+      { id: "a1", name: "Nommée Deva6", updated_at: "1", column_values: [col("Entreprise", "text", "Développement Deva6"), col("Courriel", "email", "x@loca6.com", JSON.stringify({ email: "x@loca6.com", text: "x" }))] },
+      { id: "a2", name: "Par domaine Loca6", updated_at: "1", column_values: [col("Courriel", "email", "marie@loca6.com", JSON.stringify({ email: "marie@loca6.com", text: "Marie" }))] },
+      { id: "a3", name: "Par créateur Deva6", updated_at: "1", creator: { email: "paul@DEVA6.com" }, column_values: [] },
+      { id: "a4", name: "Domaine Icodev", updated_at: "1", creator: { email: "bob@icodev.co" }, column_values: [] },
+      { id: "a5", name: "Domaine d'un contact", updated_at: "1", creator: { email: "zoe@autre-filiale.example" }, column_values: [] },
+      { id: "a6", name: "Inconnu", updated_at: "1", creator: { email: "x@gmail.com" }, column_values: [] },
+    ];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (url: any, init: any) => {
+      if (!String(url).startsWith("https://api.monday.com/")) return realFetch(url, init);
+      const { query } = JSON.parse(init.body);
+      const ok = (data: unknown) => new Response(JSON.stringify({ data }), { status: 200 });
+      if (/boards\(ids/.test(query)) return ok({ boards: [{ items_page: { cursor: null, items } }] });
+      return ok({});
+    }) as typeof fetch;
+    try {
+      setMondayHandlers([{ ...icodevHandler, match: (c) => c.id === parent!.id, boards: ["9"], boardNames: undefined, syncNotes: false, toTicket: (item) => ({ title: item.name, description: "", contactId: null, assigneeId: null, priority: "medium", dueDate: "2026-12-20" }), toPatch: () => null, toMonday: () => null }]);
+      await call("PUT", `/api/admin/client-integrations/clients/${parent!.id}/monday`, { cookie: admin, body: { assigned: true } });
+      await call("PUT", `/api/admin/client-integrations/clients/${parent!.id}/monday/setup`, { cookie: admin, body: { values: { apiToken: "TOK" }, enabled: true } });
+      expect(await syncClient(parent!.id)).toMatchObject({ created: 7, errors: 0 });
+      const src = await ticketSource({ all: true });
+      const links = await db().select().from(schema.mondayLinks).where(eq(schema.mondayLinks.clientId, parent!.id));
+      const companyOf = async (itemId: string) => (await src.get(links.find((l) => l.itemId === itemId)!.ticketId))!.company.id;
+      expect(await companyOf("a0")).toBe(9_400_002); // « Loca6 » on the item = Locas6
+      expect(await companyOf("a1")).toBe(9_400_003); // named on the item, wins over the domain
+      expect(await companyOf("a2")).toBe(9_400_002); // loca6.com
+      expect(await companyOf("a3")).toBe(9_400_003); // deva6.com, any case
+      expect(await companyOf("a4")).toBe(9_400_001); // icodev.co = the parent
+      expect(await companyOf("a5")).toBe(9_400_004); // a domain used by one company's contacts
+      expect(await companyOf("a6")).toBe(9_400_001); // unknown: the parent
+
+      // a ticket left on the parent goes to the right company once the item says it; one put on a child is left alone
+      const t6 = links.find((l) => l.itemId === "a6")!.ticketId;
+      const t2 = links.find((l) => l.itemId === "a2")!.ticketId;
+      await src.update(t2, { companyId: 9_400_004 }, {} as never);
+      items = items.map((i) => (i.id === "a6" ? { ...i, creator: { email: "x@loca6.com" } } : i.id === "a2" ? { ...i, updated_at: "2" } : i));
+      expect(await syncClient(parent!.id)).toMatchObject({ companyFixed: 1, errors: 0 });
+      expect((await src.get(t6))!.company.id).toBe(9_400_002);
+      expect((await src.get(t2))!.company.id).toBe(9_400_004);
+    } finally {
+      globalThis.fetch = realFetch;
+      setMondayHandlers([]);
+      if (prev) await db().update(schema.integrations).set({ enabled: prev.enabled, config: prev.config }).where(eq(schema.integrations.provider, "tickets"));
+      else await db().delete(schema.integrations).where(eq(schema.integrations.provider, "tickets"));
+      resetTicketMode();
+    }
+    void loca;
+    void deva;
+  });
+});

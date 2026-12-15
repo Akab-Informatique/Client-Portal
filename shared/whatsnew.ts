@@ -8,6 +8,14 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-14.monday-company",
+    date: "2026-12-14",
+    sections: [{ fr: "Monday → portail", en: "Monday → portal", items: [
+      { fr: "Un billet Monday va à la bonne entreprise : celle nommée sur l'élément, sinon celle du domaine courriel de la personne qui demande (@icodev.co = Corporation Icodev, @loca6.com = Gestion immobilières Locas6, @deva6.com = Développement Deva6, ou l'entreprise dont les contacts utilisent ce domaine), sinon la maison mère.", en: "A Monday ticket goes to the right company: the one named on the item, else the one of the requester's email domain (@icodev.co = Corporation Icodev, @loca6.com = Locas6, @deva6.com = Deva6, or the company whose contacts use that domain), else the parent." },
+      { fr: "Un billet déjà créé et resté sur la maison mère est déplacé une fois vers la bonne entreprise; un billet qu'un technicien a mis sur une filiale n'est jamais touché.", en: "A ticket already made and left on the parent is moved once to the right company; a ticket a technician put on a child company is never touched." },
+    ] }],
+  },
+  {
     id: "2026-12-14.monday-priority",
     date: "2026-12-14",
     sections: [{ fr: "Monday → portail", en: "Monday → portal", items: [

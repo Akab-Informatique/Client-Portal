@@ -19,8 +19,8 @@ export async function mondayCall<T = Record<string, any>>(token: string, query: 
   return j.data as T;
 }
 
-const ITEM = `id name created_at updated_at url group { id title } column_values { id type text value column { title } }`;
-type RawItem = { created_at?: string; group?: { id: string; title: string } | null; id: string; name: string; updated_at: string; url?: string; column_values: { id: string; type: string; text: string | null; value: string | null; column?: { title?: string } }[] };
+const ITEM = `id name created_at updated_at url creator { email } group { id title } column_values { id type text value column { title } }`;
+type RawItem = { creator?: { email?: string | null } | null; created_at?: string; group?: { id: string; title: string } | null; id: string; name: string; updated_at: string; url?: string; column_values: { id: string; type: string; text: string | null; value: string | null; column?: { title?: string } }[] };
 
 const shape = (boardId: string, r: RawItem): MondayItem => ({
   id: String(r.id),
@@ -28,6 +28,7 @@ const shape = (boardId: string, r: RawItem): MondayItem => ({
   name: r.name,
   updatedAt: r.updated_at,
   createdAt: r.created_at ?? "",
+  creatorEmail: r.creator?.email ?? null,
   url: r.url ?? null,
   group: r.group ? { id: String(r.group.id), title: String(r.group.title) } : null,
   columns: Object.fromEntries(

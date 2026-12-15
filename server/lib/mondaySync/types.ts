@@ -10,6 +10,8 @@ export type MondayItem = {
   name: string;
   /** When the item was made on Monday (ISO), "" when unknown */
   createdAt?: string;
+  /** The email of the Monday user who made the item (null when Monday does not say) */
+  creatorEmail?: string | null;
   updatedAt: string;
   url: string | null;
   /** The group (section) of the board the item is in */
@@ -49,6 +51,10 @@ export interface MondayHandler {
   boardNames?: string[];
   /** The company (a child of the matched client, by name) an item belongs to; none = the matched client itself */
   companyHint?(item: MondayItem): string | null;
+  /** The email of the person who asked (to find the company by its domain when the item names none) */
+  requesterEmail?(item: MondayItem): string | null;
+  /** Email domain → the company it belongs to (tested on the names of the matched client and its children, accents and case ignored) */
+  domainCompanies?: Record<string, RegExp>;
   /** Items read per board (500 by default) and tickets made per pass (100 by default: a big history comes over in several passes) */
   maxItems?: number;
   maxCreates?: number;
