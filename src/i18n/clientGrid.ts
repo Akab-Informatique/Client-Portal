@@ -17,6 +17,12 @@ export const fr = {
     noContact: "—",
     help: "Demander l'aide d'AKAB",
     helpEscalated: "Escaladé à AKAB : AKAB travaille ce billet",
+    escalateNow: "Escalader à AKAB",
+    escalatedBadge: "Escaladé à AKAB",
+    timer: { label: "Temps sur ce billet", pause: "Pause", resume: "Reprendre", reset: "Remettre à zéro" },
+    tabs2: { conversation: "Conversation", files: "Pièces jointes" },
+    files: { add: "Ajouter un fichier", drop: "Glissez des fichiers ici", none: "Aucune pièce jointe.", tooBig: "{{name}} dépasse 5 Mo.", added: "Fichier ajouté.", from: { email_in: "Reçu par courriel", email_out: "Envoyé par courriel", upload: "Ajouté", portal: "Ajouté au portail" } },
+    replyBox: { time: "Temps", timeHint: "h:mm, pris du minuteur", emailContact: "Envoyer par courriel à {{name}} ({{email}})", noContactEmail: "Le demandeur n'a pas de courriel : la réponse reste dans le portail.", others: "Autres destinataires", othersPlaceholder: "courriel@exemple.com puis Entrée", attach: "Joindre", emailedTo: "Envoyé par courriel à {{to}}.", emailFailed: "Le courriel n'a pas pu partir à {{to}}.", badEmail: "Adresse courriel invalide." },
     overlay: { close: "Fermer", description: "Description", noDescription: "Aucune description.", conversation: "Conversation", empty: "Aucun échange pour l'instant.", reply: "Répondre…", send: "Envoyer", sent: "Réponse envoyée.", work: "Travail effectué", created: "Créé le", updated: "Mis à jour", due: "Échéance", details: "Détails", openMonday: "Ouvrir dans Monday" },
     source: { portal: "Portail", monday: "Monday" },
     synced: "Synchronisé avec Monday",
@@ -31,7 +37,7 @@ export const fr = {
     open: "Ouvrir",
     mine: "Les vôtres seulement",
     form: { title: "Nouveau billet", name: "Nom du billet", description: "Description", contact: "Contact", none: "Aucun", company: "Entreprise", create: "Créer", created: "Billet {{number}} créé." },
-    errors: { not_found: "Billet introuvable.", invalid_value: "Valeur refusée.", invalid_contact: "Ce contact n'existe pas.", rate_limited: "Trop de demandes, réessayez dans un moment.", checklist_open: "Ce billet a encore des tâches ouvertes.", portal_ticket_closed: "Ce billet est fermé.", generic: "Quelque chose n'a pas fonctionné." },
+    errors: { not_found: "Billet introuvable.", invalid_value: "Valeur refusée.", invalid_contact: "Ce contact n'existe pas.", rate_limited: "Trop de demandes, réessayez dans un moment.", checklist_open: "Ce billet a encore des tâches ouvertes.", portal_ticket_closed: "Ce billet est fermé.", already_with_akab: "Ce billet est déjà escaladé à AKAB.", generic: "Quelque chose n'a pas fonctionné." },
   },
   crm: {
     customUi: {
@@ -108,6 +114,12 @@ export const en = {
     noContact: "—",
     help: "Ask AKAB for help",
     helpEscalated: "Escalated to AKAB: AKAB is working this ticket",
+    escalateNow: "Escalate to AKAB",
+    escalatedBadge: "Escalated to AKAB",
+    timer: { label: "Time on this ticket", pause: "Pause", resume: "Resume", reset: "Reset" },
+    tabs2: { conversation: "Conversation", files: "Attachments" },
+    files: { add: "Add a file", drop: "Drop files here", none: "No attachments.", tooBig: "{{name}} is over 5 MB.", added: "File added.", from: { email_in: "Received by email", email_out: "Sent by email", upload: "Added", portal: "Added in the portal" } },
+    replyBox: { time: "Time", timeHint: "h:mm, from the timer", emailContact: "Email to {{name}} ({{email}})", noContactEmail: "The requester has no email: the reply stays in the portal.", others: "Other recipients", othersPlaceholder: "email@example.com then Enter", attach: "Attach", emailedTo: "Emailed to {{to}}.", emailFailed: "The email could not go to {{to}}.", badEmail: "Invalid email address." },
     overlay: { close: "Close", description: "Description", noDescription: "No description.", conversation: "Conversation", empty: "No messages yet.", reply: "Reply…", send: "Send", sent: "Reply sent.", work: "Work done", created: "Created", updated: "Updated", due: "Due", details: "Details", openMonday: "Open in Monday" },
     source: { portal: "Portal", monday: "Monday" },
     synced: "Synced with Monday",
@@ -122,7 +134,7 @@ export const en = {
     open: "Open",
     mine: "Yours only",
     form: { title: "New ticket", name: "Ticket name", description: "Description", contact: "Contact", none: "None", company: "Company", create: "Create", created: "Ticket {{number}} created." },
-    errors: { not_found: "Ticket not found.", invalid_value: "Value refused.", invalid_contact: "That contact does not exist.", rate_limited: "Too many requests, try again in a moment.", checklist_open: "This ticket still has open tasks.", portal_ticket_closed: "This ticket is closed.", generic: "Something went wrong." },
+    errors: { not_found: "Ticket not found.", invalid_value: "Value refused.", invalid_contact: "That contact does not exist.", rate_limited: "Too many requests, try again in a moment.", checklist_open: "This ticket still has open tasks.", portal_ticket_closed: "This ticket is closed.", already_with_akab: "This ticket is already escalated to AKAB.", generic: "Something went wrong." },
   },
   crm: {
     customUi: {

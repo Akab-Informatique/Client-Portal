@@ -145,6 +145,50 @@ describe("custom ticket interface (client grid)", () => {
     expect((await call("POST", `/api/portal/grid/tickets/${t2}/comments`, { cookie: parentUser, body: { text: "Toujours lent ce matin" } })).status).toBe(201);
     expect((await call("GET", `/api/portal/grid/tickets/${t2}`, { cookie: parentUser })).json.activity.some((n: any) => n.text === "Toujours lent ce matin")).toBe(true);
     expect((await call("POST", `/api/portal/grid/tickets/${t2}/comments`, { cookie: childUser, body: { text: "x" } })).status).toBe(404);
+    // escalating twice is refused
+    expect((await call("POST", `/api/portal/grid/tickets/${t2}/escalate`, { cookie: parentUser, body: {} })).json.error).toBe("already_with_akab");
+  });
+
+  it("a self-managed company's ticket reaches AKAB only once escalated; the reply carries the time and may go by email; files come and go, never an internal one", async () => {
+    const { clearSelfManagedCache } = await import("../server/lib/selfManaged.ts");
+    await db().update(schema.clients).set({ selfManaged: "on" }).where(eq(schema.clients.id, parent));
+    clearSelfManagedCache();
+    try {
+      const id = (await call("POST", "/api/portal/grid/tickets", { cookie: parentUser, body: { title: "Accès VPN", companyId: parentCompany } })).json.id as number;
+      // AKAB does not see it in its lists (only on purpose, through the self-managed clients filter)
+      const inList = async () => JSON.stringify((await call("GET", "/api/tickets?view=all&size=500", { cookie: tech })).json).includes(`"id":${id},`);
+      expect(await inList()).toBe(false);
+      expect(JSON.stringify((await call("GET", `/api/tickets?view=all&size=500&selfManaged=${parentCompany}`, { cookie: tech })).json)).toContain(`"id":${id},`);
+      // the reply: time worked kept, email asked for addresses typed (mail is not set up in tests: they come back as failed)
+      const r = await call("POST", `/api/portal/grid/tickets/${id}/comments`, { cookie: parentUser, body: { text: "J'ai redémarré le routeur", workedMinutes: 25, others: ["marc@exemple.com"] } });
+      expect(r.status).toBe(201);
+      expect([...r.json.to, ...r.json.failed]).toEqual(["marc@exemple.com"]);
+      expect((await call("POST", `/api/portal/grid/tickets/${id}/comments`, { cookie: parentUser, body: { text: "x", others: ["pas-un-courriel"] } })).status).toBe(400);
+      const open = (await call("GET", `/api/portal/grid/tickets/${id}`, { cookie: parentUser })).json;
+      expect(open.activity.find((n: any) => n.text === "J'ai redémarré le routeur")).toMatchObject({ workedMinutes: 25 });
+      // files: added, listed, downloaded; an internal file is never listed nor served
+      const png = Buffer.from("89504e470d0a1a0a0000000d49484452", "hex").toString("base64");
+      const up = await call("POST", `/api/portal/grid/tickets/${id}/attachments`, { cookie: parentUser, body: { name: "capture.png", contentType: "image/png", data: png } });
+      expect(up.status).toBe(201);
+      const src = await ticketSource({ all: true });
+      await src.addAttachment(id, { name: "interne.txt", contentType: "text/plain", data: Buffer.from("secret").toString("base64"), internal: true }, { user: { id: "x", name: "Tech", kind: "staff" }, realUser: { id: "x", name: "Tech", kind: "staff" } } as never);
+      const files = (await call("GET", `/api/portal/grid/tickets/${id}`, { cookie: parentUser })).json.attachments;
+      expect(files.map((f: any) => f.name)).toEqual(["capture.png"]);
+      expect(files[0]).toMatchObject({ picture: true });
+      const dl = await call("GET", `/api/portal/grid/tickets/${id}/files/${up.json.id}`, { cookie: parentUser });
+      expect(dl.status).toBe(200);
+      const all = await db().select().from(schema.ticketAttachments).where(eq(schema.ticketAttachments.ticketId, id));
+      const internal = all.find((f) => f.name === "interne.txt")!;
+      expect((await call("GET", `/api/portal/grid/tickets/${id}/files/${internal.id}`, { cookie: parentUser })).status).toBe(404);
+      expect((await call("GET", `/api/portal/grid/tickets/${id}/files/${up.json.id}`, { cookie: childUser })).status).toBe(404);
+      // escalated: now AKAB sees it, and it counts as escalated in the list
+      expect((await call("POST", `/api/portal/grid/tickets/${id}/escalate`, { cookie: parentUser, body: {} })).status).toBe(200);
+      expect(await inList()).toBe(true);
+      expect((await call("GET", `/api/portal/grid/tickets/${id}`, { cookie: parentUser })).json.escalated).toBe(true);
+    } finally {
+      await db().update(schema.clients).set({ selfManaged: null }).where(eq(schema.clients.id, parent));
+      clearSelfManagedCache();
+    }
   });
 });
 

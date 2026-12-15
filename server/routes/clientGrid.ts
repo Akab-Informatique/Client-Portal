@@ -14,6 +14,10 @@ import { defaultQueueKey } from "../lib/queues.ts";
 import { syncSoon } from "../lib/mondaySync/index.ts";
 import { isSmsNote, SourceError, ticketSource, type NTicket, type TicketPatch } from "../lib/ticketSource.ts";
 import { tellTechnicians } from "./portal.ts";
+import { sendMail } from "../lib/mail.ts";
+import { intakeSettings } from "../lib/mailIntake.ts";
+import { ticketFile } from "../lib/localTickets.ts";
+import { MAX_TICKET_ATTACHMENT_BYTES } from "../lib/ticketSource.ts";
 import { isAlert, lookup } from "./tickets.ts";
 
 /**
@@ -24,6 +28,41 @@ import { isAlert, lookup } from "./tickets.ts";
  * delegate right) shows the company's.
  */
 const HIDDEN_STATUS = new Set(["merged", "transformed"]);
+const PICTURE = /^image\/(png|jpe?g|gif|webp)$/i;
+const escHtml = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
+
+/**
+ * A reply emailed from the ticket window: to the ticket's contact (unless switched off) and the other addresses typed,
+ * one message each, signed by the person and their company; answering it comes back on the ticket (the support mailbox).
+ * Only the ticket's own non-internal files go with it.
+ */
+async function emailFromGrid(ctx: Ctx, t: NTicket, text: string, a: AuthContext, who: { contact: boolean; others: string[] }, fileIds: string[]) {
+  const contact = t.contactId ? ((await ctx.src.contacts(t.company.id).catch(() => [])).find((x) => x.id === t.contactId) ?? null) : null;
+  const contactTo = who.contact ? contact?.email?.trim().toLowerCase() || null : null;
+  const recipients = [...new Set([...(contactTo ? [contactTo] : []), ...who.others.map((x) => x.trim().toLowerCase())])];
+  const noContactEmail = who.contact && !contactTo;
+  if (!recipients.length) return { emailed: false, sent: [] as string[], failed: [] as string[], noContactEmail };
+  const hello = contact?.name && contactTo ? `Bonjour ${contact.name},` : "Bonjour,";
+  const subject = `[${t.number}] ${t.title}`.slice(0, 250);
+  const foot = "Vous pouvez répondre directement à ce courriel.";
+  const mailText = [hello, "", text, "", "—", a.user.name, t.company.name, "", foot].join("\n");
+  const html = `<p>${escHtml(hello)}</p><p style="white-space:pre-wrap">${escHtml(text)}</p><p>—<br>${escHtml(a.user.name)}<br>${escHtml(t.company.name)}</p><p style="color:#777;font-size:12px">${escHtml(foot)} (${escHtml(t.number)})</p>`;
+  const intake = await intakeSettings().catch(() => null);
+  const files: { filename: string; content: Buffer; contentType?: string }[] = [];
+  for (const fid of fileIds) {
+    const f = await ticketFile(t.id, fid).catch(() => null);
+    if (f?.data && !f.internal) files.push({ filename: f.name, content: Buffer.from(f.data, "base64"), contentType: f.contentType });
+  }
+  const sent: string[] = [];
+  const failed: string[] = [];
+  for (const to of recipients) {
+    const ok = await sendMail({ to, subject, text: mailText, html, ...(files.length ? { attachments: files } : {}), ...(intake?.enabled && intake.mailbox ? { replyTo: intake.mailbox } : {}) }).catch(() => false);
+    (ok ? sent : failed).push(to);
+  }
+  if (sent.length) await audit(a.user.id, "grid.reply_emailed", String(t.id), { to: sent });
+  if (failed.length) await audit(a.user.id, "grid.reply_email_failed", String(t.id), { to: failed });
+  return { emailed: sent.length > 0 && failed.length === 0, sent, failed, noContactEmail };
+}
 /** A link to the item on Monday, only when it really points to monday.com (it is shown as a link to the client) */
 const mondayHref = (u: string | null | undefined) => (u && /^https:\/\/([a-z0-9-]+\.)*monday\.com\//i.test(u) ? u : null);
 const SHOWN_LIMIT = 100;
@@ -217,6 +256,8 @@ export const clientGridRoutes = new Hono<AppEnv>()
       companyName: t.company.name,
       source: t.source === "monday" ? "monday" : "portal",
       contact: t.contact || null,
+      contactEmail: t.contactId ? ((await ctx.src.contacts(t.company.id).catch(() => [])).find((x) => x.id === t.contactId)?.email ?? null) : null,
+      otherContacts: (await ctx.src.contacts(t.company.id).catch(() => [])).filter((x) => x.email && x.id !== t.contactId).map((x) => ({ name: x.name, email: x.email! })),
       priority: priorityOf(ctx, t.priority),
       status: statusOf(ctx, t.status),
       synced: Boolean(link),
@@ -225,10 +266,11 @@ export const clientGridRoutes = new Hono<AppEnv>()
       createdAt: t.createdAt,
       updatedAt: t.updatedAt,
       dueAt: t.dueAt,
-      attachments: (t.attachments ?? []).filter((f) => !f.internal).map((f) => ({ id: f.id, name: f.name, size: f.size, at: f.at, author: f.author })),
+      attachments: (t.attachments ?? []).filter((f) => !f.internal).map((f) => ({ id: f.id, name: f.name, size: f.size, at: f.at, author: f.author, source: f.source ?? null, picture: PICTURE.test(f.contentType ?? "") })),
       activity: t.notes
+        // never an internal note (AKAB's, or anyone's), nor what the system wrote itself
         .filter((n) => !n.internal && !n.system && n.text.trim() && !isSmsNote(n.text))
-        .map((n) => ({ id: n.id, author: n.author, at: n.at, text: n.text, work: n.kind === "time" }))
+        .map((n) => ({ id: n.id, author: n.author, at: n.at, text: n.text, work: n.kind === "time", workedMinutes: n.workedMinutes ?? null }))
         .sort((x, y) => x.at.localeCompare(y.at)),
     });
   })
@@ -236,16 +278,74 @@ export const clientGridRoutes = new Hono<AppEnv>()
   /** An answer on the ticket (a public note in the person's name; a complete ticket is reopened) */
   .post("/tickets/:id/comments", requirePermission("clientTickets.comment"), async (c) => {
     const a = auth(c);
-    const { text } = await body(c, z.object({ text: z.string().trim().min(1).max(6000) }).strict());
+    const p = await body(
+      c,
+      z
+        .object({
+          text: z.string().trim().min(1).max(6000),
+          // the time the person worked on it (the ticket window's timer): a note only, never billed by AKAB
+          workedMinutes: z.number().int().min(0).max(1440).optional(),
+          // email the reply: to the ticket's contact (default yes) and other addresses
+          email: z.boolean().optional(),
+          others: z.array(z.string().trim().toLowerCase().email().max(200)).max(10).default([]),
+          attachmentIds: z.array(z.string().uuid()).max(10).default([]),
+        })
+        .strict(),
+    );
     limit(a, "comment", 60);
+    if (p.email !== false || p.others.length) limit(a, "email", 40);
     const ctx = await ctxOf(a);
     const t = await ticketOr404(ctx, c.req.param("id"));
-    await run(() => ctx.src.addNote(t.id, { text, internal: false }, a));
+    const worked = p.workedMinutes && p.workedMinutes > 0 ? p.workedMinutes : null;
+    await run(() => ctx.src.addNote(t.id, { text: p.text, internal: false, ...(worked ? { workedMinutes: worked } : {}) }, a));
     await ctx.src.markNeedsAttention(t.id, { reopen: true }).catch(() => false);
-    await audit(a.user.id, "grid.ticket_comment", String(t.id));
-    await tellTechnicians(t, a, "comment", text);
+    const mail = await emailFromGrid(ctx, t, p.text, a, { contact: p.email !== false, others: p.others }, p.attachmentIds);
+    await audit(a.user.id, "grid.ticket_comment", String(t.id), { workedMinutes: worked, emailed: mail.sent.length });
+    await tellTechnicians(t, a, "comment", p.text);
     void syncSoon(a.user.clientId!);
-    return c.json({ ok: true }, 201);
+    return c.json({ ok: true, emailed: mail.emailed, to: mail.sent, failed: mail.failed, noContactEmail: mail.noContactEmail }, 201);
+  })
+
+  /** A file of the ticket as a download (pictures inline on `?inline=1`); never an internal one */
+  .get("/tickets/:id/files/:fileId", async (c) => {
+    const ctx = await ctxOf(auth(c));
+    const t = await ticketOr404(ctx, c.req.param("id"));
+    const fileId = z.string().uuid().safeParse(c.req.param("fileId"));
+    if (!fileId.success) throw new HTTPException(404, { message: "not_found" });
+    const f = await ticketFile(t.id, fileId.data);
+    if (!f?.data || f.internal) throw new HTTPException(404, { message: "not_found" });
+    const picture = PICTURE.test(f.contentType) ? f.contentType.toLowerCase().replace("jpg", "jpeg") : null;
+    const inline = c.req.query("inline") === "1" && picture;
+    return new Response(Buffer.from(f.data, "base64"), {
+      headers: {
+        "content-type": inline ? picture! : "application/octet-stream",
+        "content-disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(f.name)}`,
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "sandbox; default-src 'none'",
+        "cache-control": "private, no-store",
+      },
+    });
+  })
+
+  /** A file added to the ticket (one per request, base64, 5 MB): shared with whoever sees the ticket */
+  .post("/tickets/:id/attachments", requirePermission("clientTickets.comment"), async (c) => {
+    const a = auth(c);
+    const p = await body(
+      c,
+      z
+        .object({
+          name: z.string().trim().min(1).max(200),
+          contentType: z.string().max(120).default("application/octet-stream"),
+          data: z.string().regex(/^[A-Za-z0-9+/]*={0,2}$/).min(1).max(Math.ceil(MAX_TICKET_ATTACHMENT_BYTES / 3) * 4),
+        })
+        .strict(),
+    );
+    limit(a, "file", 60);
+    const ctx = await ctxOf(a);
+    const t = await ticketOr404(ctx, c.req.param("id"));
+    const made = await run(() => ctx.src.addAttachment(t.id, p, a));
+    await audit(a.user.id, "grid.ticket_file", String(t.id), { name: p.name });
+    return c.json({ ok: true, id: made ? made.id : null }, 201);
   })
 
   /** Name, priority, status: right in the list (clientTickets.edit) */
@@ -301,7 +401,10 @@ export const clientGridRoutes = new Hono<AppEnv>()
     const ctx = await ctxOf(a);
     const t = await ticketOr404(ctx, c.req.param("id"));
     if (ctx.L.statusKind(t.status) === "complete") throw new HTTPException(409, { message: "portal_ticket_closed" });
-    await db().update(schema.tickets).set({ escalatedToAkabAt: new Date() }).where(inArray(schema.tickets.id, [t.id]));
+    const [cur] = await db().select({ esc: schema.tickets.escalatedToAkabAt, akab: schema.tickets.akabTakenAt }).from(schema.tickets).where(inArray(schema.tickets.id, [t.id]));
+    if (cur?.esc || cur?.akab) throw new HTTPException(409, { message: "already_with_akab" });
+    // escalated = AKAB takes it: for a self-managed company that is the moment the ticket appears on our side
+    await db().update(schema.tickets).set({ escalatedToAkabAt: new Date(), akabTakenAt: new Date(), helpRequestedBy: a.user.id }).where(inArray(schema.tickets.id, [t.id]));
     await run(() => ctx.src.addNote(t.id, { text: `Escaladé à AKAB par ${a.user.name} (portail client).`, internal: false }, a));
     await ctx.src.markNeedsAttention(t.id).catch(() => false);
     const people = [t.assignee, ...t.secondary].filter((x): x is NonNullable<typeof x> => Boolean(x)).map((x) => x.id).filter((x) => !x.startsWith("at-"));

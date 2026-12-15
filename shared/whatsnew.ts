@@ -8,6 +8,16 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-14.client-grid-ticket",
+    date: "2026-12-14",
+    sections: [{ fr: "Billet ouvert (Icodev et ses filiales)", en: "Opened ticket (Icodev and its companies)", items: [
+      { fr: "Un minuteur part à l'ouverture du billet (pause, remise à zéro); son temps va avec la réponse, comme note seulement (jamais facturé par AKAB).", en: "A timer starts when the ticket opens (pause, reset); its time goes with the reply, as a note only (never billed by AKAB)." },
+      { fr: "Une réponse peut partir par courriel au demandeur et à d'autres personnes (contacts de l'entreprise en un clic, ou une adresse tapée), avec des fichiers joints; la réponse du client revient dans le billet.", en: "A reply can be emailed to the requester and other people (company contacts in one click, or a typed address), with files attached; the client's answer comes back on the ticket." },
+      { fr: "Bouton « Escalader à AKAB » dans le billet. Pour une entreprise en autogestion, AKAB ne voit le billet qu'une fois escaladé (ou en le cherchant exprès).", en: "« Escalate to AKAB » button in the ticket. For a self-managed company, AKAB only sees the ticket once escalated (or by looking for it on purpose)." },
+      { fr: "Onglet Pièces jointes : voir, télécharger et ajouter des fichiers (les fichiers internes d'AKAB n'y sont jamais).", en: "Attachments tab: see, download and add files (AKAB's internal files never show there)." },
+    ] }],
+  },
+  {
     id: "2026-12-14.client-grid-overlay",
     date: "2026-12-14",
     sections: [{ fr: "Billets du portail client (Icodev et ses filiales)", en: "Client portal tickets (Icodev and its companies)", items: [
