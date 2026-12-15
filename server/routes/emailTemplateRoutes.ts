@@ -6,7 +6,8 @@ import { db, schema } from "../db/index.ts";
 import { auth, type AppEnv } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
 import { sendMail, type Mail } from "../lib/mail.ts";
-import { emailLogoForPreview, render, TEMPLATES, templateDef, templateText, type Locale, type TemplateDef } from "../lib/emailTemplates.ts";
+import { emailLogoForPreview, render, TEMPLATES, templateDef, templateText, type Locale, type TemplateDef, type TemplateKey, type TemplateText } from "../lib/emailTemplates.ts";
+import type { Context } from "hono";
 import { rateLimit } from "../lib/http.ts";
 import { body } from "../lib/validate.ts";
 
@@ -17,11 +18,43 @@ const zTemplateText = z.object({
   action: z.string().trim().max(80).default(""),
 });
 
+/** Where the texts live: the general templates, or one client company's own copies */
+export type TemplateStore = {
+  /** The text in use */
+  current(key: TemplateKey, locale: Locale): Promise<TemplateText>;
+  /** What « restore » goes back to */
+  baseline(key: TemplateKey, locale: Locale): Promise<TemplateText>;
+  /** The (key, locale) pairs that have their own text here */
+  edited(): Promise<{ key: string; locale: string }[]>;
+  save(key: TemplateKey, locale: Locale, text: TemplateText, userId: string): Promise<void>;
+  remove(key: TemplateKey, locale: Locale): Promise<void>;
+  /** Audit target and action prefix */
+  audit: { prefix: string; target: (key: string) => string };
+};
+
+/** The general templates (Admin › Courriels) */
+export const generalStore: TemplateStore = {
+  current: (key, l) => templateText(key, l),
+  baseline: async (key, l) => templateDef(key)!.defaults[l],
+  edited: () => db().select({ key: schema.emailTemplates.key, locale: schema.emailTemplates.locale }).from(schema.emailTemplates),
+  async save(key, locale, p, userId) {
+    const values = { subject: p.subject, body: p.body, action: p.action, updatedBy: userId, updatedAt: new Date() };
+    await db()
+      .insert(schema.emailTemplates)
+      .values({ key, locale, ...values })
+      .onConflictDoUpdate({ target: [schema.emailTemplates.key, schema.emailTemplates.locale], set: values });
+  },
+  async remove(key, locale) {
+    await db().delete(schema.emailTemplates).where(and(eq(schema.emailTemplates.key, key), eq(schema.emailTemplates.locale, locale)));
+  },
+  audit: { prefix: "email.template", target: (key) => key },
+};
+
 /**
  * The email template routes (list, read, save, restore, preview, test). Admin › Email gets them all; Admin › Facturation
  * gets only the invoicing ones (`allowed`), under its own right.
  */
-export function templateRoutes(allowed: (key: string) => boolean = () => true, sender?: () => Promise<Partial<Mail>>) {
+export function templateRoutes(allowed: (key: string) => boolean = () => true, sender?: () => Promise<Partial<Mail>>, storeOf: (c: Context<AppEnv>) => Promise<TemplateStore> = async () => generalStore) {
   const getDef = (key: string): TemplateDef => {
     const def = templateDef(key);
     if (!def || !allowed(def.key)) throw new HTTPException(404, { message: "not_found" });
@@ -30,7 +63,7 @@ export function templateRoutes(allowed: (key: string) => boolean = () => true, s
   const list = TEMPLATES.filter((t) => allowed(t.key));
   return new Hono<AppEnv>()
   .get("/templates", async (c) => {
-    const edited = await db().select({ key: schema.emailTemplates.key, locale: schema.emailTemplates.locale }).from(schema.emailTemplates);
+    const edited = await (await storeOf(c)).edited();
     return c.json(
       list.map((t) => ({
         key: t.key,
@@ -42,10 +75,11 @@ export function templateRoutes(allowed: (key: string) => boolean = () => true, s
 
   .get("/templates/:key", async (c) => {
     const def = getDef(c.req.param("key"));
-    const edited = await db().select().from(schema.emailTemplates).where(eq(schema.emailTemplates.key, def.key));
+    const store = await storeOf(c);
+    const edited = (await store.edited()).filter((e) => e.key === def.key);
     const out = {} as Record<Locale, { current: { subject: string; body: string; action: string }; default: typeof def.defaults.fr; edited: boolean }>;
     for (const l of ["fr", "en"] as const) {
-      out[l] = { current: await templateText(def.key, l), default: def.defaults[l], edited: edited.some((e) => e.locale === l) };
+      out[l] = { current: await store.current(def.key, l), default: await store.baseline(def.key, l), edited: edited.some((e) => e.locale === l) };
     }
     return c.json({ key: def.key, variables: def.variables, hasButton: Boolean(def.linkVar), locales: out });
   })
@@ -55,12 +89,9 @@ export function templateRoutes(allowed: (key: string) => boolean = () => true, s
     const def = getDef(c.req.param("key"));
     const locale = zLocale.parse(c.req.param("locale"));
     const p = await body(c, zTemplateText);
-    const values = { subject: p.subject, body: p.body, action: p.action, updatedBy: a.user.id, updatedAt: new Date() };
-    await db()
-      .insert(schema.emailTemplates)
-      .values({ key: def.key, locale, ...values })
-      .onConflictDoUpdate({ target: [schema.emailTemplates.key, schema.emailTemplates.locale], set: values });
-    await audit(a.user.id, "email.template.updated", def.key, { locale });
+    const store = await storeOf(c);
+    await store.save(def.key, locale, p, a.user.id);
+    await audit(a.user.id, `${store.audit.prefix}.updated`, store.audit.target(def.key), { key: def.key, locale });
     return c.json({ ok: true });
   })
 
@@ -68,8 +99,9 @@ export function templateRoutes(allowed: (key: string) => boolean = () => true, s
   .delete("/templates/:key/:locale", async (c) => {
     const def = getDef(c.req.param("key"));
     const locale = zLocale.parse(c.req.param("locale"));
-    await db().delete(schema.emailTemplates).where(and(eq(schema.emailTemplates.key, def.key), eq(schema.emailTemplates.locale, locale)));
-    await audit(auth(c).user.id, "email.template.reset", def.key, { locale });
+    const store = await storeOf(c);
+    await store.remove(def.key, locale);
+    await audit(auth(c).user.id, `${store.audit.prefix}.reset`, store.audit.target(def.key), { key: def.key, locale });
     return c.json({ ok: true });
   })
 

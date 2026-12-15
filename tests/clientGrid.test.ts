@@ -312,3 +312,72 @@ describe("Monday: sync from a day chosen, portal tickets become Monday items", (
     }
   });
 });
+
+describe("a client company's own email templates (inherited by its children) and the new-ticket acknowledgement", () => {
+  it("uses the company's copy, else its parent's, else the general one; a child can opt for the general ones; only staff with crm.edit change it", async () => {
+    const { resolveTemplate, renderForClient } = await import("../server/lib/clientEmail.ts");
+    const { templateText } = await import("../server/lib/emailTemplates.ts");
+    const general = await templateText("ticketReceived", "fr");
+    // nothing set: the general templates, the acknowledgement on
+    const start = await call("GET", `/api/client-email/${child}/settings`, { cookie: tech });
+    expect(start.status).toBe(200);
+    expect(start.json).toMatchObject({ templates: "inherit", ticketReply: "inherit", hasParent: true, effective: { templates: "general", ticketReply: true } });
+    // clients never reach it
+    expect((await call("GET", `/api/client-email/${child}/settings`, { cookie: parentUser })).status).toBe(403);
+    expect((await call("GET", `/api/client-email/not-an-id/settings`, { cookie: tech })).status).toBe(404);
+    // a copy only once the company's templates are custom
+    const text = { subject: "Icodev a reçu votre demande {{number}}", body: "Bonjour {{name}},\n\nNotre équipe TI s'en occupe.", action: "Voir" };
+    expect((await call("PUT", `/api/client-email/${parent}/templates/ticketReceived/fr`, { cookie: admin, body: text })).json.error).toBe("custom_off");
+    expect((await call("PUT", `/api/client-email/${parent}/settings`, { cookie: admin, body: { templates: "custom" } })).json.effective.templates).toBe("custom");
+    expect((await call("PUT", `/api/client-email/${parent}/templates/ticketReceived/fr`, { cookie: admin, body: text })).status).toBe(200);
+    // only the client templates (not the invoices, not the password ones)
+    expect((await call("GET", `/api/client-email/${parent}/templates/welcome`, { cookie: admin })).status).toBe(404);
+    expect((await call("GET", `/api/client-email/${parent}/templates`, { cookie: admin })).json).toEqual([{ key: "ticketReceived", variables: expect.any(Array), edited: { fr: true, en: false } }]);
+    // the child follows its parent
+    expect((await call("GET", `/api/client-email/${child}/settings`, { cookie: tech })).json.effective).toMatchObject({ templates: "custom", templatesFrom: "Corporation Icodev Inc" });
+    expect((await resolveTemplate(child, "ticketReceived", "fr")).source).toMatchObject({ kind: "parent", clientId: parent });
+    const r = await renderForClient(child, "ticketReceived", "fr", { name: "Marie", number: "T1", title: "x", company: "c", portalUrl: "", ticketUrl: "" });
+    expect(r.subject).toBe("Icodev a reçu votre demande T1");
+    // the English one was not copied: the general text
+    expect((await resolveTemplate(child, "ticketReceived", "en")).source.kind).toBe("general");
+    // the child's own copy wins; « general » on the child ignores the parent
+    await call("PUT", `/api/client-email/${child}/settings`, { cookie: admin, body: { templates: "custom" } });
+    await call("PUT", `/api/client-email/${child}/templates/ticketReceived/fr`, { cookie: admin, body: { ...text, subject: "Filiale {{number}}" } });
+    expect((await resolveTemplate(child, "ticketReceived", "fr")).text.subject).toBe("Filiale {{number}}");
+    // its editor's « restore » goes back to the parent's copy
+    expect((await call("GET", `/api/client-email/${child}/templates/ticketReceived`, { cookie: admin })).json.locales.fr.default.subject).toBe(text.subject);
+    await call("PUT", `/api/client-email/${child}/settings`, { cookie: admin, body: { templates: "general" } });
+    expect((await resolveTemplate(child, "ticketReceived", "fr")).text).toEqual(general);
+    // a technician without crm.edit only reads
+    const role = await db().select().from(schema.users).where(eq(schema.users.email, "tech@akab.local"));
+    await db().insert(schema.userPermissions).values({ userId: role[0]!.id, permission: "crm.edit", effect: "deny" }).onConflictDoNothing();
+    const techNoEdit = await signIn("tech@akab.local");
+    expect((await call("PUT", `/api/client-email/${child}/settings`, { cookie: techNoEdit, body: { ticketReply: "off" } })).status).toBe(403);
+    await db().delete(schema.userPermissions).where(eq(schema.userPermissions.userId, role[0]!.id));
+    // the audit keeps who changed what
+    const logs = (await db().select().from(schema.auditLog)).map((l) => l.action);
+    expect(logs).toEqual(expect.arrayContaining(["crm.client_email_settings", "crm.client_template.updated"]));
+  });
+
+  it("the new-ticket acknowledgement is skipped for a company (or its children) that switched it off", async () => {
+    const { workflowTick } = await import("../server/lib/workflows.ts");
+    await db().insert(schema.integrations).values({ provider: "workflow:new-ticket-reply", enabled: true, config: { enabledAt: new Date(Date.now() - 60_000).toISOString() } }).onConflictDoUpdate({ target: schema.integrations.provider, set: { enabled: true, config: { enabledAt: new Date(Date.now() - 60_000).toISOString() } } });
+    await db().insert(schema.clientContacts).values({ clientId: child, autotaskId: "local-ack-1", firstName: "Lea", lastName: "Ack", email: "lea@filiale.example" });
+    // the parent switches it off: its child follows
+    expect((await call("PUT", `/api/client-email/${parent}/settings`, { cookie: admin, body: { ticketReply: "off" } })).json.effective.ticketReply).toBe(false);
+    expect((await call("GET", `/api/client-email/${child}/settings`, { cookie: tech })).json.effective).toMatchObject({ ticketReply: false, ticketReplyFrom: "Corporation Icodev Inc" });
+    const src = await ticketSource({ all: true });
+    const made = await src.createSystem({ title: "Ack test", description: "", companyId: childCompany, contactId: "local-ack-1", assigneeId: null, priority: (await src.options()).priorities[0]!.value, dueDate: "2026-12-30", queue: "" });
+    await workflowTick();
+    const [run] = await db().select().from(schema.workflowRuns).where(eq(schema.workflowRuns.ticketId, made.id));
+    expect(run).toMatchObject({ status: "skipped", reason: "client_off" });
+    // the child says on again: the next ticket is answered (the send itself fails here: no mail server in tests)
+    await call("PUT", `/api/client-email/${child}/settings`, { cookie: admin, body: { ticketReply: "on" } });
+    const next = await src.createSystem({ title: "Ack test 2", description: "", companyId: childCompany, contactId: "local-ack-1", assigneeId: null, priority: (await src.options()).priorities[0]!.value, dueDate: "2026-12-30", queue: "" });
+    await workflowTick();
+    const [run2] = await db().select().from(schema.workflowRuns).where(eq(schema.workflowRuns.ticketId, next.id));
+    expect(run2?.reason).not.toBe("client_off");
+    expect(run2?.toEmail).toBe("lea@filiale.example");
+    await db().update(schema.integrations).set({ enabled: false }).where(eq(schema.integrations.provider, "workflow:new-ticket-reply"));
+  });
+});

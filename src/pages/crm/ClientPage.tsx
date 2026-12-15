@@ -68,6 +68,7 @@ import { ClientUsersPanel } from "@/admin/ClientAccess";
 import { ContactWindow } from "./ContactWindow";
 import { ClientDevicesTab, useClientDevices } from "./ClientDevices";
 import { SelfManagedCard } from "./SelfManagedCard";
+import { ClientEmailCard } from "./ClientEmailCard";
 
 const TABS = ["info", "tickets", "invoices", "contacts", "portal", "contracts", "invoice", "devices"] as const;
 type Tab = (typeof TABS)[number];
@@ -408,6 +409,7 @@ function InfoTab({ client }: { client: CrmDetail }) {
       </Card>
 
       <SelfManagedCard clientId={client.id} />
+      <ClientEmailCard clientId={client.id} clientName={client.name} />
     </div>
   );
 }

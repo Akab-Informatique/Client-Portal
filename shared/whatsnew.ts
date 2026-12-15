@@ -8,6 +8,14 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-14.client-email-templates",
+    date: "2026-12-14",
+    sections: [{ fr: "Courriels aux contacts d'un client", en: "Emails to a client's contacts", items: [
+      { fr: "Fiche client › Info › Courriels aux contacts : une entreprise peut avoir ses propres modèles (« Modèles personnalisés »), modifiés avec le même éditeur qu'Admin › Courriels. Ses entreprises enfants les suivent, sauf si elles en ont un à elles ou choisissent les modèles généraux.", en: "Client page › Info › Emails to contacts: a company can have its own templates (« Custom templates »), edited with the same editor as Admin › Email. Its child companies follow them, unless they have their own or choose the general templates." },
+      { fr: "Même carte : l'accusé de réception d'un nouveau billet peut être désactivé pour une entreprise (et ses enfants), par exemple un client qui a son propre service TI.", en: "Same card: the new-ticket acknowledgement can be turned off for a company (and its children), for example a client with its own IT team." },
+    ] }],
+  },
+  {
     id: "2026-12-14.client-grid-ticket",
     date: "2026-12-14",
     sections: [{ fr: "Billet ouvert (Icodev et ses filiales)", en: "Opened ticket (Icodev and its companies)", items: [

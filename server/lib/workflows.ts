@@ -3,6 +3,7 @@ import { db, schema } from "../db/index.ts";
 import { config } from "../config.ts";
 import { isAlert, lookup } from "../routes/tickets.ts";
 import { renderTemplate, templateDef, type Locale, type TemplateKey } from "./emailTemplates.ts";
+import { clientOfCompany, renderForClient, ticketReplyOf } from "./clientEmail.ts";
 import { sendMail, smtpSettings } from "./mail.ts";
 import { ticketSource, type NTicket } from "./ticketSource.ts";
 
@@ -141,6 +142,12 @@ async function replyTo(key: WorkflowKey, t: NTicket): Promise<boolean> {
       await finish("skipped", { reason: contact ? "no_email" : "no_contact" });
       return false;
     }
+    // the company (or its parent) switched the acknowledgement off
+    const clientId = await clientOfCompany(t.company.id);
+    if (clientId && !(await ticketReplyOf(clientId)).on) {
+      await finish("skipped", { toEmail: email, reason: "client_off" });
+      return false;
+    }
     // a colleague's own address (a ticket made for the team): nothing to acknowledge
     const [staff] = await db().select({ id: schema.users.id }).from(schema.users).where(and(eq(schema.users.kind, "staff"), sql`lower(${schema.users.email}) = ${email}`));
     if (staff) {
@@ -164,7 +171,8 @@ async function replyTo(key: WorkflowKey, t: NTicket): Promise<boolean> {
       portalUrl: base,
       ticketUrl: account && base ? `${base}/tickets?t=${t.id}` : "",
     };
-    const ok = await sendMail({ to: email, ...(await renderTemplate("ticketReceived", locale, vars)) });
+    // the company's own template (or its parent's), else the general one
+    const ok = await sendMail({ to: email, ...(await renderForClient(clientId, "ticketReceived", locale, vars)) });
     await finish(ok ? "sent" : "failed", { toEmail: email, ...(ok ? {} : { reason: "mail_failed" }) });
     return ok;
   } catch (e) {

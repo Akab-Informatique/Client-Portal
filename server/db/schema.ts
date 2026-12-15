@@ -57,6 +57,10 @@ export const clients = pgTable(
     name: text("name").notNull(),
     /** Self-managed: the client's own delegated technicians work its tickets, hidden from our team until they ask for help. null = follows the parent company, "on" / "off" = decided here (a child can opt out) */
     selfManaged: text("self_managed", { enum: ["on", "off"] }),
+    /** Emails to this company's contacts: null = as its parent (else the general templates), custom = its own copies (its children follow), general = the general ones */
+    emailTemplates: text("email_templates", { enum: ["custom", "general"] }),
+    /** The new-ticket acknowledgement email (workflow): null = as its parent (else on), on / off */
+    ticketReply: text("ticket_reply", { enum: ["on", "off"] }),
     /** The client portal shows this company (and, inherited, its children) the custom ticket grid instead of the usual Billets page. null = follows the parent, "on" / "off" = decided here */
     customTicketUi: text("custom_ticket_ui", { enum: ["on", "off"] }),
     code: text("code"),
@@ -754,6 +758,24 @@ export const dashboards = pgTable(
  * Email templates edited in admin settings (only the edited ones; defaults
  * live in server/lib/emailTemplates.ts).
  */
+/** A company's own copy of an email template (used when its templates are « custom », and by its children that follow it) */
+export const clientEmailTemplates = pgTable(
+  "client_email_templates",
+  {
+    clientId: uuid("client_id")
+      .notNull()
+      .references(() => clients.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    locale: text("locale", { enum: ["fr", "en"] }).notNull(),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    action: text("action").notNull().default(""),
+    updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
+    updatedAt: updated(),
+  },
+  (t) => [primaryKey({ columns: [t.clientId, t.key, t.locale] })],
+);
+
 export const emailTemplates = pgTable(
   "email_templates",
   {

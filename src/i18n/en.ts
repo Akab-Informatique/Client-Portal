@@ -4668,6 +4668,7 @@ const en: Dict = {
       no_contact: "Ticket has no contact",
       no_email: "The contact has no email",
       internal: "AKAB team address",
+      client_off: "Turned off for this company (client page)",
       mail_failed: "The mail server refused it",
       error: "Error",
     },

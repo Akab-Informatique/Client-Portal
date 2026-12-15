@@ -4666,6 +4666,7 @@ const fr = {
       no_contact: "Billet sans contact",
       no_email: "Le contact n'a pas de courriel",
       internal: "Adresse de l'équipe AKAB",
+      client_off: "Désactivé pour cette entreprise (fiche client)",
       mail_failed: "Le serveur courriel a refusé l'envoi",
       error: "Erreur",
     },

@@ -88,6 +88,7 @@ import { portalRoutes } from "./routes/portal.ts";
 import { portalCompanyRoutes } from "./routes/portalCompanies.ts";
 import { delegateRoutes } from "./routes/delegate.ts";
 import { clientGridRoutes } from "./routes/clientGrid.ts";
+import { clientEmailRoutes } from "./routes/clientEmail.ts";
 import { microsoftRoutes } from "./routes/microsoft.ts";
 import { meetingRoutes } from "./routes/meetings.ts";
 import { breakroomRoutes } from "./routes/breakroom.ts";
@@ -252,6 +253,8 @@ export function createApp() {
   api.route("/microsoft", microsoftRoutes);
   api.route("/meetings", meetingRoutes);
   api.route("/breakroom", breakroomRoutes);
+  api.use("/client-email/*", requireStaff);
+  api.route("/client-email", clientEmailRoutes);
   api.route("/crm", crmRoutes);
   api.route("/hour-banks", hourBankRoutes);
   // Stripe calls this one (signed, no session)
