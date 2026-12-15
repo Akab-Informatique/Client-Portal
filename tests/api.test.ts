@@ -6040,6 +6040,38 @@ describe("ticket sources, statuses and the manual sync (Admin › Billets)", () 
 });
 
 describe("tickets from the support mailbox (Admin › Courriel entrant)", () => {
+  it("a phone system's voicemail notice from a no-reply address opens a ticket for the caller", async () => {
+    const admin = await signIn("admin@akab.local");
+    const { processIncoming, voicemailCaller, isVoicemail } = await import("../server/lib/mailIntake.ts");
+    const body = (n: string) => `BV Support,\n\nThere is a new voicemail in mailbox 200:\n\n\tFrom:   "Supp-+1${n}" <${n}>\n\tLength: 0:10 seconds\n\tDate:   Tuesday, December 15, 2026 at 05:26:33 PM`;
+    expect(voicemailCaller(body("4507602855"))).toEqual({ number: "4507602855", name: null });
+    expect(voicemailCaller(`De : "Marie Tremblay" <+1 (450) 555-0199>`)).toEqual({ number: "4505550199", name: "Marie Tremblay" });
+    expect(isVoicemail("PBX Voicemail Notification", "")).toBe(true);
+    expect(isVoicemail("Your invoice", "Hello")).toBe(false);
+    // a contact with a phone: the ticket is theirs
+    const clients = (await admin.get("/api/crm/clients")).json;
+    const client = (clients.items ?? clients).find((x: any) => x.autotaskId === 300);
+    const contacts = (await admin.get(`/api/crm/clients/${client.id}/contacts`)).json;
+    const withPhone = contacts.find((x: any) => (x.phone ?? x.mobile ?? "").replace(/\D/g, "").length >= 10);
+    expect(withPhone).toBeTruthy();
+    const phone = (withPhone.phone ?? withPhone.mobile).replace(/\D/g, "").slice(-10);
+    const vm = (id: string, n: string) => ({ id, mailbox: "support@akab.ca", subject: "PBX Voicemail Notification", from: { name: "PBX Phone System", address: "noreply@soluti.dev" }, receivedAt: new Date().toISOString(), text: body(n) });
+    const got = await processIncoming(vm("vm-1", phone));
+    expect(got.outcome).toBe("ticket");
+    const src = await (await import("../server/lib/ticketSource.ts")).ticketSource({ all: true });
+    const t = (await src.list()).find((x) => x.id === got.ticket!.id)!;
+    expect(t.title).toMatch(/^Message vocal — \d{3}-\d{3}-\d{4}$/);
+    expect(t.company.id).toBe(300);
+    expect(t.source).toBe("phone");
+    // an unknown number: AKAB itself, flagged to correct
+    const lost = await processIncoming(vm("vm-2", "8195550000"));
+    expect(lost.outcome).toBe("ticket");
+    const t2 = (await src.list()).find((x) => x.id === lost.ticket!.id)!;
+    expect(t2.description).toMatch(/numéro non reconnu/);
+    // other no-reply mail is still skipped
+    expect((await processIncoming({ ...vm("vm-3", phone), subject: "Your weekly report", text: "Nothing to see" })).outcome).toBe("skipped");
+  });
+
   it("a known sender opens a ticket once; a domain finds the client; strangers wait; a ticket number is a reply; machines are skipped", async () => {
     resetRateLimit("login:ip:unknown");
     const admin = await signIn("admin@akab.local");

@@ -8,6 +8,13 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-15.voicemail-tickets",
+    date: "2026-12-15",
+    sections: [{ fr: "Boîte support@", en: "support@ mailbox", items: [
+      { fr: "Un avis de message vocal du système téléphonique (même envoyé d'une adresse « noreply ») ouvre maintenant un billet « Message vocal — 450-760-2855 », pour le contact qui a ce numéro, sinon l'entreprise dont c'est la ligne principale, sinon AKAB (à corriger). Le fichier audio est joint au billet.", en: "A voicemail notice from the phone system (even sent from a « noreply » address) now opens a ticket « Message vocal — 450-760-2855 », for the contact with that number, else the company whose main line it is, else AKAB (to correct). The audio file is attached to the ticket." },
+    ] }],
+  },
+  {
     id: "2026-12-14.client-email-templates",
     date: "2026-12-14",
     sections: [{ fr: "Courriels aux contacts d'un client", en: "Emails to a client's contacts", items: [

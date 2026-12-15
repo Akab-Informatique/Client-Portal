@@ -6,6 +6,7 @@ import { messageFiles, messageText, testMailbox, updateMessage } from "./outlook
 import { addEmailAttachment } from "./localTickets.ts";
 import { MAX_TICKET_ATTACHMENT_BYTES } from "./ticketSource.ts";
 import { ticketSource } from "./ticketSource.ts";
+import { lastTen } from "./phone.ts";
 
 /**
  * Tickets from the support mailbox (Admin › Courriel entrant). The portal reads
@@ -148,6 +149,36 @@ export async function matchSender(address: string, name: string | null = null, t
 /** Machines and loops: never a ticket. */
 const AUTOMATIC_SENDER = /^(no-?reply|do-?not-?reply|mailer-daemon|postmaster|bounce|notifications?)[+@.-]|^(no-?reply|noreply|donotreply|mailer-daemon|postmaster)@/i;
 const AUTOMATIC_SUBJECT = /^(automatic reply|auto-?reply|r[ée]ponse automatique|undeliverable|non remis|delivery status|out of office|absence du bureau|accus[ée] de r[ée]ception)/i;
+/** A phone system's voicemail notice (sent from a no-reply address): it still opens a ticket, for the caller. */
+const VOICEMAIL_SUBJECT = /voice\s?-?mail|messagerie vocale|message vocal|boîte vocale|boite vocale/i;
+export function isVoicemail(subject: string, text: string): boolean {
+  return VOICEMAIL_SUBJECT.test(subject) || (/\bvoice\s?-?mail\b|\bmessage vocal\b/i.test(text.slice(0, 600)) && !!voicemailCaller(text).number);
+}
+/** The caller of a voicemail notice: the « From: » (or « De : ») line, e.g. From: "Supp-+14507602855" <4507602855> */
+export function voicemailCaller(text: string): { number: string | null; name: string | null } {
+  const line = /^\s*(?:from|de|caller|appelant)\s*:\s*(.+)$/im.exec(text)?.[1] ?? "";
+  const nums = (line.match(/\+?\d[\d\s().-]{8,}\d/g) ?? []).map((n) => n.replace(/\D/g, "")).filter((n) => n.length >= 10);
+  const number = nums.length ? lastTen(nums[nums.length - 1]!) : null;
+  // the name part, without the queue prefix and numbers the phone system adds (« Supp-+1450… »)
+  const raw = (/"([^"]*)"/.exec(line)?.[1] ?? line.replace(/<[^>]*>/g, "")).replace(/\+?\d[\d\s().-]{6,}/g, "").replace(/^[\w]{1,6}-/, "").replace(/[-\s]+$/, "").trim();
+  return { number, name: raw && !/^\d*$/.test(raw) ? raw.slice(0, 80) : null };
+}
+const prettyPhone = (n: string) => (n.length === 10 ? `${n.slice(0, 3)}-${n.slice(3, 6)}-${n.slice(6)}` : n);
+
+/** Who called: a contact with that number, else the company whose main line it is, else AKAB itself. */
+async function matchCaller(number: string | null): Promise<Matched> {
+  const src = await ticketSource({ all: true });
+  if (number) {
+    const hit = await src.contactByPhone(number).catch(() => null);
+    if (hit) return { contact: hit, company: { id: hit.companyId, name: hit.companyName }, how: "phone" };
+    const rows = await db().select({ name: schema.clients.name, phone: schema.clients.phone, companyId: schema.clients.autotaskId }).from(schema.clients).where(eq(schema.clients.active, true));
+    const line = rows.find((r) => r.phone && lastTen(r.phone) === number && r.companyId != null);
+    if (line) return { contact: null, company: { id: Number(line.companyId), name: line.name }, how: "domain" };
+  }
+  const own = await ownCompany();
+  return { contact: null, company: own, how: own ? "akab" : null };
+}
+
 export const TICKET_NUMBER = /\bT\d{8}\.\d{4}\b/i;
 
 export type Incoming = {
@@ -202,7 +233,8 @@ export async function processIncoming(m: Incoming): Promise<{ outcome: Outcome; 
   };
   try {
     const from = m.from?.address?.toLowerCase() ?? "";
-    if (!from || from === m.mailbox.toLowerCase() || AUTOMATIC_SENDER.test(from) || AUTOMATIC_SUBJECT.test(m.subject.trim())) {
+    const voicemail = !!from && from !== m.mailbox.toLowerCase() && isVoicemail(m.subject, m.text);
+    if (!voicemail && (!from || from === m.mailbox.toLowerCase() || AUTOMATIC_SENDER.test(from) || AUTOMATIC_SUBJECT.test(m.subject.trim()))) {
       await done("skipped", { note: "automatic" });
       return { outcome: "skipped" };
     }
@@ -226,7 +258,8 @@ export async function processIncoming(m: Incoming): Promise<{ outcome: Outcome; 
       }
     }
 
-    const { contact, company, how } = await matchSender(from, m.from?.name ?? null, m.text);
+    const caller = voicemail ? voicemailCaller(m.text) : null;
+    const { contact, company, how } = voicemail ? await matchCaller(caller!.number) : await matchSender(from, m.from?.name ?? null, m.text);
     if (!company) {
       // not even our own client to put it on: a technician picks the client and contact
       await done("pending");
@@ -235,19 +268,24 @@ export async function processIncoming(m: Incoming): Promise<{ outcome: Outcome; 
     const o = await src.options();
     const priority = (o.priorities.find((p) => p.kind === "medium") ?? o.priorities[0])?.value ?? "";
     const made = await src.createSystem({
-      title: (cleanSubject(m.subject) || "(sans objet)").slice(0, 250),
+      title: (voicemail
+        ? `Message vocal — ${[caller!.name, caller!.number ? prettyPhone(caller!.number) : null].filter(Boolean).join(" ") || "numéro inconnu"}`
+        : cleanSubject(m.subject) || "(sans objet)"
+      ).slice(0, 250),
       // who wrote, when the ticket does not say it (no contact): the sender, and a flag when nobody was recognised
-      description: (how === "akab" ? `[Expéditeur non reconnu : ${m.from?.name ? `${m.from.name} ` : ""}<${from}> — client à corriger]\n\n` : contact ? "" : `[De : ${m.from?.name ? `${m.from.name} ` : ""}<${from}>]\n\n`) + m.text.slice(0, 7800),
+      description: voicemail
+        ? `[Message vocal${caller!.number ? ` de ${prettyPhone(caller!.number)}` : ""}${how === "akab" ? " — numéro non reconnu, client à corriger" : ""}]\n\n` + m.text.slice(0, 7800)
+        : (how === "akab" ? `[Expéditeur non reconnu : ${m.from?.name ? `${m.from.name} ` : ""}<${from}> — client à corriger]\n\n` : contact ? "" : `[De : ${m.from?.name ? `${m.from.name} ` : ""}<${from}>]\n\n`) + m.text.slice(0, 7800),
       companyId: company.id,
       contactId: contact?.contactId ?? null,
       priority,
       queue: "",
       assigneeId: null,
       dueDate: tomorrow(),
-      source: "email",
+      source: voicemail ? "phone" : "email",
     });
     await keepFiles(made.id, m);
-    await done("ticket", { ticketId: made.id, ticketNumber: made.number, companyId: company.id, contactId: contact?.contactId ?? null, note: how === "akab" ? "unmatched" : null });
+    await done("ticket", { ticketId: made.id, ticketNumber: made.number, companyId: company.id, contactId: contact?.contactId ?? null, note: voicemail ? "voicemail" : how === "akab" ? "unmatched" : null });
     await audit(null, "mail_intake.ticket", String(made.id), { from, subject: m.subject.slice(0, 120) });
     return { outcome: "ticket", ticket: made };
   } catch (e) {
