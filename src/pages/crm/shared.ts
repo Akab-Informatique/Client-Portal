@@ -160,6 +160,7 @@ export type CrmTicket = {
   assignee: string | null;
   dueAt: string;
   updatedAt: string;
+  managed?: "client" | "akab" | null;
 };
 export type SyncStatus = {
   mode: "sample" | "local";

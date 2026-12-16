@@ -2149,7 +2149,7 @@ export const ticketRoutes = new Hono<AppEnv>()
     if (!row.akabTakenAt || !companies.has(row.companyId)) throw new HTTPException(409, { message: "not_taken" });
     const src = await ticketSource(ticketScopeOf(c));
     await run(() => src.addNote(id, { text: `Renvoyé au client — ${a.realUser.name}`, internal: true }, a));
-    await db().update(schema.tickets).set({ akabTakenAt: null, assigneeId: null, assigneeName: null, secondary: [] }).where(eq(schema.tickets.id, id));
+    await db().update(schema.tickets).set({ akabTakenAt: null, escalatedToAkabAt: null, assigneeId: null, assigneeName: null, secondary: [] }).where(eq(schema.tickets.id, id));
     await audit(a.user.id, "ticket.sent_back", String(id));
     if (!(await hiddenFromDelegatesOf(id))) await notifyDelegates(row.companyId, { type: "ticket.sent_back", data: { number: row.number, title: row.title }, link: `/manage?ticket=${id}` });
     return c.json({ ok: true });

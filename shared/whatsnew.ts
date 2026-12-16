@@ -8,6 +8,14 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-16.resend-to-akab",
+    date: "2026-12-16",
+    sections: [{ fr: "Clients autogérés (Icodev et ses filiales)", en: "Self-managed clients (Icodev and its companies)", items: [
+      { fr: "Quand AKAB renvoie un billet au client, le client peut le ré-escalader à AKAB si besoin (le bouton « Escalader » revient, la colonne AKAB se vide).", en: "When AKAB sends a ticket back to the client, the client can escalate it to AKAB again if needed (the « Escalate » button comes back, the AKAB column is cleared)." },
+      { fr: "Les billets d'un client autogéré restent absents de nos listes, mais on les voit tous dans la fiche du client › onglet Billets (avec « Chez le client » / « Chez AKAB »), pour les techniciens qui ont le droit « clients autogérés ».", en: "A self-managed client's tickets stay out of our lists, but we see them all in the client page › Tickets tab (marked « With the client » / « With AKAB »), for technicians with the self-managed clients right." },
+    ] }],
+  },
+  {
     id: "2026-12-15.voicemail-tickets",
     date: "2026-12-15",
     sections: [{ fr: "Boîte support@", en: "support@ mailbox", items: [

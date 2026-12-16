@@ -871,6 +871,8 @@ const fr = {
       open_other: "{{count}} ouverts",
       closed: "{{count}} fermés (les 25 derniers affichés)",
       withChildren: "Inclure les filiales",
+      withAkab: "Chez AKAB",
+      withClient: "Chez le client",
       none: "Aucun billet",
       due: "Échéance",
       assignee: "Assigné à",

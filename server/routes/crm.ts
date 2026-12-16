@@ -19,7 +19,7 @@ import { body, zEmail, zOptText, zUuid } from "../lib/validate.ts";
 import { ticketSource, type NTicket } from "../lib/ticketSource.ts";
 import { crmState, descendantsOf, ensureCrm, rememberCompany, rememberContact, syncCrm } from "../lib/crm.ts";
 import { isAlert, lookup, run } from "./tickets.ts";
-import { clearSelfManagedCache, effectiveIn, flipsWith, hiddenTickets } from "../lib/selfManaged.ts";
+import { clearSelfManagedCache, effectiveIn, flipsWith, hiddenTickets, managedOf } from "../lib/selfManaged.ts";
 import { unsyncBlock, unsyncPin } from "../lib/planning.ts";
 import { notify } from "../lib/notify.ts";
 import { ensureCustomer, pushInvoice } from "../lib/quickbooks.ts";
@@ -1701,9 +1701,11 @@ export const crmRoutes = new Hono<AppEnv>()
     if (c.req.query("children") === "1") ids.push(...(await descendantsOf(client.id)));
     const rows = await db().select({ id: schema.clients.id, autotaskId: schema.clients.autotaskId, name: schema.clients.name }).from(schema.clients).where(inArray(schema.clients.id, ids));
     const companies = new Set(rows.map((r) => r.autotaskId).filter((x): x is number => x != null));
-    const src = await ticketSource();
+    // a self-managed client's tickets are not in our lists, but here — the client's own tab — whoever holds tickets.selfManaged sees them all
+    const src = await ticketSource(auth(c).permissions.includes("tickets.selfManaged") ? { right: true, include: [...companies] } : {});
     const [all, o] = await run(() => Promise.all([src.list(), src.options()]));
     const L = lookup(o);
+    const managed = await managedOf(all.filter((t) => companies.has(t.company.id)).map((t) => t.id));
     const open = (t: NTicket) => L.statusKind(t.status) !== "complete";
     const mine = all.filter((t) => companies.has(t.company.id));
     const closed = mine.filter((t) => !open(t)).sort((x, y) => y.updatedAt.localeCompare(x.updatedAt));
@@ -1724,6 +1726,7 @@ export const crmRoutes = new Hono<AppEnv>()
         assignee: t.assignee?.name ?? null,
         dueAt: t.dueAt,
         updatedAt: t.updatedAt,
+        managed: managed.get(t.id) ?? null,
       })),
     });
   });

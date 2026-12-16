@@ -873,6 +873,8 @@ const en: Dict = {
       open_other: "{{count}} open",
       closed: "{{count}} closed (the last 25 shown)",
       withChildren: "Include subsidiaries",
+      withAkab: "With AKAB",
+      withClient: "With the client",
       none: "No ticket",
       due: "Due",
       assignee: "Assigned to",

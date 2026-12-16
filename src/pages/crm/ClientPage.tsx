@@ -511,6 +511,7 @@ function TicketsTab({ client }: { client: CrmDetail }) {
               <Link to={`/tickets?ticket=${x.id}`} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 hover:bg-accent/40", x.statusKind === "complete" && "opacity-60")}>
                 <span className={cn("size-2 shrink-0 rounded-full", PRIORITY_STYLE[x.priorityKind].dot)} title={x.priorityLabel ?? undefined} />
                 <span className="shrink-0 font-mono text-xs text-muted-foreground">{x.number}</span>
+                {x.managed && <span className={cn("shrink-0 rounded-md border px-1.5 py-0.5 text-[10px]", x.managed === "akab" ? "border-[color:var(--gold)]/40 text-[color:var(--gold)]" : "border-violet-500/40 text-violet-300")}>{t(x.managed === "akab" ? "crm.tickets.withAkab" : "crm.tickets.withClient")}</span>}
                 <span className="min-w-0 flex-1 truncate text-sm">{x.title}</span>
                 {withChildren && x.company !== client.name && <span className="truncate text-xs text-muted-foreground">{x.company}</span>}
                 <span className={cn("shrink-0 rounded-md border px-1.5 py-0.5 text-[11px]", STATUS_STYLE[x.statusKind])}>{x.statusLabel ?? t(`tickets.status.${x.statusKind}`)}</span>

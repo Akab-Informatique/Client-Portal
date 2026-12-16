@@ -189,6 +189,15 @@ describe("custom ticket interface (client grid)", () => {
       expect((await call("POST", `/api/portal/grid/tickets/${id}/escalate`, { cookie: parentUser, body: {} })).status).toBe(200);
       expect(await inList()).toBe(true);
       expect((await call("GET", `/api/portal/grid/tickets/${id}`, { cookie: parentUser })).json.escalated).toBe(true);
+      // we send it back: it leaves our lists, is no longer escalated, and the client may escalate it again
+      expect((await call("POST", `/api/tickets/${id}/send-back`, { cookie: tech, body: {} })).status).toBe(200);
+      expect(await inList()).toBe(false);
+      expect((await call("GET", `/api/portal/grid/tickets/${id}`, { cookie: parentUser })).json.escalated).toBe(false);
+      // still all there in the client's own tab, for staff with the self-managed right
+      const tab = (await call("GET", `/api/crm/clients/${parent}/tickets`, { cookie: tech })).json;
+      expect(tab.items.find((x: any) => x.id === id)).toMatchObject({ managed: "client" });
+      expect((await call("POST", `/api/portal/grid/tickets/${id}/escalate`, { cookie: parentUser, body: {} })).status).toBe(200);
+      expect(await inList()).toBe(true);
     } finally {
       await db().update(schema.clients).set({ selfManaged: null }).where(eq(schema.clients.id, parent));
       clearSelfManagedCache();

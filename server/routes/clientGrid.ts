@@ -401,8 +401,8 @@ export const clientGridRoutes = new Hono<AppEnv>()
     const ctx = await ctxOf(a);
     const t = await ticketOr404(ctx, c.req.param("id"));
     if (ctx.L.statusKind(t.status) === "complete") throw new HTTPException(409, { message: "portal_ticket_closed" });
-    const [cur] = await db().select({ esc: schema.tickets.escalatedToAkabAt, akab: schema.tickets.akabTakenAt }).from(schema.tickets).where(inArray(schema.tickets.id, [t.id]));
-    if (cur?.esc || cur?.akab) throw new HTTPException(409, { message: "already_with_akab" });
+    const [cur] = await db().select({ akab: schema.tickets.akabTakenAt }).from(schema.tickets).where(inArray(schema.tickets.id, [t.id]));
+    if (cur?.akab) throw new HTTPException(409, { message: "already_with_akab" });
     // escalated = AKAB takes it: for a self-managed company that is the moment the ticket appears on our side
     await db().update(schema.tickets).set({ escalatedToAkabAt: new Date(), akabTakenAt: new Date(), helpRequestedBy: a.user.id }).where(inArray(schema.tickets.id, [t.id]));
     await run(() => ctx.src.addNote(t.id, { text: `Escaladé à AKAB par ${a.user.name} (portail client).`, internal: false }, a));
