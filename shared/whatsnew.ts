@@ -11,6 +11,7 @@ export const WHATS_NEW: WhatsNewEntry[] = [
     id: "2026-12-15.voicemail-tickets",
     date: "2026-12-15",
     sections: [{ fr: "Boîte support@", en: "support@ mailbox", items: [
+      { fr: "Courriel « Billet reçu » : la phrase « Pour toute question, mentionnez le numéro … » est retirée du modèle par défaut (un modèle modifié à la main la garde : « Rétablir » prend le nouveau texte).", en: "« Ticket received » email: the sentence « For any question, mention number … » is removed from the default template (a template edited by hand keeps it: « Restore » takes the new text)." },
       { fr: "Un avis de message vocal du système téléphonique (même envoyé d'une adresse « noreply ») ouvre maintenant un billet « Message vocal — 450-760-2855 », pour le contact qui a ce numéro, sinon l'entreprise dont c'est la ligne principale, sinon AKAB (à corriger). Le fichier audio est joint au billet.", en: "A voicemail notice from the phone system (even sent from a « noreply » address) now opens a ticket « Message vocal — 450-760-2855 », for the contact with that number, else the company whose main line it is, else AKAB (to correct). The audio file is attached to the ticket." },
     ] }],
   },
