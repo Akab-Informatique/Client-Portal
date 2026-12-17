@@ -855,6 +855,8 @@ export const MODULES = [
       { key: "clientO365.licenses", label: { fr: "Voir les licences (abonnements)", en: "See licenses (subscriptions)" }, description: { fr: "Voir les abonnements payants : achetées, attribuées, disponibles (sans les licences gratuites)", en: "See the paid subscriptions: purchased, assigned, available (free licenses left out)" } },
       { key: "clientO365.manageUsers", label: { fr: "Créer des utilisateurs", en: "Create users" }, description: { fr: "Créer un utilisateur Microsoft 365 avec un mot de passe temporaire", en: "Create a Microsoft 365 user with a temporary password" } },
       { key: "clientO365.deleteUsers", label: { fr: "Supprimer des utilisateurs", en: "Delete users" }, description: { fr: "Supprimer un utilisateur Microsoft 365 (récupérable 30 jours dans Microsoft)", en: "Delete a Microsoft 365 user (recoverable for 30 days in Microsoft)" } },
+      { key: "clientO365.resetPasswords", label: { fr: "Réinitialiser les mots de passe", en: "Reset passwords" }, description: { fr: "Donner un nouveau mot de passe temporaire à un utilisateur Microsoft 365 (changé à sa prochaine connexion)", en: "Give a Microsoft 365 user a new temporary password (changed at next sign-in)" } },
+      { key: "clientO365.resetMfa", label: { fr: "Réinitialiser l'authentification multifacteur", en: "Reset multifactor authentication" }, description: { fr: "Retirer les méthodes de seconde étape d'un utilisateur pour qu'il les enregistre de nouveau, et le déconnecter", en: "Remove a user's second-step methods so they register again, and sign them out" } },
       { key: "clientO365.manageLicenses", label: { fr: "Attribuer et retirer des licences", en: "Assign and remove licenses" }, description: { fr: "Donner une licence à un utilisateur ou la lui retirer (aussi à la création d'un utilisateur)", en: "Give a user a license or take it back (also when creating a user)" } },
     ],
   },
@@ -1064,7 +1066,7 @@ export const SYSTEM_ROLES: Array<{
     audience: "client",
     name: { fr: "Technicien délégué", en: "Delegated technician" },
     description: { fr: "Gère les billets de l'entreprise (entreprise autogérée) : créer, répondre, noter, fermer, demander l'aide d'AKAB", en: "Manages the company's tickets (self-managed company): create, reply, note, close, ask AKAB for help" },
-    permissions: ["board.view", "clientTickets.view", "clientTickets.all", "clientTickets.comment", "clientTickets.attach", "clientTickets.delegate", "clientTickets.edit", "clientTickets.children", "clientTickets.merge", "clientVault.use"],
+    permissions: ["board.view", "clientTickets.view", "clientTickets.all", "clientTickets.comment", "clientTickets.attach", "clientTickets.delegate", "clientTickets.edit", "clientTickets.children", "clientTickets.merge", "clientVault.use", "clientO365.view", "clientO365.licenses", "clientO365.manageUsers", "clientO365.deleteUsers", "clientO365.manageLicenses", "clientO365.resetPasswords", "clientO365.resetMfa"],
     locked: false,
   },
   {

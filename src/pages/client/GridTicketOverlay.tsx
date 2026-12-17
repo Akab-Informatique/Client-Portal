@@ -225,6 +225,21 @@ export function GridTicketOverlay({
     },
     onError: fail,
   });
+  // a note for AKAB: straight away when AKAB has the ticket; otherwise ask whether to escalate it first (the note is the follow-up)
+  const toAkab = useMutation({
+    mutationFn: (escalate: boolean) => api.post<{ escalated: boolean }>(`/portal/grid/tickets/${id}/note-to-akab`, { text, escalate }),
+    onSuccess: (r) => {
+      clearText();
+      toast.success(t(r.escalated ? "clientGrid.noteAkab.escalatedDone" : "clientGrid.noteAkab.sent"));
+      refresh();
+    },
+    onError: fail,
+  });
+  const sendToAkab = () => {
+    if (!text.trim()) return;
+    if (d?.escalated) toAkab.mutate(false);
+    else if (window.confirm(t("clientGrid.noteAkab.warning"))) toAkab.mutate(true);
+  };
   const addOther = (v: string) => {
     const e = v.trim().toLowerCase();
     if (!e) return;
@@ -528,7 +543,12 @@ export function GridTicketOverlay({
                       </button>
                     </span>
                   ))}
-                  <Button type="submit" className="ml-auto" disabled={!text.trim() || reply.isPending || workedHours == null}>
+                  {!closed && (
+                    <Button type="button" variant="outline" className="ml-auto" disabled={!text.trim() || toAkab.isPending} title={t("clientGrid.noteAkab.hint")} onClick={sendToAkab}>
+                      <LifeBuoy className="mr-1.5 size-4" /> {t("clientGrid.noteAkab.button")}
+                    </Button>
+                  )}
+                  <Button type="submit" className={closed ? "ml-auto" : ""} disabled={!text.trim() || reply.isPending || workedHours == null}>
                     <Send className="mr-1.5 size-4" /> {t("clientGrid.overlay.send")}
                   </Button>
                 </div>

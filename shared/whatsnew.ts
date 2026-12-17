@@ -8,6 +8,15 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-16.o365-resets",
+    date: "2026-12-16",
+    sections: [{ fr: "Portail client (Icodev et ses filiales)", en: "Client portal (Icodev and its companies)", items: [
+      { fr: "Gestion O365 : réinitialiser le mot de passe (nouveau mot de passe temporaire) ou l'authentification multifacteur d'un utilisateur, avec deux nouveaux droits. Le technicien délégué peut aussi créer et supprimer des utilisateurs (une licence doit être disponible pour en attribuer une).", en: "Gestion O365: reset a user's password (new temporary password) or multifactor authentication, with two new rights. The delegated technician can also create and delete users (a license must be left to assign one)." },
+      { fr: "Gestion O365 : les licences montrent leur date de renouvellement ou de fin (liste des utilisateurs et onglet Licences). Un clic sur une licence montre ses abonnements et qui l'a; un clic sur un utilisateur ouvre sa fiche (modifier, licences, mot de passe, MFA, supprimer). Microsoft ne dit pas si un abonnement se renouvelle automatiquement : la date est la prochaine échéance.", en: "Gestion O365: licenses show their renewal or end date (users list and Licenses tab). Click a license for its subscriptions and who holds it; click a user to open their record (edit, licenses, password, MFA, delete). Microsoft does not say whether a subscription renews by itself: the date is the next lifecycle event." },
+      { fr: "Billets : le client peut « Envoyer une note à AKAB » dans un billet. Si le billet n'est pas escaladé (jamais, ou renvoyé au client), un avertissement propose de l'escalader avec la note en suivi.", en: "Tickets: the client can « Send a note to AKAB » in a ticket. If the ticket is not escalated (never, or sent back), a warning offers to escalate it with the note as the follow-up." },
+    ] }],
+  },
+  {
     id: "2026-12-16.merge-family",
     date: "2026-12-16",
     sections: [{ fr: "Fusion de billets", en: "Merging tickets", items: [

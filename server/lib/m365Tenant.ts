@@ -119,8 +119,11 @@ const NAMES: Record<string, string> = {
   INTUNE_A: "Intune",
 };
 
+/** One commercial subscription behind a SKU (a SKU may have several): where it stands and when it next changes */
+export type Term = { status: string; next: string | null; trial: boolean; created: string | null; total: number };
 export type Sku = { id: string; part: string; name: string; purchased: number; assigned: number; available: number };
-export type MUser = { id: string; name: string; upn: string; enabled: boolean; title: string | null; licenses: string[]; created: string | null };
+export type MUser = { id: string; name: string; upn: string; enabled: boolean; title: string | null; licenses: string[]; skuIds: string[]; created: string | null };
+export type MUserDetail = { id: string; name: string; givenName: string | null; surname: string | null; upn: string; title: string | null; department: string | null; phone: string | null; usageLocation: string | null; enabled: boolean; skuIds: string[]; created: string | null; lastPasswordChange: string | null; synced: boolean };
 
 export const m365 = {
   /** Cheap check for the integration test */
@@ -161,9 +164,63 @@ export const m365 = {
       enabled: Boolean(u.accountEnabled),
       title: u.jobTitle ?? null,
       licenses: ((u.assignedLicenses as { skuId: string }[]) ?? []).map((l) => skuNames.get(String(l.skuId)) ?? String(l.skuId)),
+      skuIds: ((u.assignedLicenses as { skuId: string }[]) ?? []).map((l) => String(l.skuId)),
       created: u.createdDateTime ?? null,
     }));
     return { users, next };
+  },
+  /**
+   * The commercial subscriptions behind the SKUs (`/directory/subscriptions`: status and the date of the next lifecycle event — the
+   * renewal while it is enabled, the end or suspension otherwise). Microsoft does not say whether a subscription renews by itself.
+   * Never fatal: a tenant or app without that permission just has no dates.
+   */
+  async terms(c: M365Creds): Promise<Map<string, Term[]> | null> {
+    try {
+      const j = await call(c, "GET", "/directory/subscriptions?$select=skuId,status,nextLifecycleDateTime,isTrial,createdDateTime,totalLicenses");
+      const out = new Map<string, Term[]>();
+      for (const x of (j?.value as any[]) ?? []) {
+        const id = String(x.skuId ?? "");
+        if (!id) continue;
+        const t: Term = { status: String(x.status ?? ""), next: typeof x.nextLifecycleDateTime === "string" ? x.nextLifecycleDateTime : null, trial: Boolean(x.isTrial), created: typeof x.createdDateTime === "string" ? x.createdDateTime : null, total: Number(x.totalLicenses ?? 0) };
+        out.set(id, [...(out.get(id) ?? []), t]);
+      }
+      return out;
+    } catch {
+      return null;
+    }
+  },
+  /** One user, with what the window edits */
+  async user(c: M365Creds, id: string): Promise<MUserDetail> {
+    const j = await call(c, "GET", `/users/${encodeURIComponent(id)}?$select=id,displayName,givenName,surname,userPrincipalName,jobTitle,department,mobilePhone,businessPhones,usageLocation,accountEnabled,assignedLicenses,createdDateTime,lastPasswordChangeDateTime,onPremisesSyncEnabled`);
+    return {
+      id: String(j.id),
+      name: String(j.displayName ?? ""),
+      givenName: j.givenName ?? null,
+      surname: j.surname ?? null,
+      upn: String(j.userPrincipalName),
+      title: j.jobTitle ?? null,
+      department: j.department ?? null,
+      phone: j.mobilePhone ?? (Array.isArray(j.businessPhones) ? (j.businessPhones[0] ?? null) : null),
+      usageLocation: j.usageLocation ?? null,
+      enabled: Boolean(j.accountEnabled),
+      skuIds: ((j.assignedLicenses as { skuId: string }[]) ?? []).map((l) => String(l.skuId)),
+      created: j.createdDateTime ?? null,
+      lastPasswordChange: j.lastPasswordChangeDateTime ?? null,
+      synced: Boolean(j.onPremisesSyncEnabled),
+    };
+  },
+  /** Changes only what is given (empty text clears it) */
+  async updateUser(c: M365Creds, id: string, p: { displayName?: string; givenName?: string; surname?: string; jobTitle?: string; department?: string; mobilePhone?: string; usageLocation?: string; accountEnabled?: boolean }) {
+    const body: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(p)) if (v !== undefined) body[k] = typeof v === "string" && v === "" && k !== "displayName" && k !== "usageLocation" ? null : v;
+    if (!Object.keys(body).length) return;
+    await call(c, "PATCH", `/users/${encodeURIComponent(id)}`, body);
+  },
+  /** The users holding one license */
+  async usersOfSku(c: M365Creds, skuId: string): Promise<{ id: string; name: string; upn: string; enabled: boolean }[]> {
+    const p = new URLSearchParams({ $select: "id,displayName,userPrincipalName,accountEnabled", $top: "200", $count: "true", $orderby: "displayName", $filter: `assignedLicenses/any(x:x/skuId eq ${skuId})` });
+    const j = await call(c, "GET", `/users?${p}`, undefined, true);
+    return ((j?.value as any[]) ?? []).map((u) => ({ id: String(u.id), name: String(u.displayName ?? ""), upn: String(u.userPrincipalName), enabled: Boolean(u.accountEnabled) }));
   },
   async createUser(c: M365Creds, u: { displayName: string; givenName?: string; surname?: string; upn: string; usageLocation: string; password: string }) {
     const j = await call(c, "POST", "/users", {
@@ -188,6 +245,42 @@ export const m365 = {
   /** Deletes a user: Microsoft keeps it 30 days in « Deleted users », where it can be restored */
   async deleteUser(c: M365Creds, id: string) {
     await call(c, "DELETE", `/users/${encodeURIComponent(id)}`);
+  },
+  /** A new temporary password; the person must change it at the next sign-in. Microsoft refuses it for its own admin accounts. */
+  async resetPassword(c: M365Creds, id: string, password: string) {
+    await call(c, "PATCH", `/users/${encodeURIComponent(id)}`, { passwordProfile: { forceChangePasswordNextSignIn: true, password } });
+  },
+  /**
+   * Removes the second-step methods the person registered (authenticator, phone, security keys, one-time code apps, temporary access
+   * passes): at next sign-in they register again. The password and the email method stay. Sessions are signed out. A method Microsoft
+   * refuses to remove (the default one it still needs) is counted, not fatal.
+   */
+  async resetMfa(c: M365Creds, id: string): Promise<{ removed: number; failed: number }> {
+    const u = encodeURIComponent(id);
+    const j = await call(c, "GET", `/users/${u}/authentication/methods`);
+    const paths: Record<string, string> = {
+      "#microsoft.graph.microsoftAuthenticatorAuthenticationMethod": "microsoftAuthenticatorMethods",
+      "#microsoft.graph.phoneAuthenticationMethod": "phoneMethods",
+      "#microsoft.graph.softwareOathAuthenticationMethod": "softwareOathMethods",
+      "#microsoft.graph.fido2AuthenticationMethod": "fido2Methods",
+      "#microsoft.graph.windowsHelloForBusinessAuthenticationMethod": "windowsHelloForBusinessMethods",
+      "#microsoft.graph.temporaryAccessPassAuthenticationMethod": "temporaryAccessPassMethods",
+    };
+    let removed = 0;
+    let failed = 0;
+    for (const m of (j?.value as any[]) ?? []) {
+      const seg = paths[String(m["@odata.type"])];
+      if (!seg || !/^[\w-]{1,128}$/.test(String(m.id))) continue;
+      try {
+        await call(c, "DELETE", `/users/${u}/authentication/${seg}/${encodeURIComponent(String(m.id))}`);
+        removed++;
+      } catch (e) {
+        if (e instanceof M365Error && (e.code === "unauthorized" || e.code === "not_permitted")) throw e;
+        failed++;
+      }
+    }
+    await call(c, "POST", `/users/${u}/revokeSignInSessions`, {}).catch(() => undefined);
+    return { removed, failed };
   },
   async assign(c: M365Creds, id: string, add: string[], remove: string[]) {
     await call(c, "POST", `/users/${encodeURIComponent(id)}/assignLicense`, { addLicenses: add.map((skuId) => ({ skuId, disabledPlans: [] })), removeLicenses: remove });

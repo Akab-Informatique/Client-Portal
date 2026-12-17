@@ -147,6 +147,21 @@ async function ticketOr404(ctx: Ctx, raw: string): Promise<NTicket> {
   return t;
 }
 
+/** Escalate a ticket to AKAB: it is marked escalated and taken (so it appears on our side), the technicians are told; `followUp` goes in the note */
+async function escalateTicket(ctx: Ctx, t: NTicket, a: AuthContext, followUp?: string) {
+  if (ctx.L.statusKind(t.status) === "complete") throw new HTTPException(409, { message: "portal_ticket_closed" });
+  const [cur] = await db().select({ akab: schema.tickets.akabTakenAt }).from(schema.tickets).where(inArray(schema.tickets.id, [t.id]));
+  if (cur?.akab) throw new HTTPException(409, { message: "already_with_akab" });
+  // escalated = AKAB takes it: for a self-managed company that is the moment the ticket appears on our side
+  await db().update(schema.tickets).set({ escalatedToAkabAt: new Date(), akabTakenAt: new Date(), helpRequestedBy: a.user.id }).where(inArray(schema.tickets.id, [t.id]));
+  await run(() => ctx.src.addNote(t.id, { text: `Escaladé à AKAB par ${a.user.name} (portail client).${followUp ? `\n\nSuivi : ${followUp}` : ""}`, internal: false }, a));
+  await ctx.src.markNeedsAttention(t.id).catch(() => false);
+  const people = [t.assignee, ...t.secondary].filter((x): x is NonNullable<typeof x> => Boolean(x)).map((x) => x.id).filter((x) => !x.startsWith("at-"));
+  const to = people.length ? people : await usersWith("staff", "tickets.plan");
+  await notify(to, { type: "ticket.client", data: { kind: "escalation", number: t.number, title: t.title, from: a.user.name, company: t.company.name, preview: (followUp ?? "").slice(0, 140) }, link: `/tickets?ticket=${t.id}` });
+  await audit(a.user.id, "grid.ticket_escalated", String(t.id), followUp ? { withNote: true } : undefined);
+}
+
 export const clientGridRoutes = new Hono<AppEnv>()
   .use("*", requirePermission("clientTickets.view"))
 
@@ -430,16 +445,30 @@ export const clientGridRoutes = new Hono<AppEnv>()
     limit(a, "escalate", 60);
     const ctx = await ctxOf(a);
     const t = await ticketOr404(ctx, c.req.param("id"));
+    await escalateTicket(ctx, t, a);
+    return c.json({ ok: true });
+  })
+
+  /**
+   * A note for AKAB on the ticket. Only while the ticket is escalated (AKAB has it): otherwise 409 `not_escalated`, and the screen asks
+   * whether to escalate; with `escalate: true` the ticket is escalated first and the note goes as the follow-up.
+   */
+  .post("/tickets/:id/note-to-akab", requirePermission("clientTickets.comment"), async (c) => {
+    const a = auth(c);
+    const p = await body(c, z.object({ text: z.string().trim().min(1).max(6000), escalate: z.boolean().optional() }).strict());
+    limit(a, "note-akab", 60);
+    const ctx = await ctxOf(a);
+    const t = await ticketOr404(ctx, c.req.param("id"));
     if (ctx.L.statusKind(t.status) === "complete") throw new HTTPException(409, { message: "portal_ticket_closed" });
     const [cur] = await db().select({ akab: schema.tickets.akabTakenAt }).from(schema.tickets).where(inArray(schema.tickets.id, [t.id]));
-    if (cur?.akab) throw new HTTPException(409, { message: "already_with_akab" });
-    // escalated = AKAB takes it: for a self-managed company that is the moment the ticket appears on our side
-    await db().update(schema.tickets).set({ escalatedToAkabAt: new Date(), akabTakenAt: new Date(), helpRequestedBy: a.user.id }).where(inArray(schema.tickets.id, [t.id]));
-    await run(() => ctx.src.addNote(t.id, { text: `Escaladé à AKAB par ${a.user.name} (portail client).`, internal: false }, a));
-    await ctx.src.markNeedsAttention(t.id).catch(() => false);
-    const people = [t.assignee, ...t.secondary].filter((x): x is NonNullable<typeof x> => Boolean(x)).map((x) => x.id).filter((x) => !x.startsWith("at-"));
-    const to = people.length ? people : await usersWith("staff", "tickets.plan");
-    await notify(to, { type: "ticket.client", data: { kind: "escalation", number: t.number, title: t.title, from: a.user.name, company: t.company.name, preview: "" }, link: `/tickets?ticket=${t.id}` });
-    await audit(a.user.id, "grid.ticket_escalated", String(t.id));
-    return c.json({ ok: true });
+    if (!cur?.akab) {
+      if (!p.escalate) throw new HTTPException(409, { message: "not_escalated" });
+      await escalateTicket(ctx, t, a, p.text);
+      return c.json({ ok: true, escalated: true }, 201);
+    }
+    await run(() => ctx.src.addNote(t.id, { text: `Note à AKAB — ${a.user.name} : ${p.text}`, internal: false }, a));
+    await ctx.src.markNeedsAttention(t.id, { reopen: true }).catch(() => false);
+    await audit(a.user.id, "grid.note_to_akab", String(t.id));
+    await tellTechnicians(t, a, "comment", p.text);
+    return c.json({ ok: true, escalated: false }, 201);
   });

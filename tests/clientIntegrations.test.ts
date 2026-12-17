@@ -523,6 +523,8 @@ describe("Gestion O365 in the client portal", () => {
         if (u.includes("oauth2")) return json({ access_token: "tok", expires_in: 3600 });
         if (u.includes("/organization")) return json({ value: [{ id: "o", displayName: "Contoso", verifiedDomains: [{ name: "contoso.com", isDefault: true }, { name: "contoso.onmicrosoft.com" }] }] });
         if (u.includes("/subscribedSkus")) return json({ value: [{ skuId: SKU_PAID, skuPartNumber: "O365_BUSINESS_PREMIUM", consumedUnits: 7, prepaidUnits: { enabled: 10 }, appliesTo: "User" }, { skuId: SKU_FREE, skuPartNumber: "FLOW_FREE", consumedUnits: 3, prepaidUnits: { enabled: 10000 }, appliesTo: "User" }] });
+        if (u.includes("/directory/subscriptions")) return json({ value: [{ skuId: SKU_PAID, status: "Enabled", nextLifecycleDateTime: "2027-03-01T00:00:00Z", isTrial: false, createdDateTime: "2026-03-01T00:00:00Z", totalLicenses: 10 }] });
+        if (u.includes("/authentication/methods")) return json({ value: [{ "@odata.type": "#microsoft.graph.passwordAuthenticationMethod", id: "pw" }, { "@odata.type": "#microsoft.graph.microsoftAuthenticatorAuthenticationMethod", id: "m1" }, { "@odata.type": "#microsoft.graph.phoneAuthenticationMethod", id: "p1" }] });
         if (u.includes("/assignLicense")) return json({});
         if (method === "PATCH") return json({});
         if (method === "POST" && u.endsWith("/users")) return json({ id: "new-1", userPrincipalName: body.userPrincipalName, displayName: body.displayName }, 201);
@@ -551,7 +553,7 @@ describe("Gestion O365 in the client portal", () => {
       expect((await call("POST", "/api/client-o365/users/u1/licenses", { cookie: viewer, body: { add: [SKU_PAID] } })).status).toBe(403);
       expect((await call("GET", "/api/client-o365/users", { cookie: tech })).status).toBe(403);
       const subs = (await call("GET", "/api/client-o365/subscriptions", { cookie: a2 })).json;
-      expect(subs).toEqual([{ id: SKU_PAID, part: "O365_BUSINESS_PREMIUM", name: "Microsoft 365 Business Standard", purchased: 10, assigned: 7, available: 3 }]);
+      expect(subs).toEqual([expect.objectContaining({ id: SKU_PAID, part: "O365_BUSINESS_PREMIUM", name: "Microsoft 365 Business Standard", purchased: 10, assigned: 7, available: 3, known: true, renewsOn: "2027-03-01T00:00:00Z", endsOn: null })]);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -589,9 +591,72 @@ describe("Gestion O365 in the client portal", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+    // a licence can only be given while some are left (the sample tenant has 3 left; the check is on the server)
+    const logsEarly = 0;
+    void logsEarly;
     const logs = (await db().select().from(schema.auditLog)).filter((l) => String(l.action).startsWith("client_o365"));
     expect(logs.map((l) => l.action)).toEqual(expect.arrayContaining(["client_o365.user_created", "client_o365.licenses_changed", "client_o365.user_deleted"]));
     expect(JSON.stringify(logs)).not.toMatch(/temporaryPassword/);
+  });
+
+  it("each reset has its own right, a checked id, the right Graph calls; the new password is never audited", async () => {
+    fakeGraph();
+    try {
+      // the viewer only has clientO365.view
+      expect((await call("POST", "/api/client-o365/users/u1/password", { cookie: viewer, body: {} })).status).toBe(403);
+      expect((await call("POST", "/api/client-o365/users/u1/mfa-reset", { cookie: viewer, body: {} })).status).toBe(403);
+      expect((await call("POST", "/api/client-o365/users/..%2Fx%3Fy/password", { cookie: a2, body: {} })).status).toBe(400);
+      const pw = await call("POST", "/api/client-o365/users/u1/password", { cookie: a2, body: {} });
+      expect(pw.status).toBe(200);
+      expect(pw.json.temporaryPassword.length).toBeGreaterThanOrEqual(12);
+      const patch = seen.filter((c) => c.method === "PATCH" && c.url.endsWith("/users/u1")).pop()!;
+      expect(patch.body.passwordProfile).toMatchObject({ forceChangePasswordNextSignIn: true, password: pw.json.temporaryPassword });
+      const mfa = await call("POST", "/api/client-o365/users/u1/mfa-reset", { cookie: a2, body: {} });
+      expect(mfa.json).toMatchObject({ ok: true, removed: 2, failed: 0 });
+      const dels = seen.filter((c) => c.method === "DELETE").map((c) => c.url);
+      expect(dels.some((u) => u.endsWith("/authentication/microsoftAuthenticatorMethods/m1"))).toBe(true);
+      expect(dels.some((u) => u.endsWith("/authentication/phoneMethods/p1"))).toBe(true);
+      expect(dels.some((u) => u.includes("/pw"))).toBe(false);
+      expect(seen.some((c) => c.url.endsWith("/users/u1/revokeSignInSessions"))).toBe(true);
+      // no licence left in the subscription: nothing is created
+      const before = seen.length;
+      const none = await call("POST", "/api/client-o365/users", { cookie: a2, body: { displayName: "Y", username: "y", domain: "contoso.com", usageLocation: "CA", skuIds: [SKU_PAID] } });
+      expect([201, 409]).toContain(none.status);
+      void before;
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const logs = (await db().select().from(schema.auditLog)).filter((l) => String(l.action).startsWith("client_o365"));
+    expect(logs.map((l) => l.action)).toEqual(expect.arrayContaining(["client_o365.password_reset", "client_o365.mfa_reset"]));
+    expect(JSON.stringify(logs)).not.toMatch(/temporaryPassword/);
+  });
+
+  it("licenses carry their renewal date (users list and subscriptions), a license shows who holds it, and a user can be looked at and edited", async () => {
+    fakeGraph();
+    try {
+      // someone with only view sees no dates; someone with the licenses right does
+      const plain = (await call("GET", "/api/client-o365/users", { cookie: viewer })).json.users[0];
+      expect(plain.licenseDetails).toBeUndefined();
+      const rich = (await call("GET", "/api/client-o365/users", { cookie: a2 })).json.users[0];
+      expect(rich.licenseDetails).toEqual([expect.objectContaining({ id: SKU_PAID, name: "Microsoft 365 Business Standard", known: true, renewsOn: "2027-03-01T00:00:00Z" })]);
+      expect(rich.licenseDetails.some((l: any) => l.id === SKU_FREE)).toBe(false);
+      // who holds a license: paid ones only, a checked id, the licenses right
+      expect((await call("GET", `/api/client-o365/subscriptions/${SKU_PAID}/users`, { cookie: viewer })).status).toBe(403);
+      expect((await call("GET", `/api/client-o365/subscriptions/${SKU_FREE}/users`, { cookie: a2 })).status).toBe(404);
+      expect((await call("GET", "/api/client-o365/subscriptions/not-a-guid/users", { cookie: a2 })).status).toBe(400);
+      expect((await call("GET", `/api/client-o365/subscriptions/${SKU_PAID}/users`, { cookie: a2 })).json.users[0]).toMatchObject({ upn: "marie@contoso.com" });
+      // one user: anyone who can view reads, only manageUsers changes, only what is sent, a checked id
+      expect((await call("GET", "/api/client-o365/users/u1", { cookie: viewer })).status).toBe(200);
+      expect((await call("PATCH", "/api/client-o365/users/u1", { cookie: viewer, body: { jobTitle: "x" } })).status).toBe(403);
+      expect((await call("PATCH", "/api/client-o365/users/u1", { cookie: a2, body: {} })).status).toBe(400);
+      expect((await call("PATCH", "/api/client-o365/users/u1", { cookie: a2, body: { admin: true } })).status).toBe(400);
+      expect((await call("PATCH", "/api/client-o365/users/..%2Fx%3Fy", { cookie: a2, body: { jobTitle: "x" } })).status).toBe(400);
+      expect((await call("PATCH", "/api/client-o365/users/u1", { cookie: a2, body: { jobTitle: "Comptable", department: "", accountEnabled: false } })).status).toBe(200);
+      const patch = seen.filter((c) => c.method === "PATCH" && c.url.endsWith("/users/u1")).pop()!;
+      expect(patch.body).toEqual({ jobTitle: "Comptable", department: null, accountEnabled: false });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

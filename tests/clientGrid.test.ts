@@ -418,4 +418,34 @@ describe("a client company's own email templates (inherited by its children) and
     expect((await call("POST", `/api/tickets/${d}/merge`, { cookie: tech, body: { intoId: c } })).status).toBe(200);
   });
 
+  it("a note to AKAB: asks to escalate first when AKAB does not have the ticket, goes straight once escalated, and still works after being sent back and escalated again", async () => {
+    const id = (await call("POST", "/api/portal/grid/tickets", { cookie: parentUser, body: { title: "Note à AKAB", companyId: parentCompany } })).json.id as number;
+    // not escalated: refused with a code the screen turns into a question
+    const refused = await call("POST", `/api/portal/grid/tickets/${id}/note-to-akab`, { cookie: parentUser, body: { text: "Pouvez-vous regarder ?" } });
+    expect(refused.status).toBe(409);
+    expect(refused.json.error).toBe("not_escalated");
+    // yes: escalated with the note as the follow-up
+    const yes = await call("POST", `/api/portal/grid/tickets/${id}/note-to-akab`, { cookie: parentUser, body: { text: "Pouvez-vous regarder ?", escalate: true } });
+    expect(yes.status).toBe(201);
+    expect(yes.json.escalated).toBe(true);
+    const open = (await call("GET", `/api/portal/grid/tickets/${id}`, { cookie: parentUser })).json;
+    expect(open.escalated).toBe(true);
+    expect(JSON.stringify(open.activity)).toContain("Pouvez-vous regarder ?");
+    // escalated: the note goes straight to AKAB
+    const next = await call("POST", `/api/portal/grid/tickets/${id}/note-to-akab`, { cookie: parentUser, body: { text: "Merci, une précision" } });
+    expect(next.status).toBe(201);
+    expect(next.json.escalated).toBe(false);
+    // sent back (the company is self-managed): the question comes back
+    const { clearSelfManagedCache } = await import("../server/lib/selfManaged.ts");
+    await db().update(schema.clients).set({ selfManaged: "on" }).where(eq(schema.clients.id, parent));
+    clearSelfManagedCache();
+    try {
+    expect((await call("POST", `/api/tickets/${id}/send-back`, { cookie: tech, body: {} })).status).toBe(200);
+    expect((await call("POST", `/api/portal/grid/tickets/${id}/note-to-akab`, { cookie: parentUser, body: { text: "Encore" } })).json.error).toBe("not_escalated");
+    } finally {
+      await db().update(schema.clients).set({ selfManaged: null }).where(eq(schema.clients.id, parent));
+      clearSelfManagedCache();
+    }
+  });
+
 });
