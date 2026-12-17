@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Building2, Download, ExternalLink, FileText, LifeBuoy, Link2, Mail, MessageSquare, Paperclip, Pause, Play, RotateCcw, Send, Timer, Upload, User, X } from "lucide-react";
+import { Building2, Download, ExternalLink, FileText, GitMerge, LifeBuoy, Link2, Mail, MessageSquare, Paperclip, Pause, Play, RotateCcw, Send, Timer, Upload, User, X } from "lucide-react";
 import { hm, parseHm } from "@shared/duration";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,7 @@ import { api } from "@/lib/api";
 import { useDraft } from "@/lib/useDraft";
 import { cn } from "@/lib/utils";
 import { ChoiceSelect, useGridError, type Choice } from "./gridShared";
+import { GridMergeDialog } from "./GridMerge";
 
 type FileRow = { id: string; name: string; size: number; at: string; author: string; source: string | null; picture: boolean };
 type Detail = {
@@ -94,6 +95,8 @@ export function GridTicketOverlay({
   onClose,
   canEdit,
   canComment,
+  canMerge = false,
+  onOpen,
   priorities,
   statuses,
   onChanged,
@@ -102,6 +105,9 @@ export function GridTicketOverlay({
   onClose: () => void;
   canEdit: boolean;
   canComment: boolean;
+  canMerge?: boolean;
+  /** Open another ticket (after a merge, the one this ticket went into) */
+  onOpen?: (id: number) => void;
   priorities: Choice[];
   statuses: Choice[];
   onChanged: () => void;
@@ -113,6 +119,7 @@ export function GridTicketOverlay({
   const q = useQuery({ queryKey: key, queryFn: () => api.get<Detail>(`/portal/grid/tickets/${id}`), enabled: id != null, refetchInterval: 15_000 });
   const timer = useTicketTimer(id);
   const [tab, setTab] = useState<"conversation" | "files">("conversation");
+  const [mergeOpen, setMergeOpen] = useState(false);
   const [text, setText, clearText] = useDraft(id != null ? `grid-ticket:${id}:reply` : null);
   const [time, setTime] = useState<string | null>(null); // null = follows the timer
   const [toContact, setToContact] = useState(true);
@@ -265,6 +272,11 @@ export function GridTicketOverlay({
                 <LifeBuoy className="mr-1.5 size-4" /> {t("clientGrid.escalateNow")}
               </Button>
             ) : null)}
+          {d && canMerge && !closed && (
+            <Button variant="outline" onClick={() => setMergeOpen(true)}>
+              <GitMerge className="mr-1.5 size-4" /> {t("clientGrid.merge.button")}
+            </Button>
+          )}
           <Button variant="ghost" size="icon" aria-label={t("clientGrid.overlay.close")} onClick={onClose}>
             <X className="size-5" />
           </Button>
@@ -547,6 +559,18 @@ export function GridTicketOverlay({
           )}
         </div>
       </div>
+      {d && canMerge && (
+        <GridMergeDialog
+          ticketId={d.id}
+          number={d.number}
+          open={mergeOpen}
+          onOpenChange={setMergeOpen}
+          onMerged={(intoId) => {
+            refresh();
+            onOpen?.(intoId);
+          }}
+        />
+      )}
     </div>,
     document.body,
   );

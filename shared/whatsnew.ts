@@ -8,6 +8,14 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-16.merge-family",
+    date: "2026-12-16",
+    sections: [{ fr: "Fusion de billets", en: "Merging tickets", items: [
+      { fr: "On peut maintenant fusionner un billet d'une entreprise parente avec celui d'une entreprise enfant (et l'inverse); le travail non encore facturé suit l'entreprise du billet de destination.", en: "A parent company's ticket can now be merged with a child company's (and the other way round); work not yet invoiced follows the destination ticket's company." },
+      { fr: "Le client (Icodev et ses filiales) peut fusionner ses billets dans la grille : bouton « Fusionner » dans le billet ouvert (nouveau droit « Grille de billets : fusionner des billets »).", en: "Clients (Icodev and its companies) can merge their tickets in the grid: « Merge » button in the opened ticket (new right « Ticket grid: merge tickets »)." },
+    ] }],
+  },
+  {
     id: "2026-12-16.resend-to-akab",
     date: "2026-12-16",
     sections: [{ fr: "Clients autogérés (Icodev et ses filiales)", en: "Self-managed clients (Icodev and its companies)", items: [

@@ -7,7 +7,7 @@ import { clientInfo } from "../lib/clientHours.ts";
 import { intakeSettings } from "../lib/mailIntake.ts";
 import { syncBillablesNow } from "../lib/billables.ts";
 import { moveCharge } from "../lib/chargeMove.ts";
-import { moveTicketClient } from "../lib/ticketClient.ts";
+import { familyCompanyIds, moveTicketClient } from "../lib/ticketClient.ts";
 import { contractOfTicket, contractsOfCompany, setTicketContract, type ContractView } from "../lib/contracts.ts";
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -2192,6 +2192,24 @@ export const ticketRoutes = new Hono<AppEnv>()
    * Merge this ticket into another of the same client (tickets.edit): everything moves to the other ticket,
    * this one is closed with the status "merged". Only tickets the portal owns.
    */
+  /** The open tickets this one can be merged into: its own company's and, in a group of companies, its parent's and children's */
+  .get("/:id/merge-targets", requirePermission("tickets.edit"), async (c) => {
+    const id = Number(c.req.param("id"));
+    if (!Number.isInteger(id) || id <= 0) throw new HTTPException(400, { message: "invalid_id" });
+    const src = await ticketSource(ticketScopeOf(c));
+    const tk = await run(() => src.get(id));
+    if (!tk) throw new HTTPException(404, { message: "not_found" });
+    const family = new Set(await familyCompanyIds(tk.company.id));
+    const [all, o] = await run(() => Promise.all([src.list(), src.options()]));
+    const L = lookup(o);
+    const items = all
+      .filter((t) => t.id !== id && family.has(t.company.id) && L.statusKind(t.status) !== "complete" && t.status !== "merged")
+      .sort((x, y) => (x.company.id === tk.company.id ? 0 : 1) - (y.company.id === tk.company.id ? 0 : 1) || y.updatedAt.localeCompare(x.updatedAt))
+      .slice(0, 300)
+      .map((t) => ({ id: t.id, number: t.number, title: t.title, contact: t.contact, statusKind: L.statusKind(t.status), status: t.status, company: t.company.name, otherCompany: t.company.id !== tk.company.id }));
+    return c.json({ items });
+  })
+
   .post("/:id/merge", requirePermission("tickets.edit"), async (c) => {
     const a = auth(c);
     const id = Number(c.req.param("id"));

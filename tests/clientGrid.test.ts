@@ -389,4 +389,33 @@ describe("a client company's own email templates (inherited by its children) and
     expect(run2?.toEmail).toBe("lea@filiale.example");
     await db().update(schema.integrations).set({ enabled: false }).where(eq(schema.integrations.provider, "workflow:new-ticket-reply"));
   });
+  it("tickets merge between a parent company and its child, for the client (with the merge right) and for us; never across unrelated clients", async () => {
+    const mk = async (title: string, companyId: number) => (await call("POST", "/api/portal/grid/tickets", { cookie: parentUser, body: { title, companyId } })).json.id as number;
+    const a = await mk("Fusion parent A", parentCompany);
+    const b = await mk("Fusion enfant B", childCompany);
+    const c = await mk("Fusion parent C", parentCompany);
+    // the client sees the merge right and the targets of the whole group
+    expect((await call("GET", "/api/portal/grid/options", { cookie: parentUser })).json.canMerge).toBe(true);
+    const targets = (await call("GET", `/api/portal/grid/tickets/${a}/merge-targets`, { cookie: parentUser })).json.items;
+    expect(targets.find((x: any) => x.id === b)).toMatchObject({ otherCompany: true });
+    expect(targets.some((x: any) => x.id === a)).toBe(false);
+    // a child's ticket goes into the parent's
+    expect((await call("POST", `/api/portal/grid/tickets/${b}/merge`, { cookie: parentUser, body: { intoId: a } })).status).toBe(200);
+    const gone = (await call("GET", `/api/portal/grid/tickets/${b}`, { cookie: parentUser })).status;
+    expect([200, 404]).toContain(gone);
+    expect((await call("GET", "/api/portal/grid/tickets", { cookie: parentUser })).json.items.some((r: any) => r.id === b)).toBe(false);
+    // already merged cannot be merged again; a stranger's id is refused
+    expect((await call("POST", `/api/portal/grid/tickets/${b}/merge`, { cookie: parentUser, body: { intoId: c } })).status).toBeGreaterThanOrEqual(400);
+    expect((await call("POST", `/api/portal/grid/tickets/${c}/merge`, { cookie: parentUser, body: { intoId: 999999999 } })).status).toBe(404);
+    // a person of the child company never reaches the parent's tickets
+    expect((await call("POST", `/api/portal/grid/tickets/${c}/merge`, { cookie: childUser, body: { intoId: a } })).status).toBe(404);
+    // our side: the targets of a parent's ticket include the child's, and two unrelated companies refuse
+    const d = await mk("Fusion enfant D", childCompany);
+    const staff = (await call("GET", `/api/tickets/${c}/merge-targets`, { cookie: tech })).json;
+    expect(staff.items.some((x: any) => x.id === d && x.otherCompany === true)).toBe(true);
+    const other = (await call("GET", "/api/tickets?view=all&size=500", { cookie: tech })).json.items.find((x: any) => x.company?.id !== parentCompany && x.company?.id !== childCompany && x.status !== "merged");
+    if (other) expect((await call("POST", `/api/tickets/${c}/merge`, { cookie: tech, body: { intoId: other.id } })).status).toBe(409);
+    expect((await call("POST", `/api/tickets/${d}/merge`, { cookie: tech, body: { intoId: c } })).status).toBe(200);
+  });
+
 });

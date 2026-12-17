@@ -16,7 +16,7 @@ import { isSmsNote, SourceError, ticketSource, type NTicket, type TicketPatch } 
 import { tellTechnicians } from "./portal.ts";
 import { sendMail } from "../lib/mail.ts";
 import { intakeSettings } from "../lib/mailIntake.ts";
-import { ticketFile } from "../lib/localTickets.ts";
+import { mergeTickets, ticketFile } from "../lib/localTickets.ts";
 import { MAX_TICKET_ATTACHMENT_BYTES } from "../lib/ticketSource.ts";
 import { isAlert, lookup } from "./tickets.ts";
 
@@ -86,7 +86,7 @@ async function run<T>(fn: () => Promise<T>): Promise<T> {
   } catch (e) {
     if (e instanceof SourceError) {
       const m = (e as Error).message;
-      if (m === "checklist_open") throw new HTTPException(409, { message: m });
+      if (m === "checklist_open" || m.startsWith("merge_")) throw new HTTPException(409, { message: m });
       console.error("[grid] ticket:", e);
       throw new HTTPException(502, { message: "portal_ticket_failed" });
     }
@@ -166,6 +166,7 @@ export const clientGridRoutes = new Hono<AppEnv>()
     if (!ctx.companies.some((x) => x.id === companyId)) throw new HTTPException(404, { message: "not_found" });
     return c.json({
       canEdit: can(a, "clientTickets.edit"),
+      canMerge: can(a, "clientTickets.merge"),
       canAll: sees(a),
       ownCompanyId: ctx.own.id,
       companies: ctx.companies,
@@ -392,6 +393,35 @@ export const clientGridRoutes = new Hono<AppEnv>()
     await audit(a.user.id, "grid.ticket_created", String(id), { number: made?.number ?? null, company: companyId });
     void syncSoon(a.user.clientId!);
     return c.json({ id, number: made?.number ?? null }, 201);
+  })
+
+  /** The open tickets this one can be merged into: the ones this person sees, of the same company or of a parent / child company */
+  .get("/tickets/:id/merge-targets", requirePermission("clientTickets.merge"), async (c) => {
+    const a = auth(c);
+    const ctx = await ctxOf(a);
+    const t = await ticketOr404(ctx, c.req.param("id"));
+    const q = (c.req.query("q") ?? "").trim().slice(0, 100).toLowerCase();
+    const items = (await visibleTickets(ctx))
+      .filter((x) => x.id !== t.id && ctx.L.statusKind(x.status) !== "complete" && (!q || `${x.number} ${x.title}`.toLowerCase().includes(q)))
+      .sort((x, y) => y.updatedAt.localeCompare(x.updatedAt))
+      .slice(0, 40)
+      .map((x) => ({ id: x.id, number: x.number, title: x.title, company: x.company.name, otherCompany: x.company.id !== t.company.id }));
+    return c.json({ items });
+  })
+
+  /** Merge this ticket into another open one the person sees (same company, or a parent / child company of the group) */
+  .post("/tickets/:id/merge", requirePermission("clientTickets.merge"), async (c) => {
+    const a = auth(c);
+    limit(a, "merge", 60);
+    const p = await body(c, z.object({ intoId: z.number().int().positive() }).strict());
+    const ctx = await ctxOf(a);
+    const t = await ticketOr404(ctx, c.req.param("id"));
+    const into = await ticketOr404(ctx, String(p.intoId));
+    if (ctx.L.statusKind(t.status) === "complete" || ctx.L.statusKind(into.status) === "complete") throw new HTTPException(409, { message: "portal_ticket_closed" });
+    const r = await run(() => mergeTickets(t.id, into.id, a));
+    await audit(a.user.id, "grid.ticket_merged", String(t.id), { into: into.id, number: r.number });
+    void syncSoon(a.user.clientId!);
+    return c.json({ ok: true, ...r });
   })
 
   /** The client asks AKAB to work this ticket: it is marked escalated (and stays so), the dispatchers are told */

@@ -759,6 +759,11 @@ export const MODULES = [
         description: { fr: "Voir les billets des entreprises enfants de la sienne et en créer pour elles", en: "See the tickets of the company's child companies and create tickets for them" },
       },
       {
+        key: "clientTickets.merge",
+        label: { fr: "Grille de billets : fusionner des billets", en: "Ticket grid: merge tickets" },
+        description: { fr: "Fusionner un billet dans un autre billet ouvert de la même entreprise ou d'une entreprise parente ou enfant", en: "Merge a ticket into another open ticket of the same company or of a parent or child company" },
+      },
+      {
         key: "clientTickets.delegate",
         label: { fr: "Technicien délégué : gérer les billets de l'entreprise", en: "Delegated technician: manage the company's tickets" },
         description: {
@@ -1059,7 +1064,7 @@ export const SYSTEM_ROLES: Array<{
     audience: "client",
     name: { fr: "Technicien délégué", en: "Delegated technician" },
     description: { fr: "Gère les billets de l'entreprise (entreprise autogérée) : créer, répondre, noter, fermer, demander l'aide d'AKAB", en: "Manages the company's tickets (self-managed company): create, reply, note, close, ask AKAB for help" },
-    permissions: ["board.view", "clientTickets.view", "clientTickets.all", "clientTickets.comment", "clientTickets.attach", "clientTickets.delegate", "clientTickets.edit", "clientTickets.children", "clientVault.use"],
+    permissions: ["board.view", "clientTickets.view", "clientTickets.all", "clientTickets.comment", "clientTickets.attach", "clientTickets.delegate", "clientTickets.edit", "clientTickets.children", "clientTickets.merge", "clientVault.use"],
     locked: false,
   },
   {

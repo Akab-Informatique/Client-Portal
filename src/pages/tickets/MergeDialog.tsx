@@ -10,7 +10,7 @@ import { api, ApiError } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { ticketErrorText } from "./shared";
 
-type Row = { id: number; number: string; title: string; contact: string; statusKind: string; status: string };
+type Row = { id: number; number: string; title: string; contact: string; statusKind: string; status: string; company?: string; otherCompany?: boolean };
 
 /**
  * "Fusionner": this ticket is merged into another open one of the same client. Its notes, time, charges
@@ -33,12 +33,12 @@ export function MergeDialog({
   const [q, setQ] = useState("");
   const [into, setInto] = useState<number | null>(null);
   const list = useQuery({
-    queryKey: ["tickets", "merge-targets", tk.id, tk.company.id],
-    queryFn: () => api.get<{ items: Row[] }>(`/tickets?view=all&company=${tk.company.id}`),
+    queryKey: ["tickets", "merge-targets", tk.id],
+    queryFn: () => api.get<{ items: Row[] }>(`/tickets/${tk.id}/merge-targets`),
     enabled: open,
   });
   const text = q.trim().toLowerCase();
-  const targets = (list.data?.items ?? []).filter((x) => x.id !== tk.id && x.statusKind !== "complete" && x.status !== "merged").filter((x) => !text || `${x.number} ${x.title} ${x.contact}`.toLowerCase().includes(text));
+  const targets = (list.data?.items ?? []).filter((x) => x.id !== tk.id && x.statusKind !== "complete" && x.status !== "merged").filter((x) => !text || `${x.number} ${x.title} ${x.contact} ${x.company ?? ""}`.toLowerCase().includes(text));
   const chosen = targets.find((x) => x.id === into) ?? null;
   const merge = useMutation({
     mutationFn: () => api.post<{ into: { id: number; number: string } }>(`/tickets/${tk.id}/merge`, { intoId: into }),
@@ -92,6 +92,7 @@ export function MergeDialog({
               >
                 <span className="font-mono text-xs text-primary">{x.number}</span>
                 <span className="min-w-0 flex-1 truncate">{x.title}</span>
+                {x.otherCompany && x.company && <span className="shrink-0 rounded-full border border-violet-500/40 px-1.5 text-[10px] text-violet-300">{x.company}</span>}
                 {x.contact && <span className="truncate text-xs text-muted-foreground">{x.contact}</span>}
               </button>
             </li>

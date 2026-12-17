@@ -1,4 +1,5 @@
 import { billingSettings } from "./billing.ts";
+import { moveTicketClient, sameFamily } from "./ticketClient.ts";
 import { hourlyRateOf } from "./contracts.ts";
 import { bpsOfPercent, netCents, percentText, rebateNote } from "../../shared/rebate.ts";
 import { config } from "../config.ts";
@@ -644,7 +645,11 @@ export async function mergeTickets(id: number, intoId: number, a: AuthContext): 
   const [from, into] = await Promise.all([one(id), one(intoId)]);
   if (from.status === "merged" || from.mergedIntoId) throw new SourceError("merge_already");
   if (into.status === "merged" || into.mergedIntoId) throw new SourceError("merge_target_merged");
-  if (from.companyId !== into.companyId) throw new SourceError("merge_other_client");
+  const crossCompany = from.companyId !== into.companyId;
+  // a parent company and its children (and their children) may merge their tickets; any other client may not
+  if (crossCompany && !(await sameFamily(from.companyId, into.companyId))) throw new SourceError("merge_other_client");
+  // the work not yet on an invoice follows the ticket it moves to, so it is billed to that ticket's company
+  if (crossCompany) await moveTicketClient(id, into.companyId);
   const who = a.realUser.name;
   const [pins, blocks] = await Promise.all([db().select().from(schema.ticketPins).where(eq(schema.ticketPins.ticketId, id)), db().select().from(schema.calendarBlocks).where(eq(schema.calendarBlocks.ticketId, id))]);
   for (const p of pins) await unsyncPin(p).catch(() => undefined);
@@ -674,7 +679,8 @@ ${from.description.trim()}` : ""}`,
     await tx.update(schema.tickets).set({ updatedAt: new Date() }).where(eq(schema.tickets.id, intoId));
     await tx.update(schema.tickets).set({ status: "merged", mergedIntoId: intoId, completedAt: from.completedAt ?? new Date(), updatedAt: new Date() }).where(eq(schema.tickets.id, id));
   });
-  await audit(a.realUser.id, "ticket.merged", String(id), { number: from.number, into: into.number });
+  await audit(a.realUser.id, "ticket.merged", String(id), { number: from.number, into: into.number, ...(crossCompany ? { fromCompany: from.companyId, intoCompany: into.companyId } : {}) });
+  if (crossCompany) await (await import("./billables.ts")).syncBillablesNow().catch(() => undefined);
   return { number: from.number, into: { id: into.id, number: into.number } };
 }
 

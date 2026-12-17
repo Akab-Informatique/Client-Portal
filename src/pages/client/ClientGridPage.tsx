@@ -34,7 +34,7 @@ type Row = {
   updatedAt: string;
 };
 type List = { items: Row[]; total: number; page: number; pages: number; size: number };
-type Options = { canEdit: boolean; canAll: boolean; ownCompanyId: number; companies: { id: number; name: string }[]; statuses: Choice[]; priorities: Choice[]; contacts: { id: string; name: string }[] };
+type Options = { canEdit: boolean; canMerge?: boolean; canAll: boolean; ownCompanyId: number; companies: { id: number; name: string }[]; statuses: Choice[]; priorities: Choice[]; contacts: { id: string; name: string }[] };
 type Tab = "open" | "closed" | "all";
 const TABS: Tab[] = ["open", "closed", "all"];
 
@@ -372,6 +372,8 @@ export function ClientGridPage() {
         onClose={() => set({ t: null })}
         canEdit={canEdit}
         canComment={can("clientTickets.comment")}
+        canMerge={Boolean(o?.canMerge)}
+        onOpen={(tid) => set({ t: String(tid) })}
         priorities={o?.priorities ?? []}
         statuses={o?.statuses ?? []}
         onChanged={() => void refresh()}

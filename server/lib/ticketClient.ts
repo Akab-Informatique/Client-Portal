@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db, schema } from "../db/index.ts";
 import { contractsOfCompany } from "./contracts.ts";
+import { chainOf } from "./clientEmail.ts";
 
 /**
  * A ticket moved to another client (a mistake fixed in the ticket window): what was tied to the old
@@ -48,4 +49,30 @@ export async function moveTicketClient(ticketId: number, newCompanyId: number): 
       .where(and(eq(schema.billingItems.id, it.id), isNull(schema.billingItems.invoiceId)));
   }
   return { moved: open.length, invoiced };
+}
+
+/** The top of a company's group (itself when it has no parent) */
+async function rootOf(companyId: number): Promise<string | null> {
+  const [c] = await db().select({ id: schema.clients.id }).from(schema.clients).where(eq(schema.clients.autotaskId, companyId));
+  if (!c) return null;
+  const chain = await chainOf(c.id);
+  return chain[chain.length - 1]?.id ?? c.id;
+}
+
+/** Two companies of the same group (a parent, its children and their children): the same company counts */
+export async function sameFamily(a: number, b: number): Promise<boolean> {
+  if (a === b) return true;
+  const [ra, rb] = await Promise.all([rootOf(a), rootOf(b)]);
+  return ra != null && ra === rb;
+}
+
+/** The ticket-side company ids of a company's whole group (itself included) */
+export async function familyCompanyIds(companyId: number): Promise<number[]> {
+  const root = await rootOf(companyId);
+  if (!root) return [companyId];
+  const all = await db().select({ id: schema.clients.id, parentId: schema.clients.parentId, autotaskId: schema.clients.autotaskId }).from(schema.clients);
+  const inGroup = new Set([root]);
+  for (let i = 0; i < 6; i++) for (const c of all) if (c.parentId && inGroup.has(c.parentId)) inGroup.add(c.id);
+  const ids = all.filter((c) => inGroup.has(c.id) && c.autotaskId != null).map((c) => c.autotaskId as number);
+  return ids.includes(companyId) ? ids : [companyId, ...ids];
 }
