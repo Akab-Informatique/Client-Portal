@@ -8,6 +8,14 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-16.escalation-form",
+    date: "2026-12-16",
+    sections: [{ fr: "Escalade à AKAB (Icodev et ses filiales)", en: "Escalation to AKAB (Icodev and its companies)", items: [
+      { fr: "« Escalader » ouvre maintenant un formulaire : le problème (obligatoire), la priorité, et le courriel et le téléphone de la personne à joindre. AKAB reçoit le billet marqué « Demande attention », avec ces informations dans une note et un récapitulatif de ce qui a été fait (visible seulement par nous).", en: "« Escalate » now opens a form: the problem (required), the priority, and the email and phone of the person to reach. AKAB gets the ticket marked « Needs attention », with that information in a note and a recap of what was done (visible to us only)." },
+      { fr: "Tant que le billet est escaladé, le client voit seulement « Escaladé à AKAB » comme statut et ne peut plus changer le statut ni la priorité que nous voyons.", en: "While the ticket is escalated, the client only sees « Escalated to AKAB » as its status and can no longer change the status or priority we see." },
+    ] }],
+  },
+  {
     id: "2026-12-16.rich-notes",
     date: "2026-12-16",
     sections: [{ fr: "Billets", en: "Tickets", items: [

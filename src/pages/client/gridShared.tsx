@@ -15,6 +15,7 @@ export const KIND_TONE: Record<string, string> = {
   waitingCustomer: "border-violet-500/40 text-violet-400",
   waitingVendor: "border-violet-500/40 text-violet-400",
   needsAttention: "border-red-500/40 text-red-400",
+  escalated: "border-primary/60 bg-primary/10 text-primary",
   critical: "border-red-500/50 text-red-400",
   high: "border-orange-500/50 text-orange-400",
   medium: "border-amber-500/40 text-amber-400",
@@ -31,10 +32,15 @@ export function useGridError() {
 
 /** A select that saves as soon as it changes, coloured by the kind of its value */
 export function ChoiceSelect({ value, options, disabled, onPick, className }: { value: Choice; options: Choice[]; disabled: boolean; onPick: (key: string) => void; className?: string }) {
-  const list = options.some((o) => o.key === value.key) ? options : [value, ...options];
+  const { t } = useTranslation();
+  // while AKAB has the ticket the client only sees « escalated » and cannot change it
+  const escalated = value.key === "escalated";
+  const shown = escalated ? { ...value, label: t("clientGrid.escalatedBadge") } : value;
+  disabled = disabled || escalated;
+  const list = escalated ? [shown] : options.some((o) => o.key === value.key) ? options : [value, ...options];
   return (
     <select
-      value={value.key}
+      value={shown.key}
       disabled={disabled}
       onChange={(e) => onPick(e.target.value)}
       onClick={(e) => e.stopPropagation()}
@@ -72,7 +78,7 @@ export function HelpButton({ escalated, canAsk, pending, onAsk, size = "sm" }: {
             disabled={pending}
             onClick={(e) => {
               e.stopPropagation();
-              if (window.confirm(t("clientGrid.escalateConfirm"))) onAsk();
+              onAsk();
             }}
             className={cn("inline-flex items-center justify-center rounded-full border border-border text-muted-foreground transition hover:border-primary/60 hover:bg-primary/10 hover:text-primary disabled:opacity-50", box)}
           >

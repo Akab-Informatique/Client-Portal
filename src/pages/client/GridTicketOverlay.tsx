@@ -14,6 +14,7 @@ import { useDraft } from "@/lib/useDraft";
 import { cn } from "@/lib/utils";
 import { ChoiceSelect, useGridError, type Choice } from "./gridShared";
 import { GridMergeDialog } from "./GridMerge";
+import { EscalateDialog } from "./EscalateDialog";
 
 type FileRow = { id: string; name: string; size: number; at: string; author: string; source: string | null; picture: boolean };
 type Detail = {
@@ -169,14 +170,9 @@ export function GridTicketOverlay({
       refresh();
     },
   });
-  const escalate = useMutation({
-    mutationFn: () => api.post(`/portal/grid/tickets/${id}/escalate`, {}),
-    onSuccess: () => {
-      toast.success(t("clientGrid.escalateDone"));
-      refresh();
-    },
-    onError: fail,
-  });
+  // « Escalader » opens the form (problem, priority, how to reach the person); a note written first becomes its description
+  const [escOpen, setEscOpen] = useState(false);
+  const [escText, setEscText] = useState<string | undefined>(undefined);
   const upload = async (files: File[]): Promise<{ id: string; name: string }[]> => {
     const done: { id: string; name: string }[] = [];
     for (const f of files) {
@@ -238,7 +234,10 @@ export function GridTicketOverlay({
   const sendToAkab = () => {
     if (!text.trim()) return;
     if (d?.escalated) toAkab.mutate(false);
-    else if (window.confirm(t("clientGrid.noteAkab.warning"))) toAkab.mutate(true);
+    else if (window.confirm(t("clientGrid.noteAkab.warning"))) {
+      setEscText(text);
+      setEscOpen(true);
+    }
   };
   const addOther = (v: string) => {
     const e = v.trim().toLowerCase();
@@ -283,7 +282,7 @@ export function GridTicketOverlay({
                 <LifeBuoy className="size-4" /> {t("clientGrid.escalatedBadge")}
               </span>
             ) : canEdit && !closed ? (
-              <Button variant="outline" disabled={escalate.isPending} onClick={() => window.confirm(t("clientGrid.escalateConfirm")) && escalate.mutate()}>
+              <Button variant="outline" onClick={() => { setEscText(undefined); setEscOpen(true); }}>
                 <LifeBuoy className="mr-1.5 size-4" /> {t("clientGrid.escalateNow")}
               </Button>
             ) : null)}
@@ -308,7 +307,7 @@ export function GridTicketOverlay({
             </span>
             <span className="inline-flex items-center gap-2">
               <span className="text-xs text-muted-foreground">{t("clientGrid.cols.priority")}</span>
-              <ChoiceSelect value={d.priority} options={priorities} disabled={!canEdit} onPick={(k) => edit.mutate({ priority: k })} />
+              <ChoiceSelect value={d.priority} options={priorities} disabled={!canEdit || d.status.key === "escalated"} onPick={(k) => edit.mutate({ priority: k })} />
             </span>
             <span className="inline-flex items-center gap-2">
               <span className="text-xs text-muted-foreground">{t("clientGrid.cols.status")}</span>
@@ -579,6 +578,19 @@ export function GridTicketOverlay({
           )}
         </div>
       </div>
+      {d && (
+        <EscalateDialog
+          ticketId={d.id}
+          open={escOpen}
+          onOpenChange={setEscOpen}
+          priorities={priorities}
+          initialDescription={escText}
+          onDone={() => {
+            if (escText) clearText();
+            refresh();
+          }}
+        />
+      )}
       {d && canMerge && (
         <GridMergeDialog
           ticketId={d.id}

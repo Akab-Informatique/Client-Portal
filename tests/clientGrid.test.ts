@@ -119,7 +119,21 @@ describe("custom ticket interface (client grid)", () => {
     const t2 = (await call("POST", "/api/portal/grid/tickets", { cookie: parentUser, body: { title: "Courriel lent", companyId: parentCompany } })).json.id;
     expect((await call("GET", "/api/portal/grid/tickets?q=courriel", { cookie: parentUser })).json.items.map((r: any) => r.id)).toContain(t2);
     // escalate to AKAB: marked, kept marked
-    expect((await call("POST", `/api/portal/grid/tickets/${t2}/escalate`, { cookie: parentUser, body: {} })).status).toBe(200);
+    expect((await call("POST", `/api/portal/grid/tickets/${t2}/escalate`, { cookie: parentUser, body: {} })).status).toBe(400);
+    const prios = opts.json.priorities as { key: string; kind: string }[];
+    const crit = prios.find((p) => p.kind === "critical") ?? prios[0]!;
+    expect((await call("POST", `/api/portal/grid/tickets/${t2}/escalate`, { cookie: parentUser, body: { description: "Le service est en panne", priority: crit.key, email: "lea@icodev.example", phone: "450-555-0100" } })).status).toBe(200);
+    // the client sees only « escalated » where our status would be, and cannot change what we see
+    const masked = (await call("GET", `/api/portal/grid/tickets/${t2}`, { cookie: parentUser })).json;
+    expect(masked.status).toMatchObject({ key: "escalated", kind: "escalated" });
+    expect(masked.priority.key).toBe(crit.key);
+    expect((await call("PATCH", `/api/portal/grid/tickets/${t2}`, { cookie: parentUser, body: { priority: prios[0]!.key } })).json.error).toBe("escalated_locked");
+    // our side: the client's description and contact in a public note, a recap in an internal one, and the ticket needs attention
+    const ours = (await call("GET", `/api/tickets/${t2}`, { cookie: tech })).json;
+    expect(ours.notes.find((n: any) => !n.internal && n.text.includes("Le service est en panne") && n.text.includes("lea@icodev.example") && n.text.includes("450-555-0100"))).toBeTruthy();
+    expect(ours.notes.find((n: any) => n.internal && n.text.startsWith("Récapitulatif avant l'escalade"))).toBeTruthy();
+    expect(JSON.stringify(masked.activity)).not.toContain("Récapitulatif");
+    expect(ours.status.kind ?? ours.statusKind).toMatch(/needsAttention|needs/i);
     const esc = (await call("GET", "/api/portal/grid/tickets?escalated=1", { cookie: parentUser })).json.items;
     // tickets one of AKAB's people already has count as escalated too (the sample data has some)
     expect(esc.map((r: any) => r.id)).toContain(t2);
@@ -146,7 +160,7 @@ describe("custom ticket interface (client grid)", () => {
     expect((await call("GET", `/api/portal/grid/tickets/${t2}`, { cookie: parentUser })).json.activity.some((n: any) => n.text === "Toujours lent ce matin")).toBe(true);
     expect((await call("POST", `/api/portal/grid/tickets/${t2}/comments`, { cookie: childUser, body: { text: "x" } })).status).toBe(404);
     // escalating twice is refused
-    expect((await call("POST", `/api/portal/grid/tickets/${t2}/escalate`, { cookie: parentUser, body: {} })).json.error).toBe("already_with_akab");
+    expect((await call("POST", `/api/portal/grid/tickets/${t2}/escalate`, { cookie: parentUser, body: { description: "Le service est en panne" } })).json.error).toBe("already_with_akab");
   });
 
   it("a self-managed company's ticket reaches AKAB only once escalated; the reply carries the time and may go by email; files come and go, never an internal one", async () => {
@@ -186,7 +200,7 @@ describe("custom ticket interface (client grid)", () => {
       expect((await call("GET", `/api/portal/grid/tickets/${id}/files/${internal.id}`, { cookie: parentUser })).status).toBe(404);
       expect((await call("GET", `/api/portal/grid/tickets/${id}/files/${up.json.id}`, { cookie: childUser })).status).toBe(404);
       // escalated: now AKAB sees it, and it counts as escalated in the list
-      expect((await call("POST", `/api/portal/grid/tickets/${id}/escalate`, { cookie: parentUser, body: {} })).status).toBe(200);
+      expect((await call("POST", `/api/portal/grid/tickets/${id}/escalate`, { cookie: parentUser, body: { description: "Le service est en panne" } })).status).toBe(200);
       expect(await inList()).toBe(true);
       expect((await call("GET", `/api/portal/grid/tickets/${id}`, { cookie: parentUser })).json.escalated).toBe(true);
       // we send it back: it leaves our lists, is no longer escalated, and the client may escalate it again
@@ -196,7 +210,7 @@ describe("custom ticket interface (client grid)", () => {
       // still all there in the client's own tab, for staff with the self-managed right
       const tab = (await call("GET", `/api/crm/clients/${parent}/tickets`, { cookie: tech })).json;
       expect(tab.items.find((x: any) => x.id === id)).toMatchObject({ managed: "client" });
-      expect((await call("POST", `/api/portal/grid/tickets/${id}/escalate`, { cookie: parentUser, body: {} })).status).toBe(200);
+      expect((await call("POST", `/api/portal/grid/tickets/${id}/escalate`, { cookie: parentUser, body: { description: "Le service est en panne" } })).status).toBe(200);
       expect(await inList()).toBe(true);
     } finally {
       await db().update(schema.clients).set({ selfManaged: null }).where(eq(schema.clients.id, parent));

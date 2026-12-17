@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { PageHeader, Pane, Segmented } from "./ui";
 import { ChoiceSelect, HelpButton, useGridError, type Choice } from "./gridShared";
 import { GridTicketOverlay } from "./GridTicketOverlay";
+import { EscalateDialog } from "./EscalateDialog";
 import { useCan } from "@/lib/session";
 
 type Row = {
@@ -228,14 +229,8 @@ export function ClientGridPage() {
       void refresh();
     },
   });
-  const escalate = useMutation({
-    mutationFn: (id: number) => api.post(`/portal/grid/tickets/${id}/escalate`, {}),
-    onSuccess: () => {
-      toast.success(t("clientGrid.escalateDone"));
-      void refresh();
-    },
-    onError: fail,
-  });
+  // the escalation form (problem, priority, how to reach the person) opens from the lifebuoy of a row
+  const [escalating, setEscalating] = useState<number | null>(null);
 
   const o = options.data;
   const canEdit = Boolean(o?.canEdit);
@@ -335,7 +330,7 @@ export function ClientGridPage() {
                   </td>
                   <td className="max-w-[12rem] truncate px-3 py-2 text-xs" title={r.contact ?? ""}>{r.contact ?? <span className="text-muted-foreground">{t("clientGrid.noContact")}</span>}</td>
                   <td className="px-3 py-2">
-                    <ChoiceSelect value={r.priority} options={o?.priorities ?? []} disabled={!canEdit} onPick={(k) => edit.mutate({ id: r.id, patch: { priority: k } })} />
+                    <ChoiceSelect value={r.priority} options={o?.priorities ?? []} disabled={!canEdit || r.status.key === "escalated"} onPick={(k) => edit.mutate({ id: r.id, patch: { priority: k } })} />
                   </td>
                   <td className="px-3 py-2">
                     <ChoiceSelect value={r.status} options={o?.statuses ?? []} disabled={!canEdit} onPick={(k) => edit.mutate({ id: r.id, patch: { status: k } })} />
@@ -356,7 +351,7 @@ export function ClientGridPage() {
                     )}
                   </td>
                   <td className="px-4 py-2 text-center">
-                    <HelpButton escalated={r.escalated} canAsk={canEdit && r.status.kind !== "complete"} pending={escalate.isPending} onAsk={() => escalate.mutate(r.id)} />
+                    <HelpButton escalated={r.escalated} canAsk={canEdit && r.status.kind !== "complete"} onAsk={() => setEscalating(r.id)} />
                   </td>
                 </tr>
               ))}
@@ -367,6 +362,7 @@ export function ClientGridPage() {
       </Pane>
 
       {o && <NewTicketDialog open={creating} onClose={() => setCreating(false)} options={o} onCreated={() => void refresh()} />}
+      {escalating != null && <EscalateDialog ticketId={escalating} open onOpenChange={(o) => !o && setEscalating(null)} priorities={o?.priorities ?? []} onDone={() => void refresh()} />}
       <GridTicketOverlay
         id={openId}
         onClose={() => set({ t: null })}

@@ -19,6 +19,7 @@ export const fr = {
     helpEscalated: "Escaladé à AKAB : AKAB travaille ce billet",
     merge: { button: "Fusionner", title: "Fusionner le billet", text: "choisissez le billet ouvert dans lequel fusionner celui-ci (de la même entreprise, ou d'une entreprise parente ou enfant). Ses notes, son temps et ses fichiers y passent; ce billet est fermé.", search: "Chercher un billet ouvert…", none: "Aucun autre billet ouvert.", summary: "{{from}} sera fusionné dans {{into}} : tout son contenu passe à {{into}} et {{from}} est fermé.", confirm: "Fusionner", done: "{{number}} fusionné dans {{into}}." },
     noteAkab: { button: "Envoyer une note à AKAB", hint: "Écrit au technicien d'AKAB sur ce billet (pas au demandeur)", sent: "Note envoyée à AKAB.", escalatedDone: "Billet escaladé à AKAB avec votre note en suivi.", warning: "Ce billet n'est pas escaladé à AKAB : il faut l'escalader pour communiquer avec nous.\n\nEscalader maintenant et nous envoyer cette note en suivi ?" },
+    escalateDialog: { title: "Escalader à AKAB", problem: "Quel est le problème ?", problemPlaceholder: "Décrivez ce qui ne va pas et ce qui a déjà été essayé.", priority: "Priorité", reach: "Pour joindre la personne concernée ({{name}})", email: "Courriel", phone: "Téléphone", after: "Une fois escaladé, AKAB reçoit ce billet avec un récapitulatif de ce qui a été fait. De votre côté, le billet est marqué « Escaladé à AKAB » et son statut ne peut plus être changé ici.", confirm: "Escalader" },
     escalateNow: "Escalader à AKAB",
     escalatedBadge: "Escaladé à AKAB",
     timer: { label: "Temps sur ce billet", pause: "Pause", resume: "Reprendre", reset: "Remettre à zéro" },
@@ -39,7 +40,7 @@ export const fr = {
     open: "Ouvrir",
     mine: "Les vôtres seulement",
     form: { title: "Nouveau billet", name: "Nom du billet", description: "Description", contact: "Contact", none: "Aucun", company: "Entreprise", create: "Créer", created: "Billet {{number}} créé." },
-    errors: { not_found: "Billet introuvable.", invalid_value: "Valeur refusée.", invalid_contact: "Ce contact n'existe pas.", rate_limited: "Trop de demandes, réessayez dans un moment.", checklist_open: "Ce billet a encore des tâches ouvertes.", portal_ticket_closed: "Ce billet est fermé.", already_with_akab: "Ce billet est déjà escaladé à AKAB.", generic: "Quelque chose n'a pas fonctionné." },
+    errors: { not_found: "Billet introuvable.", invalid_value: "Valeur refusée.", invalid_contact: "Ce contact n'existe pas.", rate_limited: "Trop de demandes, réessayez dans un moment.", checklist_open: "Ce billet a encore des tâches ouvertes.", portal_ticket_closed: "Ce billet est fermé.", already_with_akab: "Ce billet est déjà escaladé à AKAB.", escalated_locked: "Ce billet est escaladé à AKAB : son statut et sa priorité ne se changent plus ici.", not_escalated: "Ce billet n'est pas escaladé à AKAB.", generic: "Quelque chose n'a pas fonctionné." },
   },
   crm: {
     customUi: {
@@ -118,6 +119,7 @@ export const en = {
     helpEscalated: "Escalated to AKAB: AKAB is working this ticket",
     merge: { button: "Merge", title: "Merge the ticket", text: "pick the open ticket to merge this one into (same company, or a parent or child company). Its notes, time and files move there; this ticket is closed.", search: "Search open tickets…", none: "No other open ticket.", summary: "{{from}} will be merged into {{into}}: all its content moves to {{into}} and {{from}} is closed.", confirm: "Merge", done: "{{number}} merged into {{into}}." },
     noteAkab: { button: "Send a note to AKAB", hint: "Writes to the AKAB technician on this ticket (not to the requester)", sent: "Note sent to AKAB.", escalatedDone: "Ticket escalated to AKAB with your note as the follow-up.", warning: "This ticket is not escalated to AKAB: it has to be escalated to communicate with us.\n\nEscalate now and send us this note as the follow-up?" },
+    escalateDialog: { title: "Escalate to AKAB", problem: "What is the problem?", problemPlaceholder: "Describe what is wrong and what has already been tried.", priority: "Priority", reach: "How to reach the person involved ({{name}})", email: "Email", phone: "Phone", after: "Once escalated, AKAB receives this ticket with a recap of what was done. On your side the ticket is marked « Escalated to AKAB » and its status can no longer be changed here.", confirm: "Escalate" },
     escalateNow: "Escalate to AKAB",
     escalatedBadge: "Escalated to AKAB",
     timer: { label: "Time on this ticket", pause: "Pause", resume: "Resume", reset: "Reset" },
@@ -138,7 +140,7 @@ export const en = {
     open: "Open",
     mine: "Yours only",
     form: { title: "New ticket", name: "Ticket name", description: "Description", contact: "Contact", none: "None", company: "Company", create: "Create", created: "Ticket {{number}} created." },
-    errors: { not_found: "Ticket not found.", invalid_value: "Value refused.", invalid_contact: "That contact does not exist.", rate_limited: "Too many requests, try again in a moment.", checklist_open: "This ticket still has open tasks.", portal_ticket_closed: "This ticket is closed.", already_with_akab: "This ticket is already escalated to AKAB.", generic: "Something went wrong." },
+    errors: { not_found: "Ticket not found.", invalid_value: "Value refused.", invalid_contact: "That contact does not exist.", rate_limited: "Too many requests, try again in a moment.", checklist_open: "This ticket still has open tasks.", portal_ticket_closed: "This ticket is closed.", already_with_akab: "This ticket is already escalated to AKAB.", escalated_locked: "This ticket is escalated to AKAB: its status and priority can no longer be changed here.", not_escalated: "This ticket is not escalated to AKAB.", generic: "Something went wrong." },
   },
   crm: {
     customUi: {
