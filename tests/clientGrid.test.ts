@@ -448,4 +448,23 @@ describe("a client company's own email templates (inherited by its children) and
     }
   });
 
+  it("a technician's note can be formatted: the rich HTML is kept sanitized beside its plain text, and the client's view stays plain", async () => {
+    const id = (await call("POST", "/api/portal/grid/tickets", { cookie: parentUser, body: { title: "Note riche", companyId: parentCompany } })).json.id as number;
+    const html = '<p><b>Étapes</b> : <font color="#c00000" face="Georgia">rouge</font></p><ul><li>un</li></ul><script>alert(1)</script><img src="javascript:x"><p onclick="x()">fin</p>';
+    expect((await call("POST", `/api/tickets/${id}/notes`, { cookie: tech, body: { text: "Étapes : rouge\nun\nfin", html, internal: false, email: false } })).status).toBe(201);
+    const note = (await call("GET", `/api/tickets/${id}`, { cookie: tech })).json.notes.find((n: any) => n.text.startsWith("Étapes"));
+    expect(note.html).toContain("<b>Étapes</b>");
+    expect(note.html).toContain("<li>un</li>");
+    expect(note.html).not.toMatch(/script|onclick|javascript:/i);
+    // an empty formatted note keeps the plain text only
+    await call("POST", `/api/tickets/${id}/notes`, { cookie: tech, body: { text: "simple", html: "<p> </p>", internal: true } });
+    const plain = (await call("GET", `/api/tickets/${id}`, { cookie: tech })).json.notes.find((n: any) => n.text === "simple");
+    expect(plain.html).toBeUndefined();
+    // the client sees the public note as plain text (no html field)
+    const seen = (await call("GET", `/api/portal/grid/tickets/${id}`, { cookie: parentUser })).json;
+    const shown = seen.activity.find((n: any) => String(n.text).startsWith("Étapes"));
+    expect(shown).toBeTruthy();
+    expect(JSON.stringify(seen)).not.toContain("<b>");
+  });
+
 });

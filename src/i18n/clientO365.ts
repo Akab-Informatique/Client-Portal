@@ -49,6 +49,7 @@ export const fr = { clientO365: {
     "licenseFailed": "Le compte est créé mais la licence n'a pas pu être donnée ({{error}}).",
     "licensesSaved": "Licences mises à jour."
   },
+  "cols": { "user": "Utilisateur", "license": "Licence", "expiry": "Échéance", "created": "Compte créé le", "createdHint": "Date de création du compte Microsoft 365 (pas la dernière connexion)", "actions": "Actions" },
   "dates": {
     "renews": "Renouvelle le {{date}}",
     "ends": "Se termine le {{date}}",
@@ -68,6 +69,13 @@ export const fr = { clientO365: {
     "saved": "Utilisateur mis à jour."
   },
   "subs": {
+    "noDate": "Date inconnue",
+    "removeFrom": "Retirer la licence",
+    "removeTitle": "Retirer {{license}} à {{name}} ?",
+    "removeText": "La licence est libérée et peut être donnée à quelqu'un d'autre. Les données de la personne restent dans Microsoft 365 selon les règles de Microsoft.",
+    "addUser": "Donner cette licence à un utilisateur",
+    "give": "Donner",
+    "createWith": "Créer un utilisateur avec cette licence",
     "terms": "Abonnements et échéances",
     "noDates": "Microsoft n'a pas donné de dates pour cet abonnement (l'application a besoin de la permission Organization.Read.All).",
     "autoRenewUnknown": "Microsoft ne dit pas si l'abonnement se renouvelle automatiquement : la date est celle de la prochaine échéance (renouvellement s'il est actif, fin sinon).",
@@ -150,6 +158,7 @@ export const en = { clientO365: {
     "licenseFailed": "The account was created but the license could not be given ({{error}}).",
     "licensesSaved": "Licenses updated."
   },
+  "cols": { "user": "User", "license": "License", "expiry": "Expiry", "created": "Account created", "createdHint": "When the Microsoft 365 account was created (not the last sign-in)", "actions": "Actions" },
   "dates": {
     "renews": "Renews on {{date}}",
     "ends": "Ends on {{date}}",
@@ -169,6 +178,13 @@ export const en = { clientO365: {
     "saved": "User updated."
   },
   "subs": {
+    "noDate": "Date unknown",
+    "removeFrom": "Remove the license",
+    "removeTitle": "Remove {{license}} from {{name}}?",
+    "removeText": "The license is freed and can be given to someone else. The person's data stays in Microsoft 365 under Microsoft's rules.",
+    "addUser": "Give this license to a user",
+    "give": "Give",
+    "createWith": "Create a user with this license",
     "terms": "Subscriptions and dates",
     "noDates": "Microsoft gave no dates for this subscription (the app needs the Organization.Read.All permission).",
     "autoRenewUnknown": "Microsoft does not say whether the subscription renews by itself: the date is the next lifecycle event (renewal while it is active, end otherwise).",

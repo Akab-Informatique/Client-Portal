@@ -869,6 +869,8 @@ export const ticketNotes = pgTable(
     author: text("author").notNull().default(""),
     userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
     text: text("text").notNull(),
+    /** The same note written with formatting (bold, lists, colors…), sanitized; `text` stays its plain version (emails, search, AI) */
+    html: text("html"),
     internal: boolean("internal").notNull().default(false),
     /** Written by a client's delegated technician: a note (internal, seen by delegates and by us) or a reply (public) */
     byDelegate: boolean("by_delegate").notNull().default(false),

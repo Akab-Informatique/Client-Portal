@@ -18,7 +18,7 @@ import { audit } from "../lib/audit.ts";
 import { notifyTechs } from "../lib/techNotify.ts";
 import { addItem, ChecklistError, checklistCounts, checklistOf, createItems, deleteItem, reorderItems, updateItem } from "../lib/checklist.ts";
 import { rateLimit } from "../lib/http.ts";
-import { sanitizeMailHtml } from "../lib/mailHtml.ts";
+import { htmlText, sanitizeMailHtml } from "../lib/mailHtml.ts";
 import { sendMail } from "../lib/mail.ts";
 import { notify } from "../lib/notify.ts";
 import { AI_FEATURE_KEYS, AI_MODELS, AiError, aiSettings, askClaude, askClaudeJson, modelFor, todayOf, type AiModel } from "../lib/ai.ts";
@@ -384,6 +384,7 @@ async function emailReply(
   a: AuthContext,
   who: { contact: boolean; others: string[] } = { contact: true, others: [] },
   fileIds: string[] = [],
+  richHtml?: string,
 ): Promise<{ emailed: boolean; to: string | null; noContactEmail: boolean }> {
   const tk = await src.get(id).catch(() => null);
   if (!tk) return { emailed: false, to: null, noContactEmail: false };
@@ -398,7 +399,7 @@ async function emailReply(
   const foot = "Vous pouvez répondre directement à ce courriel.";
   const sign = `${a.realUser.name}\nAKAB Informatique`;
   const mailText = [hello, "", text, "", "—", sign, "", foot].join("\n");
-  const html = `<p>${escHtml(hello)}</p><p style="white-space:pre-wrap">${escHtml(text)}</p><p>—<br>${escHtml(a.realUser.name)}<br>AKAB Informatique</p><p style="color:#777;font-size:12px">${escHtml(foot)} (${escHtml(tk.number)})</p>`;
+  const html = `<p>${escHtml(hello)}</p>${richHtml ? `<div>${richHtml}</div>` : `<p style="white-space:pre-wrap">${escHtml(text)}</p>`}<p>—<br>${escHtml(a.realUser.name)}<br>AKAB Informatique</p><p style="color:#777;font-size:12px">${escHtml(foot)} (${escHtml(tk.number)})</p>`;
   const intake = await intakeSettings().catch(() => null);
   // the files that go with it: this ticket's own, by id
   const files: { filename: string; content: Buffer; contentType?: string }[] = [];
@@ -2101,13 +2102,15 @@ export const ticketRoutes = new Hono<AppEnv>()
     const a = auth(c);
     const id = Number(c.req.param("id"));
     // email: a reply to the client is also emailed to the ticket's contact unless the technician says not to, and to other addresses if asked
-    const p = await body(c, z.object({ text: z.string().trim().min(1).max(8000), internal: z.boolean(), email: z.boolean().optional(), others: z.array(zEmail).max(10).default([]), /** files of this ticket (uploaded just before) that go with the email */ attachmentIds: z.array(zUuid).max(10).default([]), /** colleagues told about an internal note: the bell and an email with the note */ notifyUserIds: z.array(zUuid).max(20).default([]), /** how they are told: the bell, an email, a Teams chat message (bell and email by default) */ notifyChannels: z.object({ bell: z.boolean().default(true), email: z.boolean().default(true), chat: z.boolean().default(false) }).default({ bell: true, email: true, chat: false }) }));
+    const p = await body(c, z.object({ text: z.string().trim().min(1).max(8000), /** the formatted version, from the rich editor (sanitized here) */ html: z.string().max(60000).optional(), internal: z.boolean(), email: z.boolean().optional(), others: z.array(zEmail).max(10).default([]), /** files of this ticket (uploaded just before) that go with the email */ attachmentIds: z.array(zUuid).max(10).default([]), /** colleagues told about an internal note: the bell and an email with the note */ notifyUserIds: z.array(zUuid).max(20).default([]), /** how they are told: the bell, an email, a Teams chat message (bell and email by default) */ notifyChannels: z.object({ bell: z.boolean().default(true), email: z.boolean().default(true), chat: z.boolean().default(false) }).default({ bell: true, email: true, chat: false }) }));
     const src = await ticketSource(ticketScopeOf(c));
     // a note written through an API key says so, so nobody takes it for the technician's own words
     const noteText = a.apiKey ? `${p.text}
 
 — ${a.apiKey.name} (API du portail)` : p.text;
-    await run(() => src.addNote(id, { text: noteText, internal: p.internal }, a));
+    const html = p.html && !a.apiKey ? sanitizeMailHtml(p.html) : "";
+    const richHtml = html && htmlText(html) ? html : undefined;
+    await run(() => src.addNote(id, { text: noteText, ...(richHtml ? { html: richHtml } : {}), internal: p.internal }, a));
     // an internal note can tell colleagues: each gets the bell and an email with the note
     let told: Awaited<ReturnType<typeof notifyTechs>> = [];
     if (p.internal && p.notifyUserIds.length) {
@@ -2115,7 +2118,7 @@ export const ticketRoutes = new Hono<AppEnv>()
       if (tk) told = await notifyTechs(tk, { id: a.user.id, name: a.realUser.name }, p.notifyUserIds, p.text, { email: p.notifyChannels.email, sms: false, teams: false, bell: p.notifyChannels.bell, chat: p.notifyChannels.chat });
       await audit(a.user.id, "ticket.note_notified", String(id), { to: told.map((x) => x.id), channels: p.notifyChannels });
     }
-    const mail = !p.internal && (p.email !== false || p.others.length) ? await emailReply(src, id, noteText, a, { contact: p.email !== false, others: p.others }, p.attachmentIds) : null;
+    const mail = !p.internal && (p.email !== false || p.others.length) ? await emailReply(src, id, noteText, a, { contact: p.email !== false, others: p.others }, p.attachmentIds, richHtml) : null;
     return c.json({ ok: true, ...(mail ?? {}), ...(told.length ? { notified: told.length, notifyFailed: told.filter((x) => x.email === "failed" || x.email === "no_address" || x.chat === "failed" || x.chat === "not_ready").length, ...(told.some((x) => x.chat === "not_ready") ? { chatNotReady: true } : {}) } : {}) }, 201);
   })
 

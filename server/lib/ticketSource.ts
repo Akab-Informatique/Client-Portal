@@ -49,6 +49,8 @@ export type Note = {
   author: string;
   at: string;
   text: string;
+  /** The formatted version of a note written with the rich editor (already sanitized) */
+  html?: string;
   internal: boolean;
   /** "time": a time entry (work done), with its hours and its internal note */
   kind?: "note" | "time";
@@ -265,7 +267,7 @@ export interface TicketSource {
   list(): Promise<NTicket[]>;
   get(id: number): Promise<NTicket | null>;
   update(id: number, p: TicketPatch, a: AuthContext): Promise<void>;
-  addNote(id: number, p: { text: string; internal: boolean; byDelegate?: boolean; workedMinutes?: number | null }, a: AuthContext): Promise<void>;
+  addNote(id: number, p: { text: string; html?: string; internal: boolean; byDelegate?: boolean; workedMinutes?: number | null }, a: AuthContext): Promise<void>;
   create(p: NewTicket, a: AuthContext): Promise<number>;
   companies(): Promise<Company[]>;
   contacts(companyId: number): Promise<Contact[]>;

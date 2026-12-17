@@ -8,6 +8,21 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-16.rich-notes",
+    date: "2026-12-16",
+    sections: [{ fr: "Billets", en: "Tickets", items: [
+      { fr: "Réponses et notes de billet en texte enrichi : police, taille, gras, italique, souligné, couleur (palette ou couleur libre), listes à puces ou numérotées, lien. Un courriel au client garde la mise en forme; le portail client voit le texte simple.", en: "Ticket replies and notes in rich text: font, size, bold, italic, underline, color (palette or any color), bullet or numbered lists, link. An email to the client keeps the formatting; the client portal sees the plain text." },
+    ] }],
+  },
+  {
+    id: "2026-12-16.o365-board",
+    date: "2026-12-16",
+    sections: [{ fr: "Gestion O365", en: "Gestion O365", items: [
+      { fr: "Liste des utilisateurs : colonnes nommées (Utilisateur, Licence, Échéance, Compte créé le, Actions). La date affichée est la création du compte, pas la dernière connexion.", en: "Users list: named columns (User, License, Expiry, Account created, Actions). The date shown is when the account was created, not the last sign-in." },
+      { fr: "Onglet Licences : un tableau de cartes (utilisés / disponibles, état, renouvellement ou fin). Un clic montre qui a la licence : on peut la retirer à quelqu'un, la donner à un utilisateur ou créer un utilisateur avec cette licence.", en: "Licenses tab: a board of cards (used / available, status, renewal or end). Click one to see who holds it: remove it from someone, give it to a user, or create a user with that license." },
+    ] }],
+  },
+  {
     id: "2026-12-16.o365-resets",
     date: "2026-12-16",
     sections: [{ fr: "Portail client (Icodev et ses filiales)", en: "Client portal (Icodev and its companies)", items: [

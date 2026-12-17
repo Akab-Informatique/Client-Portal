@@ -11,7 +11,8 @@ import { HiddenBadge, ManagedBadge, useDelegateVisibility, useTakeOver } from ".
 import { TicketTermPicker } from "./Term";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ConfirmDialog";
-import { AiTextarea } from "@/components/AiPolish";
+import { AiPolishButton, AiTextarea } from "@/components/AiPolish";
+import { RichEditor, type RichEditorHandle } from "@/pages/outlook/RichEditor";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
   DropdownMenu,
@@ -1350,7 +1351,7 @@ function Activity({ tk, partial }: { tk: TicketDetail; partial: boolean }) {
                         </button>
                       )}
                     </div>
-                    {n.text && <p className="mt-1.5 whitespace-pre-wrap text-sm">{n.text}</p>}
+                    {n.html ? <NoteHtml html={n.html} className="mt-1.5" /> : n.text && <p className="mt-1.5 whitespace-pre-wrap text-sm">{n.text}</p>}
                     {n.internalText && (
                       <p className="mt-1.5 whitespace-pre-wrap rounded-lg bg-violet-500/10 px-3 py-2 text-sm">
                         <span className="mb-0.5 flex items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-violet-300">
@@ -1384,7 +1385,7 @@ function Activity({ tk, partial }: { tk: TicketDetail; partial: boolean }) {
                 >
                   {n.mergedFrom && <div className={cn("mb-1 flex", !client && "justify-end")}>{mergedChip(n)}</div>}
                   <div className={cn(!client && "text-right")}>{head}</div>
-                  <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed">{n.text}</p>
+                  {n.html ? <NoteHtml html={n.html} className="mt-1" /> : <p className="mt-1 whitespace-pre-wrap text-sm leading-relaxed">{n.text}</p>}
                 </div>
               </li>
             );
@@ -1743,22 +1744,36 @@ function NoteComposer({
   const qc = useQueryClient();
   const [internal, setInternal] = useState(false);
   // soft save: what is typed stays on this computer if the window is closed or minimized
-  const [text, setText, clearText] = useDraft(`ticket:${tk.id}:note`);
-  const ref = useRef<HTMLTextAreaElement>(null);
+  // the note is written with the rich editor (bold, lists, colors, fonts); `text` is its plain version
+  const [html, setHtml, clearHtml] = useDraft(`ticket:${tk.id}:note`);
+  const editor = useRef<RichEditorHandle>(null);
+  const [rev, setRev] = useState(0); // remounts the editor when its content is set from outside
+  const startHtml = useRef(html && /</.test(html) ? html : plainToHtml(html));
+  const text = htmlToPlain(html);
+  const putHtml = (h: string) => {
+    setHtml(h);
+    startHtml.current = h;
+    setRev((r) => r + 1);
+  };
+  const clearText = () => {
+    clearHtml();
+    startHtml.current = "";
+    setRev((r) => r + 1);
+  };
   useEffect(() => {
     if (!draft) return;
-    setText(draft.text);
+    putHtml(plainToHtml(draft.text));
     setInternal(draft.internal);
     onDraftUsed();
     requestAnimationFrame(() => {
-      ref.current?.focus();
-      ref.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      editor.current?.focus();
+      editor.current?.element()?.scrollIntoView({ behavior: "smooth", block: "center" });
     });
   }, [draft, onDraftUsed]);
   useEffect(() => {
     if (!focusRequest) return;
     setInternal(focusRequest.internal);
-    requestAnimationFrame(() => ref.current?.focus());
+    requestAnimationFrame(() => editor.current?.focus());
   }, [focusRequest]);
   const [focused, setFocused] = useState(false);
   // a reply also goes by email to the ticket's contact (off by default, switched on for this one if wanted), and to other people
@@ -1789,7 +1804,7 @@ function NoteComposer({
         const r = await api.post<{ id: string | null }>(`/tickets/${tk.id}/attachments`, { name: f.name, contentType: f.type || "application/octet-stream", data: await fileToBase64(f), source: byEmail ? "email_out" : "upload" });
         if (r.id) ids.push(r.id);
       }
-      return api.post<{ emailed?: boolean; to?: string | null; noContactEmail?: boolean }>(`/tickets/${tk.id}/notes`, { text, internal, ...(internal ? { notifyUserIds: tell, notifyChannels: tellHow } : { email: emailIt, others: mailOthers, attachmentIds: ids }) });
+      return api.post<{ emailed?: boolean; to?: string | null; noContactEmail?: boolean }>(`/tickets/${tk.id}/notes`, { text, html: html.trim() ? html : undefined, internal, ...(internal ? { notifyUserIds: tell, notifyChannels: tellHow } : { email: emailIt, others: mailOthers, attachmentIds: ids }) });
     },
     onSuccess: (r) => {
       clearText();
@@ -1831,20 +1846,23 @@ function NoteComposer({
         {/* the same timer, small, where the work is written */}
         <TimerControl ticketId={tk.id} compact />
       </div>
-      <AiTextarea
-        ref={ref}
-        rows={focused || text ? 5 : 2}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)}
-        onKeyDown={(e) => {
-          // Ctrl+Enter sends
-          if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && text.trim() && !send.isPending) send.mutate();
-        }}
-        placeholder={internal ? t("tickets.notePlaceholderInternal") : t("tickets.notePlaceholder")}
-        className="resize-y transition-[height]"
-      />
+      <div className="relative" onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>
+        <RichEditor
+          key={`${tk.id}-${rev}`}
+          ref={editor}
+          initialHtml={startHtml.current}
+          onChange={setHtml}
+          label={internal ? t("tickets.notePlaceholderInternal") : t("tickets.notePlaceholder")}
+          minHeight={focused || text ? "7rem" : "3rem"}
+          className="max-h-[50vh]"
+          onKeyDown={(e) => {
+            // Ctrl+Enter sends
+            if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && text.trim() && !send.isPending) send.mutate();
+          }}
+        />
+        {!text.trim() && <span className="pointer-events-none absolute left-3 top-11 text-sm text-muted-foreground/70">{internal ? t("tickets.notePlaceholderInternal") : t("tickets.notePlaceholder")}</span>}
+        <AiPolishButton className="absolute bottom-1.5 right-1.5" format="html" get={() => editor.current?.html() ?? html} set={(v) => putHtml(v)} />
+      </div>
       {internal && colleagues.length > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <Popover>
@@ -1918,6 +1936,31 @@ function NoteComposer({
       </div>
     </div>
   );
+}
+
+/** A note written with the rich editor: the server sanitized it (no scripts, no handlers), so it is shown as written */
+function NoteHtml({ html, className }: { html: string; className?: string }) {
+  return (
+    <div
+      className={cn("text-sm leading-relaxed [&_a]:text-sky-400 [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:pl-2 [&_img]:max-h-40 [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:pl-6", className)}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+}
+/** Plain text of some editor HTML, keeping line breaks */
+function htmlToPlain(html: string): string {
+  if (!html) return "";
+  const withBreaks = html.replace(/<\/(p|div|li|h[1-6]|blockquote|tr)>/gi, "\n").replace(/<br\s*\/?>/gi, "\n");
+  const doc = new DOMParser().parseFromString(withBreaks, "text/html");
+  return (doc.body.textContent ?? "").replace(/\u00a0/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+}
+/** Plain text (a draft, an AI reply) as editor HTML */
+function plainToHtml(text: string): string {
+  if (!text) return "";
+  return text
+    .split("\n")
+    .map((l) => l.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!))
+    .join("<br>");
 }
 
 // ── AI assistant ───────────────────────────────────────────────────────────────

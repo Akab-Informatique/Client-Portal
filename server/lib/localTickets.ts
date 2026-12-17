@@ -1,4 +1,5 @@
 import { billingSettings } from "./billing.ts";
+import { sanitizeMailHtml } from "./mailHtml.ts";
 import { moveTicketClient, sameFamily } from "./ticketClient.ts";
 import { hourlyRateOf } from "./contracts.ts";
 import { bpsOfPercent, netCents, percentText, rebateNote } from "../../shared/rebate.ts";
@@ -174,7 +175,7 @@ export function localTicketSource(base: TicketSource): TicketSource {
       const items: Note[] = [
         ...notes
           .filter((n) => !isSmsNote(n.text))
-          .map((n) => ({ id: `n-${n.id}`, author: n.author, at: n.createdAt.toISOString(), text: n.text, internal: n.internal, kind: "note" as const, ...(n.system ? { system: true } : {}), ...(n.byDelegate ? { byDelegate: true } : {}), ...(n.workedMinutes != null ? { workedMinutes: n.workedMinutes } : {}), ...(n.mergedFrom ? { mergedFrom: n.mergedFrom } : {}) })),
+          .map((n) => ({ id: `n-${n.id}`, author: n.author, at: n.createdAt.toISOString(), text: n.text, ...(n.html ? { html: n.html } : {}), internal: n.internal, kind: "note" as const, ...(n.system ? { system: true } : {}), ...(n.byDelegate ? { byDelegate: true } : {}), ...(n.workedMinutes != null ? { workedMinutes: n.workedMinutes } : {}), ...(n.mergedFrom ? { mergedFrom: n.mergedFrom } : {}) })),
         ...times.map((x) => ({
           id: `t-${x.id}`,
           author: x.author,
@@ -258,7 +259,7 @@ export function localTicketSource(base: TicketSource): TicketSource {
       await one(id);
       await db()
         .insert(schema.ticketNotes)
-        .values({ ticketId: id, author: a.realUser.name, userId: a.realUser.kind === "staff" ? a.realUser.id : null, text: p.text, internal: p.internal, byDelegate: p.byDelegate ?? false, workedMinutes: p.workedMinutes ?? null });
+        .values({ ticketId: id, author: a.realUser.name, userId: a.realUser.kind === "staff" ? a.realUser.id : null, text: p.text, html: p.html ? sanitizeMailHtml(p.html) || null : null, internal: p.internal, byDelegate: p.byDelegate ?? false, workedMinutes: p.workedMinutes ?? null });
       await touch(id);
     },
     async create(p, a) {

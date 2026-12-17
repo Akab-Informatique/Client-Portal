@@ -6,6 +6,9 @@ import { cn } from "@/lib/utils";
 
 export type RichEditorHandle = { html: () => string; setHtml: (html: string) => void; focus: () => void; element: () => HTMLDivElement | null };
 
+const FONTS = ["Arial", "Calibri", "Georgia", "Times New Roman", "Verdana", "Courier New"];
+// execCommand sizes (1–7): small, normal, large, very large
+const SIZES: [string, string][] = [["2", "small"], ["3", "normal"], ["5", "large"], ["6", "xlarge"]];
 const COLORS = ["#111111", "#c00000", "#e36c09", "#1f6f3f", "#1f4e9c", "#7030a0", "#808080"];
 const MAX_IMAGE = 200 * 1024;
 
@@ -73,6 +76,37 @@ export const RichEditor = forwardRef<
   return (
     <div className={cn("flex min-h-0 flex-col overflow-hidden rounded-lg border bg-background/60 focus-within:border-[color:var(--gold)]/60", className)}>
       <div className="flex flex-wrap items-center gap-0.5 border-b px-1.5 py-1" role="toolbar" aria-label={t("outlook.editor.toolbar")}>
+        <select
+          aria-label={t("outlook.editor.font")}
+          title={t("outlook.editor.font")}
+          className="h-7 max-w-28 rounded-md border bg-background px-1 text-xs"
+          value=""
+          onMouseDown={() => box.current?.focus()}
+          onChange={(e) => e.target.value && run("fontName", e.target.value)}
+        >
+          <option value="">{t("outlook.editor.font")}</option>
+          {FONTS.map((f) => (
+            <option key={f} value={f} style={{ fontFamily: f }}>
+              {f}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label={t("outlook.editor.size")}
+          title={t("outlook.editor.size")}
+          className="h-7 rounded-md border bg-background px-1 text-xs"
+          value=""
+          onMouseDown={() => box.current?.focus()}
+          onChange={(e) => e.target.value && run("fontSize", e.target.value)}
+        >
+          <option value="">{t("outlook.editor.size")}</option>
+          {SIZES.map(([v, k]) => (
+            <option key={v} value={v}>
+              {t(`outlook.editor.sizes.${k}`)}
+            </option>
+          ))}
+        </select>
+        <Sep />
         <Tool label={t("outlook.editor.bold")} onClick={() => run("bold")}>
           <Bold className="size-4" />
         </Tool>
@@ -106,6 +140,7 @@ export const RichEditor = forwardRef<
               style={{ background: c }}
             />
           ))}
+          <input type="color" aria-label={t("outlook.editor.colorCustom")} title={t("outlook.editor.colorCustom")} className="ml-1 size-4 cursor-pointer rounded border-0 bg-transparent p-0" onMouseDown={() => box.current?.focus()} onChange={(e) => run("foreColor", e.target.value)} />
         </span>
         <Sep />
         <Tool label={t("outlook.editor.link")} onClick={link}>

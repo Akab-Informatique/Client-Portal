@@ -3337,6 +3337,10 @@ const fr = {
     views: { label: "Affichage", mail: "Courriels", calendar: "Calendrier", contacts: "Contacts" },
     editor: {
       toolbar: "Mise en forme",
+      font: "Police",
+      size: "Taille",
+      sizes: { small: "Petit", normal: "Normal", large: "Grand", xlarge: "Très grand" },
+      colorCustom: "Autre couleur",
       bold: "Gras",
       italic: "Italique",
       underline: "Souligné",

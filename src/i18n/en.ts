@@ -3339,6 +3339,10 @@ const en: Dict = {
     views: { label: "View", mail: "Mail", calendar: "Calendar", contacts: "Contacts" },
     editor: {
       toolbar: "Formatting",
+      font: "Font",
+      size: "Size",
+      sizes: { small: "Small", normal: "Normal", large: "Large", xlarge: "Extra large" },
+      colorCustom: "Other color",
       bold: "Bold",
       italic: "Italic",
       underline: "Underline",
