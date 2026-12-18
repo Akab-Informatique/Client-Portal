@@ -293,9 +293,9 @@ export function CompactList({
             const mixed = !grouped && projects ? slotProjects(items, projects, range?.lo, range?.hi) : null;
             const lead = mixed?.before.get(tk.id)?.map((p) => <ProjCompactRow key={`p-${p.id}`} band={bands.projs.has(p.id)} p={p} order={cols.order} gridStyle={gridStyle} onOpen={() => onOpenProject?.(p.id)} />);
             const title = (
-              <span className="flex min-w-0 items-baseline gap-2">
+              <span className="flex w-full min-w-0 items-baseline gap-2 overflow-hidden">
                 <span className={cn("shrink-0 font-mono text-[11px]", ticketTint ? "rounded border border-[color:var(--gold)]/40 bg-[color:var(--gold)]/10 px-1.5 font-semibold text-primary" : "text-muted-foreground")}>{tk.number}</span>
-                <span className={cn("truncate font-medium", termTitle(tk.term))} title={`${tk.title} · ${tk.company.name}`}>
+                <span className={cn("min-w-0 flex-1 truncate font-medium", termTitle(tk.term))} title={`${tk.title} · ${tk.company.name}`}>
                   {tk.title}
                 </span>
                 <ManagedBadge managed={tk.managed} />
@@ -313,7 +313,7 @@ export function CompactList({
               const dueValue = `${dueDay.getFullYear()}-${String(dueDay.getMonth() + 1).padStart(2, "0")}-${String(dueDay.getDate()).padStart(2, "0")}`;
               const cells: Record<CompactCol, ReactNode> = {
                 ticket: (
-                  <button type="button" onClick={() => onOpen(tk.id)} className="min-w-0 text-left">
+                  <button type="button" onClick={() => onOpen(tk.id)} className="block w-full min-w-0 overflow-hidden text-left">
                     {title}
                   </button>
                 ),
@@ -352,7 +352,7 @@ export function CompactList({
                 <li style={gridStyle} className={rowClass}>
                   <DayEdge kind="ticket" id={String(tk.id)} number={tk.number} title={tk.title} urgent={tk.priorityKind === "critical"} onOpen={() => onOpen(tk.id)} className="absolute left-0 top-0 z-10 h-full" />
                   {cols.order.map((c) => (
-                    <div key={c} className="min-w-0">
+                    <div key={c} className="min-w-0 overflow-hidden">
                       {cells[c]}
                     </div>
                   ))}
@@ -384,7 +384,7 @@ export function CompactList({
                 <DayEdge kind="ticket" id={String(tk.id)} number={tk.number} title={tk.title} urgent={tk.priorityKind === "critical"} onOpen={() => onOpen(tk.id)} className="absolute left-0 top-0 z-10 h-full" />
                 <button type="button" onClick={() => onOpen(tk.id)} style={gridStyle} className={rowClass}>
                   {cols.order.map((c) => (
-                    <div key={c} className="min-w-0">
+                    <div key={c} className="min-w-0 overflow-hidden">
                       {cells[c]}
                     </div>
                   ))}

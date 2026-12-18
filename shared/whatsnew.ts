@@ -8,6 +8,13 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-18.compact-list-clean",
+    date: "2026-12-18",
+    sections: [{ fr: "Billets", en: "Tickets", items: [
+      { fr: "Liste compacte des billets (Ma journée et vue Compact) : les longs titres sont coupés avec « … » dans leur colonne et ne chevauchent plus le client ni la priorité.", en: "Compact ticket list (My day and the Compact view): long titles are cut with “…” inside their column and no longer overlap the client or priority." },
+    ] }],
+  },
+  {
     id: "2026-12-16.escalation-form",
     date: "2026-12-16",
     sections: [{ fr: "Escalade à AKAB (Icodev et ses filiales)", en: "Escalation to AKAB (Icodev and its companies)", items: [
