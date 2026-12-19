@@ -190,6 +190,10 @@ export function localTicketSource(base: TicketSource): TicketSource {
           offsetHours: x.offsetMinutes ? Math.round((x.offsetMinutes / 60) * 10_000) / 10_000 : undefined,
           ...(x.billedMinutes != null ? { billedHours: Math.round((x.billedMinutes / 60) * 10_000) / 10_000 } : {}),
           userId: x.userId,
+          contractId: x.contractId ?? null,
+          workTypeId: x.workType ?? null,
+          day: x.startedAt.toLocaleDateString("en-CA", { timeZone: "America/Toronto" }),
+          overage: (x.bankOverMode as "bill" | "extra" | "free" | "debt" | null) ?? null,
           ...(x.mergedFrom ? { mergedFrom: x.mergedFrom } : {}),
         })),
       ].sort((a, b) => a.at.localeCompare(b.at));

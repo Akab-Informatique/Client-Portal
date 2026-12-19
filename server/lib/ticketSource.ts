@@ -63,6 +63,11 @@ export type Note = {
   billedHours?: number;
   /** A time entry: the technician it is of */
   userId?: string | null;
+  /** A time entry: the contract source id it is under (none: the ticket's), its type of work, the day worked and the hours-bank choice */
+  contractId?: string | null;
+  workTypeId?: string | null;
+  day?: string;
+  overage?: "bill" | "extra" | "free" | "debt" | null;
   /** Written by the system itself (workflow rule, forward, merge…), not by a technician or the client */
   system?: boolean;
   /** Written by a client's delegated technician (self-managed companies): an internal note or a public reply */

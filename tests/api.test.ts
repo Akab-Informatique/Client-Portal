@@ -6905,6 +6905,61 @@ describe("a time entry changed on its ticket", () => {
   });
 });
 
+describe("a time entry of a ticket: every setting can change, and its author deletes it until it is billed", () => {
+  afterAll(async () => {
+    const local = await import("../server/lib/localTickets.ts");
+    await db().delete(schema.integrations).where(eq(schema.integrations.provider, "tickets"));
+    await db().delete(schema.tickets);
+    local.resetTicketMode();
+  });
+
+  it("changes the day, the type of work and the contract; deletes with its timesheet row and waiting work to bill; billed ones are refused", async () => {
+    resetRateLimit("login:ip:unknown");
+    const local = await import("../server/lib/localTickets.ts");
+    const tech = await signIn("tech@akab.local");
+    const tech2 = await signIn("tech2@akab.local");
+    await db().insert(schema.integrations).values({ provider: "tickets", enabled: true, config: { mode: "local" } }).onConflictDoUpdate({ target: schema.integrations.provider, set: { enabled: true, config: { mode: "local" } } });
+    local.resetTicketMode();
+    const [me] = await db().select().from(schema.users).where(eq(schema.users.email, "tech@akab.local"));
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
+    await db().update(schema.timesheets).set({ status: "draft", submittedAt: null }).where(eq(schema.timesheets.userId, me.id));
+    const made = await tech.post("/api/tickets", { title: "Temps à supprimer", description: "x", companyId: 300, priority: "medium", queue: "support", assigneeId: null, dueDate: "2027-06-01" });
+    const id = made.json.id;
+    const addTime = async (summary: string) => {
+      await tech.post(`/api/tickets/${id}/timer/start`);
+      await tech.post(`/api/tickets/${id}/timer/stop`);
+      const timer = (await tech.get("/api/tickets/timers")).json.find((x: any) => x.ticketId === id);
+      expect((await tech.post(`/api/tickets/timers/${timer.id}/submit`, { hours: 2, summary })).status).toBe(201);
+      const notes = (await tech.get(`/api/tickets/${id}`)).json.notes.filter((n: any) => n.kind === "time");
+      return notes.find((n: any) => n.text === summary);
+    };
+    const first = await addTime("Premier temps");
+    expect(first).toMatchObject({ hours: 2, day: today });
+    const entryId = first.id.replace(/^t-/, "");
+    // the contract picked must be one of the ticket's; the day and the type of work change
+    expect((await tech.patch(`/api/tickets/${id}/time/${entryId}`, { contractId: "00000000-0000-4000-8000-000000000000" })).json.error).toBe("invalid_contract");
+    const yesterday = new Date(Date.now() - 86_400_000).toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
+    expect((await tech.patch(`/api/tickets/${id}/time/${entryId}`, { date: yesterday, workTypeId: "remote" })).status).toBe(200);
+    const changed = (await tech.get(`/api/tickets/${id}`)).json.notes.find((n: any) => n.id === first.id);
+    expect(changed).toMatchObject({ day: yesterday, workTypeId: "remote" });
+    // the timesheet row moved with it
+    const rows = await db().select().from(schema.timesheetEntries).where(eq(schema.timesheetEntries.ticketTimeId, entryId));
+    expect(rows[0]?.date).toBe(yesterday);
+    // someone else cannot delete it
+    expect((await tech2.del(`/api/tickets/${id}/time/${entryId}`)).status).toBe(404);
+    // its work to bill is already waiting in Approbation; approved, the entry is settled
+    await db().update(schema.billingItems).set({ status: "approved" }).where(eq(schema.billingItems.sourceId, `ptime:${entryId}`));
+    expect((await tech.del(`/api/tickets/${id}/time/${entryId}`)).json.error).toBe("entry_billed");
+    await db().update(schema.billingItems).set({ status: "pending" }).where(eq(schema.billingItems.sourceId, `ptime:${entryId}`));
+    // not billed yet: the author deletes it; the timesheet row and the work waiting to be approved go with it
+    expect((await tech.del(`/api/tickets/${id}/time/${entryId}`)).status).toBe(200);
+    expect((await tech.get(`/api/tickets/${id}`)).json.notes.some((n: any) => n.id === first.id)).toBe(false);
+    expect((await db().select().from(schema.timesheetEntries).where(eq(schema.timesheetEntries.ticketTimeId, entryId))).length).toBe(0);
+    expect((await db().select().from(schema.billingItems).where(eq(schema.billingItems.sourceId, `ptime:${entryId}`))).length).toBe(0);
+    expect((await tech.del(`/api/tickets/${id}/time/${entryId}`)).status).toBe(404);
+  });
+});
+
 describe("sort by the order the AI planned", () => {
   it("applying a plan keeps its order for the sort 'ai'; a new plan replaces it; others see their own", async () => {
     resetRateLimit("login:ip:unknown");

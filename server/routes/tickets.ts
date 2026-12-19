@@ -1614,6 +1614,11 @@ export const ticketRoutes = new Hono<AppEnv>()
         billable: z.boolean().optional(),
         offsetHours: z.number().min(0).max(24).optional(),
         billedHours: z.number().min(0).max(100).optional(),
+        // the contract the time is under (null: the ticket's own), the type of work, the day it was worked, and the hours-bank choice
+        contractId: z.uuid().nullable().optional(),
+        workTypeId: z.string().max(40).nullable().optional(),
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        overage: z.enum(["bill", "extra", "free", "debt"]).optional(),
       }),
     );
     const manager = a.permissions.includes("timesheets.manage");
@@ -1632,12 +1637,56 @@ export const ticketRoutes = new Hono<AppEnv>()
       if (!editable(sheet.status) && !manager) throw new HTTPException(409, { message: "timesheet_locked" });
     }
     const hours = p.hours ?? e.minutes / 60;
-    const billable = p.billable ?? e.billable;
+    let billable = p.billable ?? e.billable;
+    // the contract the time is under, and what an hours bank makes of the hours past what it holds (worked out again when either changes)
+    let contractSourceId: string | null | undefined;
+    let contractPortalId: string | null | undefined;
+    let bankOver: { minutes: number; mode: "bill" | "extra" | "free" | "debt"; rateCents: number | null } | null | undefined;
+    let billedOverride: number | undefined = p.billedHours;
+    if (p.contractId !== undefined || p.hours !== undefined || p.overage !== undefined) {
+      const tk = await (await ticketSource(ticketScopeOf(c))).get(ticketId).catch(() => null);
+      const cs = tk ? await contractOfTicket(ticketId, tk.company.id) : null;
+      const wanted = p.contractId !== undefined ? p.contractId : null;
+      const keep = p.contractId === undefined ? (e.contractId ? (cs?.contracts.find((k) => k.sourceId === e.contractId) ?? null) : cs?.contract ?? null) : null;
+      const contract = p.contractId !== undefined ? (wanted ? (cs?.contracts.find((k) => k.id === wanted) ?? null) : (cs?.contract ?? null)) : keep;
+      if (p.contractId) {
+        if (!contract) throw new HTTPException(400, { message: "invalid_contract" });
+      }
+      if (p.contractId !== undefined) {
+        contractSourceId = p.contractId ? (contract?.sourceId ?? null) : null;
+        contractPortalId = p.contractId ? (contract?.id ?? null) : null;
+      }
+      if (contract && !contract.billed) billable = false;
+      if (contract?.mode === "banked" && contract.bank) {
+        // the hours this entry already draws from the bank are free again while it is changed
+        const drawnBefore = e.contractId && e.contractId === contract.sourceId ? Math.max(0, e.minutes - (e.bankOverMode && e.bankOverMode !== "debt" ? e.bankOverMinutes : 0)) / 60 : 0;
+        const overHours = Math.max(0, Math.round((hours - (contract.bank.left + drawnBefore)) * 100) / 100);
+        if (overHours > 0) {
+          const mode = p.overage ?? (e.bankOverMode as "bill" | "extra" | "free" | "debt" | null) ?? undefined;
+          if (!mode) throw new HTTPException(400, { message: "bank_over_choice_required" });
+          if (contract.bank.prepaid && mode === "debt") throw new HTTPException(400, { message: "bank_over_no_debt" });
+          const usual = Math.round((await billingSettings()).rates.hourly * 100);
+          const rateCents = mode === "bill" ? usual : mode === "extra" ? (contract.bank.rateCents ?? usual) : null;
+          if (rateCents === 0) throw new HTTPException(400, { message: "bank_over_no_rate" });
+          bankOver = { minutes: Math.min(Math.round(hours * 60), Math.round(overHours * 60)), mode, rateCents };
+          if (mode === "bill" || mode === "extra") {
+            billable = true;
+            billedOverride = bankOver.minutes / 60;
+          }
+        } else bankOver = null;
+      } else if (p.contractId !== undefined) bankOver = null;
+    }
     let offset = p.offsetHours ?? e.offsetMinutes / 60;
     if (offset > hours) throw new HTTPException(400, { message: "offset_too_large" });
     if (!billable) offset = 0;
-    const billedHours = billable ? (p.billedHours ?? (p.hours !== undefined || p.offsetHours !== undefined || e.billedMinutes == null ? Math.max(0, hours - offset) : e.billedMinutes / 60)) : 0;
-    if (billable && p.billedHours !== undefined) offset = Math.max(0, hours - p.billedHours);
+    const billedHours = billable ? (billedOverride ?? (p.hours !== undefined || p.offsetHours !== undefined || e.billedMinutes == null ? Math.max(0, hours - offset) : e.billedMinutes / 60)) : 0;
+    if (billable && billedOverride !== undefined) offset = Math.max(0, hours - billedOverride);
+    // another day: the new week must be open too
+    const newDay = p.date && p.date !== day ? p.date : null;
+    if (newDay && mirror) {
+      const next = await sheetOf(mirror.userId, weekStartOf(newDay));
+      if (!editable(next.status) && !manager) throw new HTTPException(409, { message: "timesheet_locked" });
+    }
     await db()
       .update(schema.ticketTimeEntries)
       .set({
@@ -1647,17 +1696,55 @@ export const ticketRoutes = new Hono<AppEnv>()
         billable,
         ...(p.summary !== undefined ? { summary: p.summary } : {}),
         ...(p.internal !== undefined ? { internalText: p.internal } : {}),
+        ...(contractSourceId !== undefined ? { contractId: contractSourceId } : {}),
+        ...(p.workTypeId !== undefined ? { workType: p.workTypeId } : {}),
+        ...(newDay ? { startedAt: new Date(`${newDay}T12:00:00-05:00`) } : {}),
+        ...(bankOver !== undefined ? { bankOverMinutes: bankOver?.minutes ?? 0, bankOverMode: bankOver?.mode ?? null, bankOverRateCents: bankOver?.rateCents ?? null } : {}),
       })
       .where(eq(schema.ticketTimeEntries.id, e.id));
     if (mirror) {
       const hoursX100 = Math.round(hours * 100);
       await db()
         .update(schema.timesheetEntries)
-        .set({ hoursX100, ticketTimeId: e.id, ...splitBillable(hoursX100, Math.round(billedHours * 100)), ...(p.summary !== undefined ? { note: p.summary.slice(0, 500) } : {}) })
+        .set({ hoursX100, ticketTimeId: e.id, ...splitBillable(hoursX100, Math.round(billedHours * 100)), ...(p.summary !== undefined ? { note: p.summary.slice(0, 500) } : {}), ...(contractPortalId !== undefined ? { contractId: contractPortalId } : {}), ...(newDay ? { date: newDay } : {}) })
         .where(eq(schema.timesheetEntries.id, mirror.id));
       await refreshAccrual(mirror.userId, weekStartOf(mirror.date));
+      if (newDay) await refreshAccrual(mirror.userId, weekStartOf(newDay));
     }
-    await audit(a.user.id, "ticket.time_entry_changed", String(ticketId), { entry: e.id, hours, billable, billedHours });
+    await syncBillablesNow();
+    await audit(a.user.id, "ticket.time_entry_changed", String(ticketId), { entry: e.id, hours, billable, billedHours, ...(contractSourceId !== undefined ? { contract: contractSourceId } : {}), ...(newDay ? { date: newDay } : {}) });
+    return c.json({ ok: true });
+  })
+  /**
+   * Delete a time entry of a ticket: the technician who made it (or a manager, timesheets.manage) while it is not billed — not on
+   * an invoice and not approved for invoicing. Its work to bill still waiting goes too; the same entry on the timesheet follows
+   * (its week must be open for the technician).
+   */
+  .delete("/:id/time/:entryId", requirePermission("tickets.edit"), async (c) => {
+    const a = auth(c);
+    const ticketId = Number(c.req.param("id"));
+    const entryId = zUuid.parse(c.req.param("entryId"));
+    const manager = a.permissions.includes("timesheets.manage");
+    const [e] = await db().select().from(schema.ticketTimeEntries).where(and(eq(schema.ticketTimeEntries.id, entryId), eq(schema.ticketTimeEntries.ticketId, ticketId)));
+    if (!e || (!manager && e.userId !== a.realUser.id)) throw new HTTPException(404, { message: "not_found" });
+    if (e.billed) throw new HTTPException(409, { message: "entry_billed" });
+    const sourceId = e.externalId ?? `ptime:${e.id}`;
+    const [line] = await db().select({ status: schema.billingItems.status }).from(schema.billingItems).where(inArray(schema.billingItems.sourceId, [sourceId, `ptime:${e.id}`]));
+    if (line && (line.status === "approved" || line.status === "posted")) throw new HTTPException(409, { message: "entry_billed" });
+    const day = e.startedAt.toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
+    const mirrors = await db().select().from(schema.timesheetEntries).where(and(eq(schema.timesheetEntries.source, "ticket"), eq(schema.timesheetEntries.ticketId, ticketId), eq(schema.timesheetEntries.userId, e.userId ?? a.realUser.id)));
+    const mirror = mirrors.find((m) => m.ticketTimeId === e.id) ?? mirrors.find((m) => !m.ticketTimeId && m.date === day && m.hoursX100 === Math.round((e.minutes / 60) * 100));
+    if (mirror) {
+      const sheet = await sheetOf(mirror.userId, weekStartOf(mirror.date));
+      if (!editable(sheet.status) && !manager) throw new HTTPException(409, { message: "timesheet_locked" });
+    }
+    await db().transaction(async (tx) => {
+      await tx.delete(schema.billingItems).where(and(inArray(schema.billingItems.sourceId, [sourceId, `ptime:${e.id}`]), inArray(schema.billingItems.status, ["pending", "excluded"])));
+      if (mirror) await tx.delete(schema.timesheetEntries).where(eq(schema.timesheetEntries.id, mirror.id));
+      await tx.delete(schema.ticketTimeEntries).where(eq(schema.ticketTimeEntries.id, e.id));
+    });
+    if (mirror) await refreshAccrual(mirror.userId, weekStartOf(mirror.date));
+    await audit(a.user.id, "ticket.time_entry_removed", String(ticketId), { entry: e.id, hours: e.minutes / 60, ...(e.userId !== a.realUser.id ? { for: e.userId } : {}) });
     return c.json({ ok: true });
   })
   /** "Later": a stopped timer goes back to paused (it resumes when the ticket is opened again), or keeps counting with keepRunning (minimized in the drawer). */

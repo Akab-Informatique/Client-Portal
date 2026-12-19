@@ -8,6 +8,14 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-18.time-entry-edit-delete",
+    date: "2026-12-18",
+    sections: [{ fr: "Temps sur un billet", en: "Ticket time", items: [
+      { fr: "Le technicien qui a fait une entrée de temps peut la supprimer tant qu'elle n'est pas facturée (approuvée ou sur une facture). Le temps disparaît aussi de sa feuille de temps et le travail à facturer en attente est retiré.", en: "The technician who made a time entry can delete it as long as it is not billed (approved or on an invoice). It also leaves their timesheet and the work to bill still waiting is removed." },
+      { fr: "En modifiant une entrée de temps, on peut maintenant changer tous les réglages : contrat, type de travail, jour travaillé, heures, heures facturées, facturable, notes, et le choix de la banque d'heures si elle est dépassée.", en: "When changing a time entry you can now change every setting: contract, type of work, day worked, hours, billed hours, billable, notes, and the hours-bank choice when it is exceeded." },
+    ] }],
+  },
+  {
     id: "2026-12-18.bank-contract-button",
     date: "2026-12-18",
     sections: [{ fr: "Contrats", en: "Contracts", items: [

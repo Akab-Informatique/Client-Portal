@@ -1392,7 +1392,7 @@ function Activity({ tk, partial }: { tk: TicketDetail; partial: boolean }) {
           })}
         </ol>
       )}
-      {editing && <EditTimeDialog ticketId={tk.id} note={editing} onClose={() => setEditing(null)} />}
+      {editing && <EditTimeDialog ticketId={tk.id} note={editing} contracts={tk.contracts} ticketContractId={tk.contract?.id ?? null} onClose={() => setEditing(null)} />}
     </section>
   );
 }
