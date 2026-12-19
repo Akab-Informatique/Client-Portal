@@ -235,7 +235,7 @@ function RolloverPicker({ value, onChange, disabled }: { value: BankRollover; on
 // ── making a contract ──
 type Draft = { serviceId: string; name: string; kind: "recurring" | "recurring_yearly"; priceCents: number; quantity: number; addedOn: string; unitCustom: boolean; rebate: number };
 
-export function NewContractDialog({ client, onClose }: { client: CrmDetail; onClose: () => void }) {
+export function NewContractDialog({ client, onClose, preset }: { client: CrmDetail; onClose: () => void; /** Opens with this kind of contract already picked (the "Banque d'heures" button) */ preset?: "banked" }) {
   const { t, i18n } = useTranslation();
   const qc = useQueryClient();
   // a new contract is never a fixed price one any more
@@ -252,7 +252,8 @@ export function NewContractDialog({ client, onClose }: { client: CrmDetail; onCl
   const { data: defaults } = useQuery({ queryKey: ["crm", "contract-defaults"], queryFn: () => api.get<{ hourlyRateCents: number }>("/crm/contract-defaults"), staleTime: 60_000 });
   const usualRate = defaults ? String(defaults.hourlyRateCents / 100) : "";
   const rate = f.rate === "" ? usualRate : f.rate;
-  const type = types.find((x) => x.key === (f.typeKey || types[0]?.key));
+  const presetKey = preset ? types.find((x) => x.kind === preset)?.key : undefined;
+  const type = types.find((x) => x.key === (f.typeKey || presetKey || types[0]?.key));
   const termOk = Boolean(f.startDate && f.endDate && f.endDate >= f.startDate);
   const term = termOk ? { start: f.startDate, end: f.endDate } : null;
   // what the services will charge, live

@@ -44,7 +44,7 @@ import { AcceptDialog } from "./AcceptDialog";
 import { AddToDayDialog, useDayTicket } from "./AddToDayDialog";
 import { MergeDialog } from "./MergeDialog";
 import { EquipmentLabelDialog } from "./EquipmentLabel";
-import { SellBankButton } from "@/pages/crm/SellBankDialog";
+import { NewBankContractButton } from "@/pages/crm/NewBankContract";
 import { NotifyTech } from "./NotifyTech";
 import { ChecklistCard } from "./Checklist";
 import { fileToBase64 } from "@/pages/outlook/shared";
@@ -745,7 +745,7 @@ function TicketBody({
               {!partial && <QuickAction icon={Tag} label={t("equipLabel.button")} onClick={() => setEquipLabel(true)} />}
               {editable && !partial && tk.local && statusKind !== "complete" && <QuickAction icon={GitMerge} label={t("tickets.merge.button")} onClick={() => setMerging(true)} />}
               {!partial && <TicketOpps tk={tk} />}
-              {editable && !partial && tk.local && tk.clientId && statusKind !== "complete" && can("crm.billing") && <SellBankButton clientId={tk.clientId} ticket={{ id: tk.id, number: tk.number }} onDone={() => void qc.invalidateQueries({ queryKey: ["tickets", "detail", tk.id] })} />}
+              {editable && !partial && tk.local && tk.clientId && statusKind !== "complete" && can("crm.billing") && <NewBankContractButton clientId={tk.clientId} onDone={() => void qc.invalidateQueries({ queryKey: ["tickets", "detail", tk.id] })} />}
               {can("pipeline.edit") && !partial && statusKind !== "complete" && (
                 <QuickAction icon={CalendarPlus} label={dayState.data?.added ? (dayState.data.dueTime ? t("tickets.addDay.inBefore", { time: dayState.data.dueTime }) : t("tickets.addDay.in")) : t("tickets.addDay.title")} onClick={() => setAddingDay(true)} accent={dayState.data?.added} />
               )}

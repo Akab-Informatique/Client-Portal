@@ -8,6 +8,13 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-18.bank-contract-button",
+    date: "2026-12-18",
+    sections: [{ fr: "Contrats", en: "Contracts", items: [
+      { fr: "Les boutons « Banque d'heures » (onglet Contrats du client, billet, Éléments à facturer) ouvrent la création d'un contrat de type Banque d'heures (heures par mois, prix de l'heure, report des heures non utilisées). Les banques prépayées déjà vendues continuent de fonctionner et de se facturer.", en: "The “Hours bank” buttons (client Contracts tab, ticket, Items to invoice) open the creation of a Hours bank contract (hours per month, price per hour, what happens to unused hours). Prepaid banks already sold keep working and billing." },
+    ] }],
+  },
+  {
     id: "2026-12-18.compact-list-clean",
     date: "2026-12-18",
     sections: [{ fr: "Billets", en: "Tickets", items: [

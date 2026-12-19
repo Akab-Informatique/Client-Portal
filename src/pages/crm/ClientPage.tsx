@@ -39,6 +39,7 @@ import {
   X,
   Hash,
   MonitorSmartphone,
+  PiggyBank,
 } from "lucide-react";
 import { GlassBackdrop } from "@/components/brand/GlassBackdrop";
 import { Button } from "@/components/ui/button";
@@ -63,7 +64,6 @@ import { cn } from "@/lib/utils";
 import { PRIORITY_STYLE, STATUS_STYLE, shortDate, ticketErrorText } from "@/pages/tickets/shared";
 import { crmErrorText, money, useCrmClients, type CrmInvoice, type CrmInvoices, type InvoiceStatus, type CrmClient, type CrmContact, type CrmContract, type CrmDetail, type CrmTicket, type InvoiceSettings } from "./shared";
 import { ContractWindow, NewContractDialog } from "./ContractDialog";
-import { SellBankButton } from "./SellBankDialog";
 import { ClientUsersPanel } from "@/admin/ClientAccess";
 import { ContactWindow } from "./ContactWindow";
 import { ClientDevicesTab, useClientDevices } from "./ClientDevices";
@@ -1244,6 +1244,7 @@ function ContractsTab({ client }: { client: CrmDetail }) {
   const can = useCan();
   const { data: contracts = [], isLoading } = useQuery({ queryKey: ["crm", "client", client.id, "contracts"], queryFn: () => api.get<CrmContract[]>(`/crm/clients/${client.id}/contracts`) });
   const [adding, setAdding] = useState(false);
+  const [addingBank, setAddingBank] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   // a child company: the contracts its parent shares with its children, one of which can be its default
   const qc = useQueryClient();
@@ -1268,7 +1269,9 @@ function ContractsTab({ client }: { client: CrmDetail }) {
       aside={
         can("crm.billing") ? (
           <div className="flex flex-wrap items-center gap-2">
-            <SellBankButton clientId={client.id} onDone={() => void qc.invalidateQueries({ queryKey: ["crm", "client", client.id, "contracts"] })} />
+            <Button size="sm" variant="outline" onClick={() => setAddingBank(true)}>
+              <PiggyBank className="size-3.5" /> {t("hourBank.sell.button")}
+            </Button>
             <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
               <Plus className="size-3.5" /> {t("crm.contracts.new")}
             </Button>
@@ -1277,6 +1280,7 @@ function ContractsTab({ client }: { client: CrmDetail }) {
       }
     >
       {adding && <NewContractDialog client={client} onClose={() => setAdding(false)} />}
+      {addingBank && <NewContractDialog client={client} preset="banked" onClose={() => setAddingBank(false)} />}
       {openId && <ContractWindow client={client} contractId={openId} onClose={() => setOpenId(null)} />}
       {shared && shared.contracts.length > 0 && (
         <div className="mb-3 space-y-1.5 rounded-xl border border-sky-500/30 bg-sky-500/[0.05] p-3">
