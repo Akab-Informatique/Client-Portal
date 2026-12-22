@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
+import { BillAheadButton } from "./BillAhead";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -202,6 +203,7 @@ export function ApprovalsPage() {
           <span className="text-xs text-muted-foreground">
             {summary?.state.at ? t("approvals.lastImport", { when: relativeTime(summary.state.at) }) : t("approvals.neverImported")}
           </span>
+          <BillAheadButton />
           {can("accounting.manage") && (
             <Button variant="outline" disabled={importNow.isPending} onClick={() => importNow.mutate()}>
               {importNow.isPending ? <Loader2 className="size-4 animate-spin" /> : <DownloadCloud className="size-4" />} {t("approvals.import")}

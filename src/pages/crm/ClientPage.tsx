@@ -64,6 +64,7 @@ import { cn } from "@/lib/utils";
 import { PRIORITY_STYLE, STATUS_STYLE, shortDate, ticketErrorText } from "@/pages/tickets/shared";
 import { crmErrorText, money, useCrmClients, type CrmInvoice, type CrmInvoices, type InvoiceStatus, type CrmClient, type CrmContact, type CrmContract, type CrmDetail, type CrmTicket, type InvoiceSettings } from "./shared";
 import { ContractWindow, NewContractDialog } from "./ContractDialog";
+import { BillAheadButton } from "@/pages/accounting/BillAhead";
 import { ClientUsersPanel } from "@/admin/ClientAccess";
 import { ContactWindow } from "./ContactWindow";
 import { ClientDevicesTab, useClientDevices } from "./ClientDevices";
@@ -1267,14 +1268,19 @@ function ContractsTab({ client }: { client: CrmDetail }) {
       title={t("crm.tabs.contracts")}
       icon={<FileText className="size-4" />}
       aside={
-        can("crm.billing") ? (
+        can("crm.billing") || can("accounting.manage") ? (
           <div className="flex flex-wrap items-center gap-2">
+            <BillAheadButton clientId={client.id} />
+            {can("crm.billing") && (
+              <>
             <Button size="sm" variant="outline" onClick={() => setAddingBank(true)}>
               <PiggyBank className="size-3.5" /> {t("hourBank.sell.button")}
             </Button>
             <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
               <Plus className="size-3.5" /> {t("crm.contracts.new")}
             </Button>
+              </>
+            )}
           </div>
         ) : undefined
       }
@@ -1314,6 +1320,7 @@ function ContractsTab({ client }: { client: CrmDetail }) {
                 {(k.rebateBps ?? 0) > 0 && <span className="rounded-md border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">{t("rebate.onContract", { pct: (k.rebateBps ?? 0) / 100 })}</span>}
                 {k.isSupportDefault && <span className="rounded-md border border-[color:var(--gold)]/40 bg-[color:var(--gold)]/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">{t("crm.contracts.supportDefault")}</span>}
                 {!k.active && <span className="text-[11px] text-muted-foreground">{k.endedOn ? t("crm.contracts.window.stoppedOn", { date: shortDate(k.endedOn) }) : t("crm.contracts.inactive")}</span>}
+                {k.billAheadThrough && k.billAheadThrough > new Date().toLocaleDateString("en-CA") && <span className="rounded-md border border-sky-500/40 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">{t("billAhead.badge", { date: shortDate(k.billAheadThrough) })}</span>}
                 <span className="w-32 truncate text-xs text-muted-foreground">{k.type ?? "—"}</span>
                 <span className="w-44 text-xs text-muted-foreground">
                   {k.bankPrepaid ? (k.bank?.expiresOn ? `${t("hourBank.tab.expires")} ${shortDate(k.bank.expiresOn)}` : t("hourBank.tab.expiresNone")) : `${k.startDate ? shortDate(k.startDate) : "…"} → ${k.endDate ? shortDate(k.endDate) : t("crm.contracts.noEnd")}`}

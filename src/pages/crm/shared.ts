@@ -104,6 +104,8 @@ export type CrmContract = {
   active: boolean;
   isDefault: boolean;
   autoApprove: boolean;
+  /** Billed ahead up to this day */
+  billAheadThrough?: string | null;
   startDate: string | null;
   endDate: string | null;
   /** hourly | monthly | per_ticket | none | banked | fixed */

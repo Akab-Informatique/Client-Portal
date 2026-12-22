@@ -21,6 +21,7 @@ import { shortDate } from "@/pages/tickets/shared";
 import { KEY, TAB_ICON, type Group, type Item, type Kind } from "./ApprovalsPage";
 import { PeriodBar, usePeriod, type Period } from "./period";
 import { AllInvoices } from "./AllInvoices";
+import { BillAheadButton } from "./BillAhead";
 
 const TABS = [
   { key: "all", icon: Files },
@@ -92,6 +93,7 @@ export function ItemsToInvoice() {
           ) : (
             <>
               <PeriodBar period={period} onChange={set} />
+              <BillAheadButton />
               <OutsidePeriod ready={ready} onShow={(from, to) => set({ unit: "custom", from, to })} />
               <InvoiceFolder lang={i18n.language} period={period} />
               <MadeInvoices lang={i18n.language} period={period} onBack={(from, to) => set({ unit: "custom", from, to })} />

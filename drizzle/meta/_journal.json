@@ -1702,6 +1702,13 @@
       "when": 1797469170206,
       "tag": "0242_short_mentor",
       "breakpoints": true
+    },
+    {
+      "idx": 243,
+      "version": "7",
+      "when": 1797958851490,
+      "tag": "0243_clever_rocket_racer",
+      "breakpoints": true
     }
   ]
 }

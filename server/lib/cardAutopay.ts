@@ -153,7 +153,9 @@ export async function contractTerms(k: typeof schema.clientContracts.$inferSelec
   // an hours bank that tops up only buys what the month before left unused
   const topup = (await topupHoursOf([k])).get(k.id);
   if (ch && topup && k.bankRateCents != null) ch = withTopupCharges(ch, topup, netCents(k.bankRateCents, k.rebateBps));
-  const next = ch ? chargesOn(ch, today(), k.billedThrough).next : null;
+  // what was billed ahead is not the "next" charge any more
+  const ahead = k.billAheadThrough && k.billAheadThrough > today() && !(k.billingMode === "banked" && k.bankRollover === "topup") ? k.billAheadThrough : today();
+  const next = ch ? chargesOn(ch, ahead, k.billedThrough).next : null;
   return {
     id: k.id,
     name: k.name,

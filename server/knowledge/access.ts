@@ -117,6 +117,7 @@ export const SECTION_ACCESS: Record<string, string[]> = {
   "Self-managed clients, delegated technicians, company switcher (latest)": ["tickets.selfManaged", "admin.clients"],
   "Hours bank that tops up: the schedule shows what will really be bought (latest)": ["crm.view", "accounting.view"],
   "To-do lists: every task is on a list; the Tasks section (latest)": ["pipeline.view"],
+  "Billing contracts ahead (latest)": ["accounting.view"],
 };
 
 /** Keyword rules that narrow a part of a section. The text of each part is tested; every matching group must be held. */

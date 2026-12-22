@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { BilledAheadNotice } from "@/pages/accounting/BillAhead";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -49,7 +50,7 @@ type Line = {
   periods: { from: string; to: string; days: number; periodDays: number; full: boolean; amountCents: number }[];
 };
 type Summary = { billedThrough?: string | null; billedCents?: number; revenueCents: number; perPeriodCents: number; yearlyExtraCents: number; endsOn: string | null; dueCents: number; next: { date: string; amountCents: number; prorated: boolean } | null };
-type Detail = CrmContract & { billingPeriod: BillingPeriod; endedOn: string | null; billedThrough: string | null; services: Line[]; bankMonths?: BankMonth[]; topupHours?: Record<string, number> | null; bankUsage?: { company: string; month: string; hours: number }[]; summary: Summary; charged: { has: boolean; billingItems: number; timeEntries: number; servicesStarted: number } };
+type Detail = CrmContract & { billingPeriod: BillingPeriod; endedOn: string | null; billedThrough: string | null; billAheadThrough?: string | null; services: Line[]; bankMonths?: BankMonth[]; topupHours?: Record<string, number> | null; bankUsage?: { company: string; month: string; hours: number }[]; summary: Summary; charged: { has: boolean; billingItems: number; timeEntries: number; servicesStarted: number } };
 type CatalogItem = { id: string; name: string; kind: "recurring" | "recurring_yearly"; priceCents: number; costCents: number };
 export type Event = { id: string; kind: string; source: string; detail: Record<string, any>; at: string; actor: string | null };
 
@@ -545,6 +546,7 @@ export function ContractWindow({ client, contractId, onClose }: { client: CrmDet
                 {client.name} · {k.type ?? "—"} · {k.startDate ? shortDate(k.startDate) : "…"} → {k.endDate ? shortDate(k.endDate) : t("crm.contracts.noEnd")}
               </DialogDescription>
             </DialogHeader>
+            {k.billAheadThrough && k.billAheadThrough > todayYmd() && <BilledAheadNotice clientId={client.id} contractId={k.id} through={k.billAheadThrough} onDone={refresh} />}
             <Figures summary={k.summary} period={k.billingPeriod} lang={lang} />
             <Tabs defaultValue="services" className="mt-2">
               <TabsList className="flex-wrap">
@@ -1048,6 +1050,9 @@ function ChargesTab({ k, lang }: { k: Detail; lang: string }) {
   // an hours bank that tops up only buys what the month before left unused
   const ch = k.topupHours && k.bank?.rateCents != null ? withTopupCharges(full, new Map(Object.entries(k.topupHours)), k.bank.rateCents) : full;
   const on = chargesOn(ch, today, k.billedThrough);
+  // what was billed ahead is not the next charge any more (a bank that tops up is never billed ahead)
+  const ahead = k.billAheadThrough && k.billAheadThrough > today && !k.topupHours ? k.billAheadThrough : null;
+  const next = ahead ? chargesOn(ch, ahead, k.billedThrough).next : on.next;
   if (!k.startDate || !k.endDate) return <p className="text-sm text-amber-300">{t("crm.contracts.needTerm")}</p>;
   if (!ch.entries.length) return <p className="rounded-lg border border-dashed py-6 text-center text-sm text-muted-foreground">{t("crm.contracts.window.noCharges")}</p>;
   return (
@@ -1056,7 +1061,7 @@ function ChargesTab({ k, lang }: { k: Detail; lang: string }) {
       <p className="text-[11px] text-muted-foreground">{t("crm.contracts.window.chargesNote")}</p>
       <ul className="divide-y divide-border/50 overflow-hidden rounded-lg border text-sm">
         {ch.entries.map((e) => {
-          const isNext = on.next?.date === e.date;
+          const isNext = next?.date === e.date;
           const billed = Boolean(k.billedThrough && e.date <= k.billedThrough);
           const past = e.date <= today || billed;
           return (
@@ -1067,6 +1072,7 @@ function ChargesTab({ k, lang }: { k: Detail; lang: string }) {
                   {shortDate(e.from)} → {shortDate(e.to)}
                 </span>
                 {e.prorated && <span className="rounded border border-amber-400/40 px-1.5 text-[10px] font-semibold uppercase text-amber-300">{t("crm.contracts.window.prorated")}</span>}
+                {ahead && !billed && e.date > today && e.date <= ahead && <span className="rounded border border-sky-500/40 px-1.5 text-[10px] font-semibold uppercase text-sky-300">{t("billAhead.tag")}</span>}
                 {isNext && <span className="rounded border border-[color:var(--gold)]/50 px-1.5 text-[10px] font-semibold uppercase text-primary">{t("crm.contracts.window.nextTag")}</span>}
                 {billed ? <span className="rounded border border-emerald-500/40 px-1.5 text-[10px] font-semibold uppercase text-emerald-300">{t("crm.contracts.billedTag")}</span> : past && <span className="rounded border px-1.5 text-[10px] uppercase">{t("crm.contracts.window.dueTag")}</span>}
                 <span className={cn("w-28 text-right font-mono font-semibold", !past && "text-foreground")}>{money(e.amountCents, lang)}</span>

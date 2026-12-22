@@ -1812,6 +1812,16 @@
     "processMap.view"
    ],
    "restrictTo": []
+  },
+  {
+   "id": "billing-contracts-ahead-latest-1",
+   "title": "Billing contracts ahead (latest)",
+   "heading": "Billing contracts ahead (latest)",
+   "text": "\"Facturer d'avance\": a coming month's recurring contract charges are invoiced now (January in December). Migration `0243` (`client_contracts.bill_ahead_through`); `server/lib/billAhead.ts`, routes `GET|POST /api/billables/ahead`, `POST /api/billables/ahead/cancel` (staff, `accounting.manage`); UI `src/pages/accounting/BillAhead.tsx` (button on a client's Contracts tab, in Éléments à facturer and in Approbation), texts `src/i18n/billAhead.ts`; test `tests/billAhead.test.ts`.\n- `contractBillables` makes the charges up to the later of today and the contract's `billAheadThrough`. **Line ids are unchanged** (`contract:<contract>:<line|bundle>:<date>`), so a month billed early never comes out twice. An **hours bank with rollover `topup` is never billed ahead** (what it buys depends on hours not worked yet: `topup_bank`); prepaid banks never apply.\n- **Preview** (`?clientId=&through=YYYY-MM`, next month by default, after this month and 12 at most: `invalid_month`): each active contract with the lines that would come out, or why not (`topup_bank`, `no_dates`, `already_billed`, `nothing_due`), whether a rule approves them and whether the contract is paid by card. **POST** `{ clientId, through, contractIds, approve }` sets the day (never lowers a later one), copies the work to bill and, with `approve`, approves the new lines through `setBillableStatus` (a variable amount still waits; a **card autopay is charged at once** on approval, also by an auto-approve rule: the window says so and such contracts start unticked). The invoice is made as usual in Éléments à facturer (dated today). Nothing is emailed by this. Audited `billing.billed_ahead`.\n- **Cancel** clears the day: future lines still pending (or approved by a rule) and not edited leave at once; lines approved by a person or invoiced stay. Audited `billing.bill_ahead_cancelled`.\n- The \"next charge\" of the contract list, window and client portal skips what was billed ahead. The cash flow counts a line once (schedule while pending, the invoice once posted); its break-even table shows a billed-ahead month with less contract revenue.",
+   "requires": [
+    "accounting.view"
+   ],
+   "restrictTo": []
   }
  ]
 }

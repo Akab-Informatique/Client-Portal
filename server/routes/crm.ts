@@ -146,6 +146,8 @@ function summaryOf(k: ContractRow, rows: ServiceRow[], today: string, topup?: Ma
   // an hours bank that tops up only buys what the month before left unused
   if (topup && k.bankRateCents != null) ch = withTopupCharges(ch, topup, netCents(k.bankRateCents, k.rebateBps));
   const on = chargesOn(ch, today, k.billedThrough);
+  // what was billed ahead is not the "next" charge any more
+  const next = k.billAheadThrough && k.billAheadThrough > today && !topup ? chargesOn(ch, k.billAheadThrough, k.billedThrough).next : on.next;
   return {
     billedThrough: k.billedThrough ?? null,
     billedCents: on.billedCents,
@@ -154,7 +156,7 @@ function summaryOf(k: ContractRow, rows: ServiceRow[], today: string, topup?: Ma
     yearlyExtraCents: ch.yearlyExtraCents,
     endsOn: ch.endsOn,
     dueCents: on.dueCents,
-    next: on.next ? { date: on.next.date, amountCents: on.next.amountCents, prorated: on.next.prorated } : null,
+    next: next ? { date: next.date, amountCents: next.amountCents, prorated: next.prorated } : null,
   };
 }
 /** Lines of a contract still to approve or approved, dated up to `through` (included): "already invoiced", never billed here */

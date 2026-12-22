@@ -9,15 +9,15 @@ import type { Billable } from "./ticketSource.ts";
  * The recurring charges of the contracts as work to bill: one line per service and per charge date (what the contract
  * window shows under "Facturation"), ready to approve in Accounting › Approbation. A line is quantity × unit price, so
  * 10 units at $45 is 10 × $45 = $450 (never the total as the unit price); a part period (a service starting mid-month,
- * a contract that ends) is one line with quantity 1 and the prorated total. Only the charge dates that have come, from
- * `since` on, and after the day the contract was invoiced through in the old system.
+ * a contract that ends) is one line with quantity 1 and the prorated total. Only the charge dates that have come (or up to
+ * the contract's "billed ahead" day), from `since` on, and after the day the contract was invoiced through in the old system.
  */
-const todayQc = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
+export const todayQc = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Toronto" });
 const dmy = (ymd: string) => ymd.split("-").reverse().join("/");
 
-export async function contractBillables(since: string): Promise<Billable[]> {
+export async function contractBillables(since: string, o: { today?: string; ahead?: { contractIds: string[]; through: string } } = {}): Promise<Billable[]> {
   const d = db();
-  const today = todayQc();
+  const today = o.today ?? todayQc();
   const contracts = await d
     .select({ k: schema.clientContracts, companyId: schema.clients.autotaskId })
     .from(schema.clientContracts)
@@ -43,6 +43,10 @@ export async function contractBillables(since: string): Promise<Billable[]> {
   for (const { k, companyId } of contracts) {
     // a prepaid hours bank is bought once (its own billing item): it never makes recurring lines
     if (k.bankPrepaid) continue;
+    if (o.ahead && !o.ahead.contractIds.includes(k.id)) continue;
+    // "Facturer d'avance": charges come out up to that day. Never for a bank that tops up: what it buys depends on hours not worked yet
+    const ahead = o.ahead?.through ?? k.billAheadThrough;
+    const horizon = ahead && ahead > today && !(k.billingMode === "banked" && k.bankRollover === "topup") ? ahead : today;
     const mine = rows.filter((r) => r.s.contractId === k.id);
     // a bundle is charged even with no service listed under it
     if (!mine.length && !hasBundle(k)) continue;
@@ -55,7 +59,7 @@ export async function contractBillables(since: string): Promise<Billable[]> {
     // an hours bank that tops up each month only buys what the month before left unused
     const bankMonths = k.billingMode === "banked" && k.bankRollover === "topup" ? new Map(bankRowsOf(k, usedBy.get(k.id), today, adjusted.get(k.id)).map((r) => [r.month, r.charge])) : null;
     for (const e of charges.entries) {
-      if (e.date > today || e.date < since || (k.billedThrough && e.date <= k.billedThrough)) continue;
+      if (e.date > horizon || e.date < since || (k.billedThrough && e.date <= k.billedThrough)) continue;
       for (const p of e.pieces) {
         const svc = byId.get(p.lineId);
         const bundled = p.lineId === "bundle";

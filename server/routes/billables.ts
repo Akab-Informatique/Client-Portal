@@ -6,6 +6,7 @@ import { audit } from "../lib/audit.ts";
 import { body, zUuid } from "../lib/validate.ts";
 import { approvedSpan, quickInvoice, BILLABLE_KINDS, refreshLabourRates, billableCounts, billablesState, createInvoice, DraftError, draftInvoice, editBillable, invoiceableClients, listBillables, postInvoices, postPreview, lastSkipped, setBillableStatus, syncBillables, unpostInvoice } from "../lib/billables.ts";
 import type { BillableKind } from "../lib/ticketSource.ts";
+import { billAhead, BillAheadError, billAheadPreview, cancelBillAhead } from "../lib/billAhead.ts";
 import { autoSync, createQbItem, invoiceChoices } from "../lib/quickbooks.ts";
 import { quickbooksSettings } from "../lib/billing.ts";
 import { autoSendInvoice, sendInvoiceMail } from "../lib/invoiceMail.ts";
@@ -54,6 +55,16 @@ async function drafted<T>(fn: () => Promise<T>): Promise<T> {
     return await fn();
   } catch (e) {
     if (e instanceof DraftError) throw new HTTPException(e.message === "not_found" ? 404 : e.message === "amount_required" ? 409 : 400, { message: e.message });
+    throw e;
+  }
+}
+
+const zMonth = z.string().regex(/^\d{4}-\d{2}$/);
+async function aheadOr<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof BillAheadError) throw new HTTPException(e.message === "not_found" ? 404 : 400, { message: e.message });
     throw e;
   }
 }
@@ -120,6 +131,26 @@ export const billablesRoutes = new Hono<AppEnv>()
       if (e instanceof DraftError) throw new HTTPException(e.message === "not_found" ? 404 : 409, { message: e.message });
       throw e;
     }
+  })
+  /** "Facturer d'avance": what would come out for a client up to a coming month, then do it, or stop it for a contract */
+  .get("/ahead", requirePermission("accounting.manage"), async (c) => {
+    const clientId = zUuid.parse(c.req.query("clientId"));
+    const month = c.req.query("through") ? zMonth.parse(c.req.query("through")) : undefined;
+    return c.json(await aheadOr(() => billAheadPreview(clientId, month)));
+  })
+  .post("/ahead", requirePermission("accounting.manage"), async (c) => {
+    const a = auth(c);
+    const p = await body(c, z.object({ clientId: zUuid, through: zMonth, contractIds: z.array(zUuid).min(1).max(200), approve: z.boolean().default(false) }));
+    const r = await aheadOr(() => billAhead(a.user.id, { clientId: p.clientId, month: p.through, contractIds: p.contractIds, approve: p.approve }));
+    await audit(a.user.id, "billing.billed_ahead", p.clientId, { through: r.through, contracts: r.contractIds, lines: r.lines, totalCents: r.totalCents, approved: r.approved, skipped: r.skipped });
+    return c.json(r);
+  })
+  .post("/ahead/cancel", requirePermission("accounting.manage"), async (c) => {
+    const a = auth(c);
+    const p = await body(c, z.object({ clientId: zUuid, contractId: zUuid }));
+    const r = await aheadOr(() => cancelBillAhead(p.clientId, p.contractId));
+    await audit(a.user.id, "billing.bill_ahead_cancelled", p.contractId, { was: r.was, removed: r.removed });
+    return c.json(r);
   })
   .post("/status", requirePermission("accounting.manage"), async (c) => {
     const a = auth(c);

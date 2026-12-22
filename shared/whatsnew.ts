@@ -8,6 +8,14 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-22.bill-ahead",
+    date: "2026-12-22",
+    sections: [{ fr: "Facturer d'avance", en: "Bill ahead", items: [
+      { fr: "On peut facturer un mois à venir tout de suite (janvier en décembre). Le bouton « Facturer d'avance » est dans l'onglet Contrats du client, dans Éléments à facturer et dans Approbation. On choisit le mois et les contrats, puis on fait la facture comme d'habitude. Le mois ne sortira pas une deuxième fois.", en: "You can invoice a coming month right away (January in December). The “Bill ahead” button is on the client's Contracts tab, in Items to invoice and in Approvals. Pick the month and the contracts, then make the invoice as usual. The month will not come out a second time." },
+      { fr: "Attention : un contrat payé par carte est débité dès que ses lignes sont approuvées. Une banque d'heures qui se remplit ne peut pas être facturée d'avance.", en: "Careful: a contract paid by card is charged as soon as its lines are approved. An hours bank that tops up cannot be billed ahead." },
+    ] }],
+  },
+  {
     id: "2026-12-18.time-entry-edit-delete",
     date: "2026-12-18",
     sections: [{ fr: "Temps sur un billet", en: "Ticket time", items: [
