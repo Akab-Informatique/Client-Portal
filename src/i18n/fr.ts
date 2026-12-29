@@ -2468,9 +2468,11 @@ const fr = {
     lunch30: "30 minutes",
     lunch60: "1 heure",
     lunchShort: "dîner non payé {{lunch}}",
-    lunchRule: "Dîner : 1 h dont 30 min payées. Si la journée sans le dîner fait 5 h ou plus, 30 min sont soustraites; sinon rien n'est soustrait.",
+    lunchRule: "Dîner : 1 h dont 30 min payées. Si la journée sans le dîner fait 5 h ou plus, 30 min sont soustraites; sinon rien n'est soustrait. Une pause entre deux plages compte comme dîner.",
     workdayTotal: "Journée : {{hours}} h (dîner déduit)",
-    workdayExists: "Une journée de travail est déjà entrée ce jour-là : supprimez-la d'abord.",
+    workdayOverlap: "Ces heures chevauchent une autre plage de cette journée.",
+    alreadyThatDay: "Déjà inscrit ce jour-là : {{list}}",
+    addAnother: "Ajouter et entrer une autre plage",
     workdayTimes: "La fin doit être après le début, dîner déduit.",
     reportTitle: "Rapport de la feuille de temps",
     reportMode: {

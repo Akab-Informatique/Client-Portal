@@ -2470,9 +2470,11 @@ const en: Dict = {
     lunch30: "30 minutes",
     lunch60: "1 hour",
     lunchShort: "unpaid lunch {{lunch}}",
-    lunchRule: "Lunch: 1 h, 30 min of it paid. When the day without the lunch hour is 5 h or more, 30 min are taken off; otherwise nothing is.",
+    lunchRule: "Lunch: 1 h, 30 min of it paid. When the day without the lunch hour is 5 h or more, 30 min are taken off; otherwise nothing is. A break between two stretches counts as lunch.",
     workdayTotal: "Day: {{hours}} h (lunch taken off)",
-    workdayExists: "A work day is already entered that day: remove it first.",
+    workdayOverlap: "These hours overlap another stretch of that day.",
+    alreadyThatDay: "Already entered that day: {{list}}",
+    addAnother: "Add and enter another stretch",
     workdayTimes: "The end must be after the start, lunch taken off.",
     reportTitle: "Timesheet report",
     reportMode: {

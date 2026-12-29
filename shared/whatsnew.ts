@@ -8,6 +8,13 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-28.workday-shifts",
+    date: "2026-12-28",
+    sections: [{ fr: "Feuille de temps", en: "Timesheet", items: [
+      { fr: "On peut entrer plusieurs plages de travail dans la même journée, par exemple 8 h à 12 h puis 12 h 30 à 14 h. La pause entre deux plages compte comme dîner. Le bouton « Ajouter et entrer une autre plage » garde la fenêtre ouverte.", en: "You can enter several stretches of work in the same day, for example 8:00 to 12:00 then 12:30 to 14:00. The break between two stretches counts as lunch. The “Add and enter another stretch” button keeps the window open." },
+    ] }],
+  },
+  {
     id: "2026-12-28.bank-all-hours",
     date: "2026-12-28",
     sections: [{ fr: "Banque d'heures", en: "Hours bank", items: [

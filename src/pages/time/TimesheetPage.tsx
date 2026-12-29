@@ -6,7 +6,7 @@ import { BarChart3, Car, ChevronDown, ChevronLeft, ChevronRight, ChevronsDownUp,
 import { GlassBackdrop } from "@/components/brand/GlassBackdrop";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { unpaidLunch } from "@shared/workday";
+import { lunchOfDay, shiftsOverlap } from "@shared/workday";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -113,7 +113,7 @@ function useErrorText() {
     const code = e instanceof ApiError ? e.code : "";
     const known: Record<string, string> = {
       timesheet_locked: "timesheet.locked",
-      workday_exists: "timesheet.workdayExists",
+      workday_overlap: "timesheet.workdayOverlap",
       workday_times: "timesheet.workdayTimes",
       bank_too_large: "timesheet.bankTooLarge",
       hr_wage_missing: "timesheet.wageMissing",
@@ -530,14 +530,23 @@ function EntryDialog({
   const type = manual.find((x) => x.id === f.typeId);
   const kind = type?.kind ?? entry?.kind;
   const num = (v: string) => Number(v.replace(",", "."));
-  const span = minutesOf(f.end) - minutesOf(f.start) - unpaidLunch(minutesOf(f.start), minutesOf(f.end));
-  const workdayOk = Number.isFinite(span) && span > 0 && span <= 24 * 60;
+  // the other stretches of that day: a day can be 8:00–12:00 then 12:30–14:00
+  const sameDay = week.entries
+    .filter((e) => e.kind === "workday" && e.date === f.date && e.id !== entry?.id && e.startTime && e.endTime)
+    .map((e) => ({ id: e.id, from: e.startTime!, to: e.endTime!, start: minutesOf(e.startTime!), end: minutesOf(e.endTime!) }))
+    .sort((x, y) => x.start - y.start);
+  const mine = { start: minutesOf(f.start), end: minutesOf(f.end) };
+  const overlap = kind === "workday" && sameDay.some((s) => shiftsOverlap(s, mine));
+  const lunches = lunchOfDay([mine, ...sameDay]);
+  const span = mine.end - mine.start - lunches[0];
+  const dayTotal = [mine, ...sameDay].reduce((n, s, i) => n + (s.end - s.start) - lunches[i], 0);
+  const workdayOk = Number.isFinite(span) && span > 0 && span <= 24 * 60 && !overlap;
   const bankAll = Boolean(week.bankAllFrom && f.date >= week.bankAllFrom);
   const bankAsked = !bankAll && f.bank ? num(f.bank) : 0;
   const { data: clients } = useQuery({ queryKey: ["crm", "clients", "pick"], queryFn: () => api.get<{ id: string; name: string }[]>("/crm/clients"), enabled: kind === "travel" });
   const hoursAsked = num(f.hours);
   const save = useMutation({
-    mutationFn: () => {
+    mutationFn: (_again: boolean) => {
       const body = {
         date: f.date,
         note: entry ? f.note : f.note || undefined,
@@ -546,10 +555,13 @@ function EntryDialog({
       };
       return entry ? api.patch<{ negative?: string[] }>(`/time/entries/${entry.id}`, body) : api.post<{ negative?: string[] }>("/time/entries", { ...body, typeId: f.typeId, ...(userId ? { userId } : {}) });
     },
-    onSuccess: (r) => {
+    onSuccess: (r, again) => {
       onDone();
       if (r?.negative?.length) toast.warning(t("timesheet.negative"));
-      onOpenChange(false);
+      if (!again) return onOpenChange(false);
+      // another stretch of the same day: it starts from the end of this one
+      toast.success(t("common.saved"));
+      setF({ ...f, start: f.end, end: "", bank: "", note: "" });
     },
     onError: (e) => toast.error(errorText(e)),
   });
@@ -570,7 +582,7 @@ function EntryDialog({
           className="space-y-3"
           onSubmit={(e: FormEvent) => {
             e.preventDefault();
-            if (valid) save.mutate();
+            if (valid) save.mutate(false);
           }}
         >
           <Select value={f.date} onValueChange={(v) => setF({ ...f, date: v })}>
@@ -610,8 +622,11 @@ function EntryDialog({
                   <Input type="time" value={f.end} onChange={(e) => setF({ ...f, end: e.target.value })} className="text-foreground" />
                 </label>
               </div>
+              {sameDay.length > 0 && <p className="text-xs text-foreground/80">{t("timesheet.alreadyThatDay", { list: sameDay.map((s) => `${s.from}–${s.to}`).join(", ") })}</p>}
               <p className="text-xs text-muted-foreground">{t("timesheet.lunchRule")}</p>
-              <p className={cn("text-sm", workdayOk ? "text-foreground" : "text-destructive")}>{workdayOk ? t("timesheet.workdayTotal", { hours: (span / 60).toLocaleString(undefined, { maximumFractionDigits: 2 }) }) : t("timesheet.workdayTimes")}</p>
+              <p className={cn("text-sm", workdayOk || !f.end ? "text-foreground" : "text-destructive")}>
+                {workdayOk ? t("timesheet.workdayTotal", { hours: (dayTotal / 60).toLocaleString(undefined, { maximumFractionDigits: 2 }) }) : overlap ? t("timesheet.workdayOverlap") : t("timesheet.workdayTimes")}
+              </p>
               {bankAll ? (
                 <p className="flex items-start gap-1.5 rounded-lg border border-sky-400/25 bg-sky-500/[0.05] p-2.5 text-xs text-sky-300">
                   <PiggyBank className="mt-0.5 size-3.5 shrink-0" /> {t("timesheet.bankAll")}
@@ -675,6 +690,11 @@ function EntryDialog({
           <Button type="submit" className="w-full bg-grad-gold font-semibold text-[#1a1204] hover:brightness-105" disabled={!valid || save.isPending}>
             {save.isPending ? <Loader2 className="size-4 animate-spin" /> : entry ? <Pencil className="size-4" /> : <Plus className="size-4" />} {entry ? t("common.save") : t("timesheet.addButton")}
           </Button>
+          {!entry && kind === "workday" && (
+            <Button type="button" variant="outline" className="w-full" disabled={!valid || save.isPending} onClick={() => save.mutate(true)}>
+              <Plus className="size-4" /> {t("timesheet.addAnother")}
+            </Button>
+          )}
         </form>
       </DialogContent>
     </Dialog>

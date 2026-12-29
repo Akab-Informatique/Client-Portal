@@ -6688,7 +6688,7 @@ describe("timesheet: paid hours, the RH file, bank, vacation, sick days, holiday
     const wd = await tech.post("/api/time/entries", { date: day, typeId: workday.id, start: "08:00", end: "16:00", bankHours: 1.5 });
     expect(wd.status).toBe(201);
     expect(wd.json).toMatchObject({ hoursX100: 750, bankX100: 150, lunchMinutes: 30, negative: [] });
-    expect((await tech.post("/api/time/entries", { date: day, typeId: workday.id, start: "09:00", end: "12:00" })).json.error).toBe("workday_exists");
+    expect((await tech.post("/api/time/entries", { date: day, typeId: workday.id, start: "09:00", end: "12:00" })).json.error).toBe("workday_overlap");
     // under 5 h without the lunch hour: no lunch taken off
     expect((await tech.post("/api/time/entries", { date: "2027-03-03", typeId: workday.id, start: "08:00", end: "13:00" })).json.hoursX100).toBe(500);
 

@@ -7,7 +7,7 @@ import { z } from "zod";
 import { db, schema } from "../db/index.ts";
 import { auth, requirePermission, requireStaff, type AppEnv, type AuthContext } from "../lib/auth.ts";
 import { audit } from "../lib/audit.ts";
-import { unpaidLunch } from "../../shared/workday.ts";
+import { lunchOfDay, shiftsOverlap } from "../../shared/workday.ts";
 import { body, zUuid } from "../lib/validate.ts";
 import { mailExpenseReport, mailTimesheet, saveTimeReportSettings, timeReportSettings } from "../lib/timeReports.ts";
 import { expenseReportPdf, timesheetPdf } from "../lib/timePdf.ts";
@@ -80,18 +80,51 @@ async function weekLock(owner: string, date: string, a: AuthContext): Promise<()
 
 type EntryInput = { date: string; hours?: number; start?: string; end?: string; bankHours?: number; clientId?: string | null; ticketId?: number | null; billable?: boolean; amount?: number };
 
+const minutesOf = (v: string) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3));
+
+/** The work day stretches of a person on a day, earliest first (`except`: leaving one entry out) */
+async function shiftsOf(owner: string, date: string, except?: string) {
+  const rows = await db()
+    .select({ e: schema.timesheetEntries })
+    .from(schema.timesheetEntries)
+    .innerJoin(schema.timesheetTypes, eq(schema.timesheetTypes.id, schema.timesheetEntries.typeId))
+    .where(and(eq(schema.timesheetEntries.userId, owner), eq(schema.timesheetEntries.date, date), eq(schema.timesheetTypes.kind, "workday")));
+  return rows
+    .filter(({ e }) => e.id !== except && e.startTime && e.endTime)
+    .map(({ e }) => ({ e, start: minutesOf(e.startTime!), end: minutesOf(e.endTime!) }))
+    .sort((x, y) => x.start - y.start);
+}
+
+/** After a stretch was added, changed or removed: the lunch (so the hours) of the day's others follows, and their bank with it */
+async function settleDay(owner: string, date: string) {
+  const day = await shiftsOf(owner, date);
+  const lunches = lunchOfDay(day);
+  for (const [i, { e, start, end }] of day.entries()) {
+    const hoursX100 = Math.round(((end - start - lunches[i]) / 60) * 100);
+    if (e.hoursX100 === hoursX100 && (e.lunchMinutes ?? 0) === lunches[i]) continue;
+    // banked in full stays banked in full
+    const bankX100 = e.bankX100 === e.hoursX100 ? hoursX100 : Math.min(e.bankX100, hoursX100);
+    const [row] = await db().update(schema.timesheetEntries).set({ hoursX100, lunchMinutes: lunches[i], bankX100 }).where(eq(schema.timesheetEntries.id, e.id)).returning();
+    await applyEntryLedger(row, "workday", { quiet: true });
+  }
+}
+
 /**
  * What an entry stores, by the kind of its type. Work day: start and end (lunch taken off), and the hours of it put in the bank
  * (all of them for someone who banks all their hours, unless `keepBank`: a day of a week already paid keeps what it had).
  * Holiday: worked out from the last 4 weeks. Trip: hours, optionally a client and a ticket, billable with an amount. Everything
  * else: hours. Billable and non billable hours are kept with the client (nothing shows them yet).
  */
-async function entryFields(kind: string, owner: string, p: EntryInput, keepBank = false): Promise<Partial<typeof schema.timesheetEntries.$inferInsert>> {
-  const minutes = (v: string) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3));
+async function entryFields(kind: string, owner: string, p: EntryInput, keepBank = false, entryId?: string): Promise<Partial<typeof schema.timesheetEntries.$inferInsert>> {
   if (kind === "workday") {
     if (!p.start || !p.end) throw new HTTPException(400, { message: "workday_times" });
-    const lunch = unpaidLunch(minutes(p.start), minutes(p.end));
-    const span = minutes(p.end) - minutes(p.start) - lunch;
+    const mine = { start: minutesOf(p.start), end: minutesOf(p.end) };
+    if (mine.end <= mine.start) throw new HTTPException(400, { message: "workday_times" });
+    // several stretches a day are fine, never over each other
+    const others = await shiftsOf(owner, p.date, entryId);
+    if (others.some((o) => shiftsOverlap(o, mine))) throw new HTTPException(409, { message: "workday_overlap" });
+    const lunch = lunchOfDay([mine, ...others])[0];
+    const span = mine.end - mine.start - lunch;
     if (span <= 0) throw new HTTPException(400, { message: "workday_times" });
     const hoursX100 = Math.round((span / 60) * 100);
     const { bankAllFrom } = await hrProfile(owner);
@@ -549,15 +582,6 @@ export const timeRoutes = new Hono<AppEnv>()
     if (!type || !type.active || type.kind === "labour") throw new HTTPException(400, { message: "time_type_unknown" });
     await weekLock(owner, p.date, a);
     const fields = await entryFields(type.kind, owner, p);
-    // one work day a day: change it by removing it first
-    if (type.kind === "workday") {
-      const [again] = await db()
-        .select({ id: schema.timesheetEntries.id })
-        .from(schema.timesheetEntries)
-        .where(and(eq(schema.timesheetEntries.userId, owner), eq(schema.timesheetEntries.date, p.date), eq(schema.timesheetEntries.typeId, type.id)))
-        .limit(1);
-      if (again) throw new HTTPException(409, { message: "workday_exists" });
-    }
     // what has to be turned into dollars needs the hourly wage (RH tab)
     await wageFor(owner, type.kind);
     const [row] = await db()
@@ -565,6 +589,7 @@ export const timeRoutes = new Hono<AppEnv>()
       .values({ userId: owner, date: p.date, typeId: type.id, hoursX100: 0, note: p.note || null, source: "manual", ...fields })
       .returning();
     const negative = await applyEntryLedger(row, type.kind);
+    if (type.kind === "workday") await settleDay(owner, p.date);
     await refreshAccrual(owner, weekStartOf(p.date));
     if (owner !== a.user.id) await audit(a.user.id, "timesheet.entry_added_for", owner, { date: p.date, hours: row.hoursX100 / 100 });
     return c.json({ ...row, negative }, 201);
@@ -613,11 +638,7 @@ export const timeRoutes = new Hono<AppEnv>()
       ticketId: p.ticketId !== undefined ? p.ticketId : e.ticketId,
       billable: p.billable ?? (e.billableX100 ?? 0) > 0,
       amount: p.amount ?? (e.amountCents != null ? e.amountCents / 100 : undefined),
-    }, keepBank);
-    if (type.kind === "workday" && date !== e.date) {
-      const [again] = await db().select({ id: schema.timesheetEntries.id }).from(schema.timesheetEntries).where(and(eq(schema.timesheetEntries.userId, e.userId), eq(schema.timesheetEntries.date, date), eq(schema.timesheetEntries.typeId, e.typeId))).limit(1);
-      if (again) throw new HTTPException(409, { message: "workday_exists" });
-    }
+    }, keepBank, e.id);
     await wageFor(e.userId, type.kind);
     const [row] = await db()
       .update(schema.timesheetEntries)
@@ -625,6 +646,10 @@ export const timeRoutes = new Hono<AppEnv>()
       .where(eq(schema.timesheetEntries.id, e.id))
       .returning();
     const negative = await applyEntryLedger(row, type.kind);
+    if (type.kind === "workday") {
+      await settleDay(e.userId, date);
+      if (date !== e.date) await settleDay(e.userId, e.date);
+    }
     await refreshAccrual(e.userId, weekStartOf(e.date));
     if (weekStartOf(date) !== weekStartOf(e.date)) await refreshAccrual(e.userId, weekStartOf(date));
     await audit(a.user.id, "timesheet.entry_changed", e.id, { date: e.date, ...(e.userId !== a.user.id ? { for: e.userId } : {}) });
@@ -644,6 +669,7 @@ export const timeRoutes = new Hono<AppEnv>()
     // the account rows of the entry go with it (hr_ledger.entry_id cascades)
     await db().delete(schema.timesheetEntries).where(eq(schema.timesheetEntries.id, e.id));
     if (e.projId) await checkOverrun(e.projId);
+    if (e.startTime) await settleDay(e.userId, e.date);
     await refreshAccrual(e.userId, weekStartOf(e.date));
     if (e.userId !== a.user.id) await audit(a.user.id, "timesheet.entry_removed_for", e.userId, { date: e.date });
     return c.json({ ok: true });
