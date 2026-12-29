@@ -367,14 +367,14 @@ export const projRoutes = new Hono<AppEnv>()
     return c.json(rows.map((k) => ({ id: k.id, name: k.name, hourlyRate: ((r) => (r == null ? null : r / 100))(hourlyRateOf(k, usual)), ...(k.bankPrepaid ? { prepaid: true, bankLeft: banks.get(k.id)?.left ?? null } : {}) })));
   })
 
-  /** How many projects are left (not turned into tickets): the project surfaces are hidden at 0 */
+  /** How many projects are left (not turned into tickets): the project surfaces are hidden at 0. An archive project deleted on purpose is never converted, so it does not count */
   .get("/remaining", requirePermission("proj.view"), async (c) => {
     const d = db();
     const [n] = await d.select({ n: sql<number>`count(*)::int` }).from(schema.projProjects).where(isNull(schema.projProjects.convertedTicketId));
     const [m] = await d
       .select({ n: sql<number>`count(*)::int` })
       .from(schema.projects)
-      .where(and(isNull(schema.projects.convertedTicketId), sql`${schema.projects.id} not in (select legacy_id from proj_projects where legacy_id is not null)`));
+      .where(and(isNull(schema.projects.convertedTicketId), sql`${schema.projects.id} not in (select legacy_id from proj_projects where legacy_id is not null)`, sql`${schema.projects.id} not in (select legacy_id from proj_archive_skips)`));
     return c.json({ count: (n?.n ?? 0) + (m?.n ?? 0) });
   })
 

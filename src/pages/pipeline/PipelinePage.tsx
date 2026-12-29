@@ -1,9 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
-import { useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/api";
 import { CalendarCheck, CalendarClock, FolderKanban, ListChecks, Loader2, Ticket, Workflow } from "lucide-react";
+import { useProjectsLeft } from "@/pages/proj/shared";
 import { usePlannedCount } from "@/pages/tickets/planned";
 import { PlannedTickets } from "./PlannedTickets";
 import { GlassBackdrop } from "@/components/brand/GlassBackdrop";
@@ -34,8 +33,7 @@ export function PipelinePage() {
   // order: the day, tickets, project management (with proj.view), tasks, planned tickets (with tickets.view)
   const planned = usePlannedCount();
   // projects are being turned into long-term tickets: the tab is only there while some are left
-  const remaining = useQuery({ queryKey: ["proj", "remaining"], queryFn: () => api.get<{ count: number }>("/proj/remaining"), enabled: can("proj.view"), staleTime: 60_000 });
-  const showProjects = can("proj.view") && (remaining.data?.count ?? 0) > 0;
+  const showProjects = useProjectsLeft();
   const TABS: Tab[] = ["day", "tickets", ...(showProjects ? (["projects"] as const) : []), "tasks", ...(can("tickets.view") ? (["planned"] as const) : [])];
   // (`?tab=team` was the old link to the team list)
   // (`?tab=team` and the old `?section=todo` were the team's list: it is now the Tasks tab)

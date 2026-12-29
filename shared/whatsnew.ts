@@ -8,6 +8,13 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-28.projects-hidden",
+    date: "2026-12-28",
+    sections: [{ fr: "Opérations", en: "Operations", items: [
+      { fr: "Les projets sont devenus des billets longue durée : l'onglet « Projets » et les boutons « Projets » de la page Billets ne s'affichent plus. Cherchez l'ancien numéro (P-1006, par exemple) pour trouver le billet.", en: "Projects are now long-term tickets: the “Projects” tab and the “Projects” buttons on the Tickets page no longer show. Search the old number (P-1006, for example) to find the ticket." },
+    ] }],
+  },
+  {
     id: "2026-12-22.bill-ahead",
     date: "2026-12-22",
     sections: [{ fr: "Facturer d'avance", en: "Bill ahead", items: [

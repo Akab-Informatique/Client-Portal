@@ -141,6 +141,11 @@ describe("projects are removed", () => {
     await db().update(schema.projProjects).set({ convertedTicketId: tk.id }).where(eq(schema.projProjects.id, made.json.id));
     expect((await admin.get("/api/proj?status=all")).json.map((p: any) => p.id)).not.toContain(made.json.id);
     expect((await admin.get("/api/proj/remaining")).json.count).toBe(before - 1);
+    // an archive project deleted on purpose is never converted: it does not keep the project screens alive
+    const [old] = await db().insert(schema.projects).values({ number: "P-ZZ-SKIP", name: "Supprimé exprès" }).returning();
+    expect((await admin.get("/api/proj/remaining")).json.count).toBe(before);
+    await db().insert(schema.projArchiveSkips).values({ legacyId: old.id });
+    expect((await admin.get("/api/proj/remaining")).json.count).toBe(before - 1);
     // opening it points to its ticket
     expect((await admin.get(`/api/proj/${made.json.id}`)).json).toMatchObject({ convertedTicketId: tk.id });
   });

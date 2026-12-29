@@ -91,6 +91,13 @@ export function useProjectRows(enabled: boolean, status: "open" | "done" | "deli
   return useQuery({ queryKey: ["proj", "list", status, wd], queryFn: () => api.get<ProjectRow[]>(`/proj?status=${status}${wd ? "&withDelivered=1" : ""}`), enabled, refetchInterval: 60_000 });
 }
 
+/** Whether project screens still show: only while some projects are not yet turned into long-term tickets */
+export function useProjectsLeft(): boolean {
+  const can = useCan()("proj.view");
+  const q = useQuery({ queryKey: ["proj", "remaining"], queryFn: () => api.get<{ count: number }>("/proj/remaining"), enabled: can, staleTime: 60_000 });
+  return can && (q.data?.count ?? 0) > 0;
+}
+
 /** Whether I check and bill projects (a manager or a picked reviewer): the server decides, the page only asks */
 export function useIsReviewer(enabled: boolean): boolean {
   const q = useQuery({ queryKey: ["proj", "delivery-reviewers"], queryFn: () => api.get<{ mine?: boolean }>("/proj/delivery-reviewers"), enabled, staleTime: 5 * 60_000 });

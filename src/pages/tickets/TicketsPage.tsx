@@ -84,7 +84,7 @@ import { SmsInboxDialog, SmsTile } from "@/pages/sms/SmsPage";
 import { AiSetupHint, InlinePick, useAiError } from "./TicketPanel";
 import { AssistantDialog } from "./Assistant";
 import { CompactList, KanbanBoard, LayoutSwitch, useTicketLayout } from "./Layouts";
-import { useIsReviewer, useMyProjectCount, useProjectRows } from "@/pages/proj/shared";
+import { useIsReviewer, useMyProjectCount, useProjectRows, useProjectsLeft } from "@/pages/proj/shared";
 import { KickoffDialog } from "@/pages/proj/KickoffDialog";
 import { ALL_PROJECTS_QUERY, AllProjectsButton, dueBandsMixed, GroupToggle, KindLegend, KindSwitch, ProjRow, ProjectsViewChips, filterProjectRows, slotProjects, useProjectCounts, type ProjKind, type ProjectsView } from "@/pages/proj/ProjRows";
 import { ProjView } from "@/pages/proj/ProjView";
@@ -215,8 +215,9 @@ export function TicketsPage() {
 
   // Projects (new format) beside the tickets: Tout / Billets / Projets (kind=all|tickets|projects in the address).
   // Shown on the table and the compact view only; hidden when a ticket-only filter is on (status, priority, due…).
-  const canProj = can("proj.view");
-  const kind = (["tickets", "projects"].includes(params.get("kind") ?? "") ? params.get("kind") : "all") as ProjKind;
+  // none of it once every project has become a long-term ticket
+  const canProj = useProjectsLeft();
+  const kind = (canProj && ["tickets", "projects"].includes(params.get("kind") ?? "") ? params.get("kind") : "all") as ProjKind;
   // "Tous les projets" (kind=projects&pv=open|delivered|finished): only projects, every one of the chosen state, whoever leads them
   const pvParam = params.get("pv");
   const pv: ProjectsView | null = kind === "projects" && (pvParam === "open" || pvParam === "delivered" || pvParam === "finished") ? pvParam : null;
@@ -503,7 +504,7 @@ export function TicketsPage() {
       {data && accepting && <AcceptDialog open onOpenChange={(o) => !o && setAccepting(null)} tk={accepting} statuses={data.facets.statuses} />}
       {data && <NewTicketDialog open={creating} onOpenChange={setCreating} facets={data.facets} onCreated={(id) => ws.open(id)} />}
       {/* a project opens with ?pj=<id> in the address (kept with the other filters), closing removes it */}
-      {canProj && pj && <ProjView id={pj} onClose={() => set({ pj: null, kickoff: null })} />}
+      {can("proj.view") && pj && <ProjView id={pj} onClose={() => set({ pj: null, kickoff: null })} />}
       {canProj && pj && params.get("kickoff") === "1" && <KickoffDialog id={pj} onClose={() => set({ kickoff: null })} />}
     </div>
     {smsInbox !== null && <SmsInboxDialog initialId={smsInbox || null} onClose={() => setSmsInbox(null)} />}
@@ -594,7 +595,7 @@ function TileDetails({ title, hint, rows, note }: { title: string; hint: string;
 }
 
 function MetricTiles({ data, params, apply, onSms }: { data: TicketList | undefined; params: URLSearchParams; apply: (q: string) => void; onSms: () => void }) {
-  const canProj = useCan()("proj.view");
+  const canProj = useProjectsLeft();
   const projCounts = useProjectCounts(canProj);
   const isReviewer = useIsReviewer(canProj);
   const [withSecondary, setWithSecondary] = useShowSecondary();
