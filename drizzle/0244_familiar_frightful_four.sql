@@ -1,0 +1,1 @@
+ALTER TABLE "hr_profiles" ADD COLUMN "bank_all_from" text;

@@ -18,7 +18,9 @@ type Person = {
   email: string;
   active: boolean;
   hourlyWageCents: number | null;
-  bankCents: number;
+  bankCents: number | null;
+  bankHours: number;
+  bankAllFrom: string | null;
   vacationCents: number;
   sickHours: number;
   negative: string[];
@@ -88,6 +90,7 @@ export function HrPage() {
                         <span className="flex items-center gap-2 font-medium">
                           {p.name}
                           {!p.active && <Badge variant="outline" className="text-muted-foreground">{t("common.inactive")}</Badge>}
+                          {p.bankAllFrom && <Badge variant="outline" className="border-sky-400/40 text-sky-300">{t("hr.bankAll.badge")}</Badge>}
                           {p.negative.length > 0 && <AlertTriangle className="size-3.5 text-destructive" aria-label={t("hr.negativeShort")} />}
                         </span>
                         <span className="block truncate text-xs text-muted-foreground">{p.email}</span>
@@ -95,7 +98,10 @@ export function HrPage() {
                     </span>
                   </td>
                   <td className="px-3 py-2 text-right font-mono">{p.hourlyWageCents != null ? `${money(p.hourlyWageCents)}/h` : <span className="text-muted-foreground">—</span>}</td>
-                  <td className={cn("px-3 py-2 text-right font-mono", p.bankCents < 0 && "text-destructive")}>{money(p.bankCents)}</td>
+                  <td className={cn("px-3 py-2 text-right font-mono", p.negative.includes("bank") && "text-destructive")}>
+                    {h(p.bankHours)} h
+                    {p.bankCents != null && (p.bankCents !== 0 || p.hourlyWageCents != null) && <span className="block text-[11px] text-muted-foreground">{money(p.bankCents)}</span>}
+                  </td>
                   <td className={cn("px-3 py-2 text-right font-mono", p.vacationCents < 0 && "text-destructive")}>{money(p.vacationCents)}</td>
                   <td className={cn("px-4 py-2 text-right font-mono", p.sickHours < 0 && "text-destructive")}>{h(p.sickHours)} h</td>
                 </tr>

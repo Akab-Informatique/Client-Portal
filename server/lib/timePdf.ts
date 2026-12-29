@@ -4,7 +4,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { db, schema } from "../db/index.ts";
 import { isMileageUnit } from "../../shared/mileage.ts";
 import { weekEntries, addDays } from "./timesheets.ts";
-import { balances, moneyOf, weekPay } from "./hr.ts";
+import { balances, bankNegative, moneyOf, weekPay } from "./hr.ts";
 
 /**
  * The one-page reports accounting gets when a timesheet or an expense report is sent: the figures to pay come first, big
@@ -272,7 +272,9 @@ export async function timesheetModel(userId: string, weekStart: string, opts: { 
   const money = (h: number) => (wage == null ? "—" : cad(moneyOf(Math.round(h * 100), wage)));
   const others = Math.round((pay.vacationHours + pay.sickHours + pay.holidayHours + pay.bankPaidHours) * 100) / 100;
   const warnings: string[] = [];
-  if (bal.bankCents < 0) warnings.push(`la banque d'heures est négative (${cad(bal.bankCents)})`);
+  // the bank is shown in dollars with a wage, in hours without one
+  const bankText = wage == null ? `${num(bal.bankHoursX100 / 100)} h` : cad(bal.bankCents);
+  if (bankNegative(bal)) warnings.push(`la banque d'heures est négative (${bankText})`);
   if (bal.vacationCents < 0) warnings.push(`la banque de vacances est négative (${cad(bal.vacationCents)})`);
   if (bal.sickHoursX100 < 0) warnings.push(`les jours de maladie sont négatifs (${num(bal.sickHoursX100 / 100)} h)`);
   if (wage == null) warnings.push("aucun salaire horaire dans le dossier RH : les montants ne peuvent pas être calculés");
@@ -326,7 +328,7 @@ export async function timesheetModel(userId: string, weekStart: string, opts: { 
         cols: [{ w: 296 }, { w: 110, align: "right" }, { w: 110, align: "right" }],
         rows: [
           ["Vacances accumulées (4 % du brut)", pay.vacationAccrualCents == null ? "—" : cad(pay.vacationAccrualCents), cad(bal.vacationCents)],
-          ["Banque d'heures", pay.bankedHours || pay.bankPaidHours ? `${num(pay.bankedHours - pay.bankPaidHours)} h` : "", cad(bal.bankCents)],
+          ["Banque d'heures", pay.bankedHours || pay.bankPaidHours ? `${num(pay.bankedHours - pay.bankPaidHours)} h` : "", bankText],
           ["Jours de maladie", pay.sickHours ? `-${num(pay.sickHours)} h` : "", `${num(bal.sickHoursX100 / 100)} h`],
         ],
       },

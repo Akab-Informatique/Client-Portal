@@ -6678,8 +6678,8 @@ describe("timesheet: paid hours, the RH file, bank, vacation, sick days, holiday
     const day = "2027-03-02";
     expect((await tech.post("/api/time/entries", { date: day, typeId: workday.id, hours: 7 })).json.error).toBe("workday_times");
     expect((await tech.post("/api/time/entries", { date: day, typeId: workday.id, start: "16:00", end: "08:00" })).json.error).toBe("workday_times");
-    // hours put in the bank are turned into dollars: the hourly wage comes first
-    expect((await tech.post("/api/time/entries", { date: day, typeId: workday.id, start: "08:00", end: "16:00", bankHours: 1.5 })).json.error).toBe("hr_wage_missing");
+    // paying hours out of the bank needs the hourly wage (banking them does not: the bank keeps hours)
+    expect((await tech.post("/api/time/entries", { date: day, typeId: by("bankpay").id, hours: 1 })).json.error).toBe("hr_wage_missing");
     // the RH file: only HR changes it
     expect((await tech.put(`/api/hr/${u.id}/profile`, { hourlyWage: 99 })).status).toBe(403);
     expect((await admin.put(`/api/hr/${u.id}/profile`, { hourlyWage: 30 })).json).toMatchObject({ hourlyWageCents: 3000, overtimeAfterHours: 40 });

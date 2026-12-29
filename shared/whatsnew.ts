@@ -8,6 +8,14 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2026-12-28.bank-all-hours",
+    date: "2026-12-28",
+    sections: [{ fr: "Banque d'heures", en: "Hours bank", items: [
+      { fr: "Dans le dossier RH, on peut cocher « Banquer toutes ses heures » pour une personne qu'on ne paie pas pour l'instant : chaque journée de travail va au complet dans sa banque d'heures, même sans taux horaire.", en: "In the HR file, you can turn on “Bank all their hours” for someone not paid for now: every work day goes into their hours bank in full, even with no hourly rate." },
+      { fr: "La banque est maintenant comptée en heures (avec sa valeur en $ quand il y a un taux), on peut ajouter ou retirer des heures à la main pour une semaine, et « Compte par semaine » montre le solde.", en: "The bank is now counted in hours (with its value in $ when there is a rate), hours can be added or removed by hand for a week, and “Account by week” shows the balance." },
+    ] }],
+  },
+  {
     id: "2026-12-28.projects-hidden",
     date: "2026-12-28",
     sections: [{ fr: "Opérations", en: "Operations", items: [

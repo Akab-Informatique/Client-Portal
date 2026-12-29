@@ -2181,12 +2181,14 @@ export const hrProfiles = pgTable("hr_profiles", {
   overtimeAfterX100: integer("overtime_after_x100").notNull().default(4000),
   /** Does this technician get the pop-up warning of critical ITDR (identity threat) alerts? Set by an administrator only (RH tab) */
   alertPopup: boolean("alert_popup").notNull().default(true),
+  /** "Banks all their hours" (not paid for now): from this day (YYYY-MM-DD) every work day is put in the hours bank in full; null = off */
+  bankAllFrom: text("bank_all_from"),
   updatedAt: updated(),
 });
 
 /**
- * What goes in and out of an employee's three accounts: the hours bank (cents), the vacation bank (cents) and the sick days
- * (hours ×100). A row tied to an entry (entry_id) goes away with it; manual rows and the weekly 4 % vacation accrual stay.
+ * What goes in and out of an employee's three accounts: the hours bank (hours ×100, and cents when a wage is known), the
+ * vacation bank (cents) and the sick days (hours ×100). A row tied to an entry (entry_id) goes away with it; manual rows and the weekly 4 % vacation accrual stay.
  */
 export const hrLedger = pgTable(
   "hr_ledger",
@@ -2202,7 +2204,7 @@ export const hrLedger = pgTable(
     /** manual | banked | payout | used | accrual */
     kind: text("kind").notNull(),
     entryId: uuid("entry_id").references(() => timesheetEntries.id, { onDelete: "cascade" }),
-    /** The Monday of the week (accrual rows, one a week) */
+    /** The Monday of the week (accrual rows, one a week; hours added to the bank by hand) */
     weekStart: text("week_start"),
     note: text("note"),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),

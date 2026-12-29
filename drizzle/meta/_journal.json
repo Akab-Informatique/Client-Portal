@@ -1709,6 +1709,13 @@
       "when": 1797958851490,
       "tag": "0243_clever_rocket_racer",
       "breakpoints": true
+    },
+    {
+      "idx": 244,
+      "version": "7",
+      "when": 1798503776720,
+      "tag": "0244_familiar_frightful_four",
+      "breakpoints": true
     }
   ]
 }

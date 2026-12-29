@@ -60,6 +60,8 @@ type Week = {
   weekEnd: string;
   status: "draft" | "submitted" | "approved" | "rejected" | "paid";
   comment: string | null;
+  /** From which day of this week every work day goes to the hours bank in full (null: none) */
+  bankAllFrom: string | null;
   entries: Entry[];
   types: { type: string; kind: string; hours: number }[];
   /** Time entered on tickets and by hand (training, meetings, trips) */
@@ -530,7 +532,8 @@ function EntryDialog({
   const num = (v: string) => Number(v.replace(",", "."));
   const span = minutesOf(f.end) - minutesOf(f.start) - unpaidLunch(minutesOf(f.start), minutesOf(f.end));
   const workdayOk = Number.isFinite(span) && span > 0 && span <= 24 * 60;
-  const bankAsked = f.bank ? num(f.bank) : 0;
+  const bankAll = Boolean(week.bankAllFrom && f.date >= week.bankAllFrom);
+  const bankAsked = !bankAll && f.bank ? num(f.bank) : 0;
   const { data: clients } = useQuery({ queryKey: ["crm", "clients", "pick"], queryFn: () => api.get<{ id: string; name: string }[]>("/crm/clients"), enabled: kind === "travel" });
   const hoursAsked = num(f.hours);
   const save = useMutation({
@@ -609,13 +612,19 @@ function EntryDialog({
               </div>
               <p className="text-xs text-muted-foreground">{t("timesheet.lunchRule")}</p>
               <p className={cn("text-sm", workdayOk ? "text-foreground" : "text-destructive")}>{workdayOk ? t("timesheet.workdayTotal", { hours: (span / 60).toLocaleString(undefined, { maximumFractionDigits: 2 }) }) : t("timesheet.workdayTimes")}</p>
-              <label className="block space-y-1 rounded-lg border border-sky-400/25 bg-sky-500/[0.05] p-2.5 text-xs">
-                <span className="flex items-center gap-1.5 font-medium text-sky-300">
-                  <PiggyBank className="size-3.5" /> {t("timesheet.bankHours")}
-                </span>
-                <Input value={f.bank} inputMode="decimal" placeholder="0" onChange={(e) => setF({ ...f, bank: e.target.value })} className="font-mono" />
-                <span className="block text-muted-foreground">{workdayOk && bankAsked > span / 60 ? t("timesheet.bankTooLarge") : t("timesheet.bankHoursHint")}</span>
-              </label>
+              {bankAll ? (
+                <p className="flex items-start gap-1.5 rounded-lg border border-sky-400/25 bg-sky-500/[0.05] p-2.5 text-xs text-sky-300">
+                  <PiggyBank className="mt-0.5 size-3.5 shrink-0" /> {t("timesheet.bankAll")}
+                </p>
+              ) : (
+                <label className="block space-y-1 rounded-lg border border-sky-400/25 bg-sky-500/[0.05] p-2.5 text-xs">
+                  <span className="flex items-center gap-1.5 font-medium text-sky-300">
+                    <PiggyBank className="size-3.5" /> {t("timesheet.bankHours")}
+                  </span>
+                  <Input value={f.bank} inputMode="decimal" placeholder="0" onChange={(e) => setF({ ...f, bank: e.target.value })} className="font-mono" />
+                  <span className="block text-muted-foreground">{workdayOk && bankAsked > span / 60 ? t("timesheet.bankTooLarge") : t("timesheet.bankHoursHint")}</span>
+                </label>
+              )}
             </div>
           )}
           {kind === "holiday" && <p className="rounded-xl border border-violet-400/25 bg-violet-500/[0.05] p-3 text-xs text-muted-foreground">{t("timesheet.holidayHint")}</p>}

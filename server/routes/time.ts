@@ -12,7 +12,7 @@ import { body, zUuid } from "../lib/validate.ts";
 import { mailExpenseReport, mailTimesheet, saveTimeReportSettings, timeReportSettings } from "../lib/timeReports.ts";
 import { expenseReportPdf, timesheetPdf } from "../lib/timePdf.ts";
 import { addDays, editable, ensureTypes, sheetOf, todayQc, weekEntries, weekStartOf, weekTotals } from "../lib/timesheets.ts";
-import { applyEntryLedger, clientOfCompany, holidayPay, refreshAccrual, splitBillable, wageFor, weekPay } from "../lib/hr.ts";
+import { applyEntryLedger, clientOfCompany, holidayPay, hrProfile, refreshAccrual, splitBillable, wageFor, weekPay } from "../lib/hr.ts";
 import { ticketSource } from "../lib/ticketSource.ts";
 
 /**
@@ -81,11 +81,12 @@ async function weekLock(owner: string, date: string, a: AuthContext): Promise<()
 type EntryInput = { date: string; hours?: number; start?: string; end?: string; bankHours?: number; clientId?: string | null; ticketId?: number | null; billable?: boolean; amount?: number };
 
 /**
- * What an entry stores, by the kind of its type. Work day: start and end (lunch taken off), and the hours of it put in the bank.
+ * What an entry stores, by the kind of its type. Work day: start and end (lunch taken off), and the hours of it put in the bank
+ * (all of them for someone who banks all their hours, unless `keepBank`: a day of a week already paid keeps what it had).
  * Holiday: worked out from the last 4 weeks. Trip: hours, optionally a client and a ticket, billable with an amount. Everything
  * else: hours. Billable and non billable hours are kept with the client (nothing shows them yet).
  */
-async function entryFields(kind: string, owner: string, p: EntryInput): Promise<Partial<typeof schema.timesheetEntries.$inferInsert>> {
+async function entryFields(kind: string, owner: string, p: EntryInput, keepBank = false): Promise<Partial<typeof schema.timesheetEntries.$inferInsert>> {
   const minutes = (v: string) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3));
   if (kind === "workday") {
     if (!p.start || !p.end) throw new HTTPException(400, { message: "workday_times" });
@@ -93,7 +94,9 @@ async function entryFields(kind: string, owner: string, p: EntryInput): Promise<
     const span = minutes(p.end) - minutes(p.start) - lunch;
     if (span <= 0) throw new HTTPException(400, { message: "workday_times" });
     const hoursX100 = Math.round((span / 60) * 100);
-    const bankX100 = Math.round((p.bankHours ?? 0) * 100);
+    const { bankAllFrom } = await hrProfile(owner);
+    // "banks all their hours": the whole day, whatever the browser sent
+    const bankX100 = !keepBank && bankAllFrom && p.date >= bankAllFrom ? hoursX100 : Math.round((p.bankHours ?? 0) * 100);
     if (bankX100 > hoursX100) throw new HTTPException(400, { message: "bank_too_large" });
     return { hoursX100, startTime: p.start, endTime: p.end, lunchMinutes: lunch, bankX100 };
   }
@@ -426,6 +429,7 @@ export const timeRoutes = new Hono<AppEnv>()
     const rows = await weekEntries(owner, weekStart);
     const money = seesMoney(a, owner);
     const pay = await weekPay(owner, weekStart);
+    const { bankAllFrom } = await hrProfile(owner);
     const [me] = await db().select({ required: schema.users.timesheetRequired }).from(schema.users).where(eq(schema.users.id, owner));
     return c.json({
       userId: owner,
@@ -435,6 +439,8 @@ export const timeRoutes = new Hono<AppEnv>()
       weekEnd: addDays(weekStart, 6),
       status: sheet.status,
       comment: sheet.comment,
+      /** From which day of this week every work day goes to the hours bank in full (null: none). Nothing else of the RH file. */
+      bankAllFrom: bankAllFrom && bankAllFrom <= addDays(weekStart, 6) ? (bankAllFrom > weekStart ? bankAllFrom : weekStart) : null,
       entries: rows.map((r) => ({ ...r.e, ...(money ? {} : { amountCents: r.kind === "holiday" ? null : r.e.amountCents }), hours: r.e.hoursX100 / 100, type: r.type, kind: r.kind })),
       ...(await weekTotals(owner, weekStart)),
       /** What is paid this week, in hours: work days less the hours banked, vacation, sick, holidays, bank payouts (amounts only for accounting, HR and managers) */
@@ -553,7 +559,7 @@ export const timeRoutes = new Hono<AppEnv>()
       if (again) throw new HTTPException(409, { message: "workday_exists" });
     }
     // what has to be turned into dollars needs the hourly wage (RH tab)
-    await wageFor(owner, type.kind, fields.bankX100 ?? 0);
+    await wageFor(owner, type.kind);
     const [row] = await db()
       .insert(schema.timesheetEntries)
       .values({ userId: owner, date: p.date, typeId: type.id, hoursX100: 0, note: p.note || null, source: "manual", ...fields })
@@ -595,6 +601,8 @@ export const timeRoutes = new Hono<AppEnv>()
     await weekLock(e.userId, e.date, a);
     if (date !== e.date) await weekLock(e.userId, date, a);
     await tripLocked(e.id);
+    // a day of a week already paid, not (fully) banked then: a later change does not move it to the bank
+    const keepBank = e.bankX100 < e.hoursX100 && (await sheetOf(e.userId, weekStartOf(e.date))).status === "paid";
     const fields = await entryFields(type.kind, e.userId, {
       date,
       hours: p.hours ?? e.hoursX100 / 100,
@@ -605,12 +613,12 @@ export const timeRoutes = new Hono<AppEnv>()
       ticketId: p.ticketId !== undefined ? p.ticketId : e.ticketId,
       billable: p.billable ?? (e.billableX100 ?? 0) > 0,
       amount: p.amount ?? (e.amountCents != null ? e.amountCents / 100 : undefined),
-    });
+    }, keepBank);
     if (type.kind === "workday" && date !== e.date) {
       const [again] = await db().select({ id: schema.timesheetEntries.id }).from(schema.timesheetEntries).where(and(eq(schema.timesheetEntries.userId, e.userId), eq(schema.timesheetEntries.date, date), eq(schema.timesheetEntries.typeId, e.typeId))).limit(1);
       if (again) throw new HTTPException(409, { message: "workday_exists" });
     }
-    await wageFor(e.userId, type.kind, fields.bankX100 ?? 0);
+    await wageFor(e.userId, type.kind);
     const [row] = await db()
       .update(schema.timesheetEntries)
       .set({ date, ...fields, ...(p.note !== undefined ? { note: p.note || null } : {}) })
