@@ -9,7 +9,7 @@ export const fr = {
       copied: "Copié",
       auto: {
         title: "Installation automatique",
-        text: "Un script PowerShell fait presque tout pour toi : dossier du coffre, Obsidian, Node.js, Claude Code, la règle et le rappel automatique, puis (si tu as ta clé) le branchement au portail. Tu peux le relancer sans danger. Il ne contient aucun secret : la clé d'API, tu la colles quand il la demande.",
+        text: "Un script PowerShell fait presque tout pour toi : dossier du coffre (à l'endroit que tu choisis), Obsidian, Node.js, Claude Code, la règle et le rappel automatique, puis (si tu as ta clé) le branchement au portail. Son menu permet d'installer, d'effacer l'ancienne configuration ou de quitter. Tu peux le relancer sans danger. Il ne contient aucun secret : la clé d'API, tu la colles quand il la demande.",
         download: "Télécharger le script d'installation (PowerShell)",
         run: "Pour le lancer : clic droit sur le fichier, « Exécuter avec PowerShell », ou cette commande :",
         manual: "Ce que fait le script. Si tu préfères tout faire à la main, les étapes sont ci-dessous.",
@@ -20,7 +20,7 @@ export const fr = {
       s1: {
         title: "Obsidian et le coffre partagé",
         a: "Installe Obsidian (obsidian.md).",
-        b: "Crée un dossier vide pour le coffre : C:\\ObsidianAKAB, puis ouvre-le comme coffre dans Obsidian.",
+        b: "Crée un dossier vide pour le coffre : C:\\ObsidianAKAB, puis ouvre-le comme coffre dans Obsidian. Il peut être ailleurs : garde le nom ObsidianAKAB et remplace ce chemin dans les blocs plus bas.",
         c: "Paramètres › Modules complémentaires › active les modules de la communauté, puis installe Self-hosted LiveSync.",
         d: "Demande à Alexandre le lien de configuration chiffré (Setup URI) et sa phrase secrète.",
         e: "Dans LiveSync, choisis « Use the copied setup URI », colle le lien, entre la phrase secrète.",
@@ -87,7 +87,7 @@ export const en = {
       copied: "Copied",
       auto: {
         title: "Automatic setup",
-        text: "A PowerShell script does almost everything for you: the vault folder, Obsidian, Node.js, Claude Code, the rule and the automatic reminder, then (if you have your key) the connection to the portal. You can safely run it again. It holds no secret: you paste the API key when it asks.",
+        text: "A PowerShell script does almost everything for you: the vault folder (where you choose), Obsidian, Node.js, Claude Code, the rule and the automatic reminder, then (if you have your key) the connection to the portal. Its menu lets you set up, clear the old configuration or quit. You can safely run it again. It holds no secret: you paste the API key when it asks.",
         download: "Download the setup script (PowerShell)",
         run: "To run it: right-click the file, \"Run with PowerShell\", or use this command:",
         manual: "What the script does. If you prefer to do it all by hand, the steps are below.",
@@ -98,7 +98,7 @@ export const en = {
       s1: {
         title: "Obsidian and the shared vault",
         a: "Install Obsidian (obsidian.md).",
-        b: "Create an empty folder for the vault: C:\\ObsidianAKAB, then open it as a vault in Obsidian.",
+        b: "Create an empty folder for the vault: C:\\ObsidianAKAB, then open it as a vault in Obsidian. It can be elsewhere: keep the name ObsidianAKAB and replace this path in the blocks below.",
         c: "Settings › Community plugins › turn them on, then install Self-hosted LiveSync.",
         d: "Ask Alexandre for the encrypted Setup URI and its passphrase.",
         e: "In LiveSync choose \"Use the copied setup URI\", paste the link and enter the passphrase.",

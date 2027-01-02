@@ -8,6 +8,14 @@ export type WhatsNewEntry = { id: string; date: string; sections: WhatsNewSectio
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: "2027-01-01.hexalink-installer-menu",
+    date: "2027-01-01",
+    sections: [{ fr: "HexaLink AI", en: "HexaLink AI", items: [
+      { fr: "Le script d'installation demande maintenant où créer le coffre Obsidian (il n'est plus obligatoirement sur C:\\), ou utilise un coffre existant.", en: "The setup script now asks where to create the Obsidian vault (it no longer has to be on C:\\)." },
+      { fr: "Au démarrage, un menu : effacer l'ancienne configuration, faire l'installation ou quitter. L'effacement montre ce qui est présent, confirme le coffre et chaque programme à part, puis vérifie ce qui reste. Télécharge le script de nouveau.", en: "On start, a menu: clear the old configuration, set up, or quit. Clearing shows what is there, confirms the vault and each program separately, then checks what is left. Download the script again." },
+    ] }],
+  },
+  {
     id: "2026-12-28.workday-shifts",
     date: "2026-12-28",
     sections: [{ fr: "Feuille de temps", en: "Timesheet", items: [

@@ -1,13 +1,24 @@
 # installer-hexalink.ps1 - genere par le portail AKAB. Aucun secret dans ce fichier.
-# Peut etre relance sans danger : chaque etape verifie d'abord ce qui est deja fait.
+# Menu : installer (peut etre relance sans danger), effacer l'ancienne configuration, ou quitter.
 $ErrorActionPreference = 'Continue'
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch {}
 
 $Origin = '__ORIGIN__'
 $UserDir = $env:USERPROFILE
-$Vault = 'C:\ObsidianAKAB'
+$DefaultVault = 'C:\ObsidianAKAB'
+$VaultName = 'ObsidianAKAB'
 $ClaudeDir = Join-Path $UserDir '.claude'
-$Stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$StatePath = Join-Path $ClaudeDir 'hexalink-install.json'
+$RuleMarker = '## Toujours noter les connaissances dans le coffre Obsidian'
+$Installed = @{ obsidian = $false; node = $false; claude = $false }
+
+$ClaudeBlock = @'
+__CLAUDE_MD__
+'@
+
+$HookJs = @'
+__HOOK_JS__
+'@
 
 function Say($Message, $Color = 'Gray') { Write-Host $Message -ForegroundColor $Color }
 function Title($Number, $Text) { Write-Host ''; Write-Host ("Étape {0} : {1}" -f $Number, $Text) -ForegroundColor Cyan }
@@ -15,214 +26,502 @@ function Ok($Message) { Say ("  [OK] " + $Message) 'Green' }
 function Done($Message) { Say ("  [déjà fait] " + $Message) 'DarkGray' }
 function Manual($Message) { Say ("  [à faire à la main] " + $Message) 'Yellow' }
 function Write-Utf8($Path, $Text) { [IO.File]::WriteAllText($Path, $Text, (New-Object System.Text.UTF8Encoding($false))) }
-function Read-Utf8($Path) { return [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8) }
+function Read-Utf8($Path) { if (Test-Path -LiteralPath $Path) { return [IO.File]::ReadAllText($Path, [Text.Encoding]::UTF8) } return '' }
 function Update-SessionPath {
   $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
 }
+function Confirm-Yes($Question) { return ((Read-Host "  $Question (o/N)") -match '^\s*[oOyY]') }
+function Get-State {
+  try { $text = Read-Utf8 $StatePath; if ($text.Trim()) { return ($text | ConvertFrom-Json) } } catch {}
+  return $null
+}
+function Save-State($Vault) {
+  $old = Get-State
+  # every folder ever chosen is remembered, so the cleanup can find them all
+  $all = @(@($old.vaults) + @($old.vault) + $Vault | Where-Object { $_ } | Sort-Object -Unique)
+  $state = [pscustomobject]@{
+    vault = $Vault
+    vaults = $all
+    obsidian = [bool]($script:Installed['obsidian'] -or ($old -and $old.obsidian))
+    node = [bool]($script:Installed['node'] -or ($old -and $old.node))
+    claude = [bool]($script:Installed['claude'] -or ($old -and $old.claude))
+  }
+  try {
+    if (-not (Test-Path $ClaudeDir)) { New-Item -ItemType Directory -Path $ClaudeDir -Force | Out-Null }
+    Write-Utf8 $StatePath (ConvertTo-Json -InputObject $state)
+  } catch {}
+}
+# A vault is only ever a folder named ObsidianAKAB, never a drive or a folder holding other things.
+function Test-VaultFolder($Path) {
+  if (-not $Path) { return $false }
+  return ($Path -match '^[a-zA-Z]:\\') -and ((Split-Path -Leaf $Path) -ieq $VaultName) -and (Test-Path -LiteralPath $Path -PathType Container)
+}
+function Get-DesktopConfigs {
+  $roots = @((Join-Path $env:APPDATA 'Claude'), $env:LOCALAPPDATA) | Where-Object { $_ -and (Test-Path $_) }
+  $found = @()
+  foreach ($root in $roots) {
+    $found += Get-ChildItem -Path $root -Filter 'claude_desktop_config.json' -Recurse -Depth 4 -ErrorAction SilentlyContinue
+  }
+  return @($found | Where-Object { $_ } | Sort-Object FullName -Unique)
+}
+# The CLAUDE.md text without our rule: the heading and the list under it. The rest is kept.
+function Remove-RuleText($Text) {
+  $kept = New-Object System.Collections.Generic.List[string]
+  $skip = $false
+  foreach ($line in ($Text -split "`r?`n")) {
+    if ($line.Trim() -eq $RuleMarker) { $skip = $true; continue }
+    if ($skip) {
+      if ($line -match '^\s*$' -or $line -match '^\s*- ' -or $line -match '^\s{2,}\S') { continue }
+      $skip = $false
+    }
+    $kept.Add($line)
+  }
+  return ($kept -join "`r`n").TrimEnd()
+}
+function Select-VaultFolder {
+  $state = Get-State
+  $current = $DefaultVault
+  if ($state -and $state.vault) { $current = $state.vault }
+  Say "  Choisis où créer le coffre (un dossier $VaultName y sera créé). Un coffre Obsidian existant est utilisé tel quel." 'Gray'
+  Say "  Entrée = $current   |   P = choisir dans une fenêtre   |   ou tape un chemin (ex. D:\Documents)" 'Gray'
+  while ($true) {
+    $answer = ([string](Read-Host '  Emplacement')).Trim().Trim('"')
+    if (-not $answer) { return $current }
+    if ($answer -ieq 'p') {
+      try {
+        Add-Type -AssemblyName System.Windows.Forms
+        $owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }
+        $dialog = New-Object System.Windows.Forms.FolderBrowserDialog
+        $dialog.Description = "Dans quel dossier créer le coffre $VaultName ?"
+        $picked = $dialog.ShowDialog($owner)
+        $owner.Dispose()
+        if ($picked -ne [System.Windows.Forms.DialogResult]::OK) { continue }
+        $answer = $dialog.SelectedPath
+      } catch { Manual "La fenêtre ne s'ouvre pas : tape le chemin."; continue }
+    }
+    if ($answer -notmatch '^[a-zA-Z]:\\') { Manual 'Donne un chemin complet sur un disque, par exemple D:\Documents.'; continue }
+    try { $path = [IO.Path]::GetFullPath($answer).TrimEnd('\') } catch { Manual 'Ce chemin n''est pas valide.'; continue }
+    if ($path -match '^[a-zA-Z]:$') { $path = $path + '\' }
+    # a folder that already is a vault (it holds .obsidian) is taken as it is
+    $existing = Test-Path -LiteralPath (Join-Path $path '.obsidian')
+    if (-not $existing -and (Split-Path -Leaf $path) -ine $VaultName) { $path = Join-Path $path $VaultName }
+    if ($path -match 'OneDrive') { Say '  Attention : un coffre dans OneDrive est synchronisé deux fois (OneDrive et LiveSync), ce qui crée des conflits.' 'Yellow' }
+    $question = "Créer le coffre ici : $path ?"
+    if ($existing) { $question = "Utiliser ce coffre existant : $path ?" }
+    if (Confirm-Yes $question) { return $path }
+  }
+}
 
+# ================================================================ Installation
+function Invoke-Setup {
+  # ---------------------------------------------------------------- 1
+  Title 1 'Dossier du coffre Obsidian'
+  $Vault = Select-VaultFolder
+  try {
+    if (Test-Path -LiteralPath $Vault) { Done "$Vault existe déjà." }
+    else { New-Item -ItemType Directory -Path $Vault -Force -ErrorAction Stop | Out-Null; Ok "$Vault créé." }
+  } catch { Manual "Impossible de créer $Vault : $($_.Exception.Message). Choisis un autre emplacement."; return }
+  Save-State $Vault
+
+  # ---------------------------------------------------------------- 2
+  Title 2 'Obsidian et Node.js (winget)'
+  $winget = Get-Command winget -ErrorAction SilentlyContinue
+  function Install-App($Id, $Label, $Flag, [scriptblock]$IsInstalled) {
+    if (& $IsInstalled) { Done "$Label est déjà installé."; return }
+    if (-not $winget) { Manual "winget est absent : installe $Label à la main."; return }
+    try {
+      & winget install --id $Id -e --accept-package-agreements --accept-source-agreements | Out-Host
+      if ($LASTEXITCODE -eq 0) { Ok "$Label installé."; $script:Installed[$Flag] = $true } else { Manual "L'installation de $Label a échoué (code $LASTEXITCODE). Installe-le à la main." }
+    } catch { Manual "L'installation de $Label a échoué : $($_.Exception.Message)" }
+    Update-SessionPath
+  }
+  Install-App 'Obsidian.Obsidian' 'Obsidian' 'obsidian' { (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\Obsidian\Obsidian.exe')) -or (Test-Path 'C:\Program Files\Obsidian\Obsidian.exe') }
+  Install-App 'OpenJS.NodeJS.LTS' 'Node.js' 'node' { [bool](Get-Command node -ErrorAction SilentlyContinue) }
+
+  # ---------------------------------------------------------------- 3
+  Title 3 'Claude Code'
+  try {
+    if (Get-Command claude -ErrorAction SilentlyContinue) { Done 'Claude Code est déjà installé.' }
+    elseif (-not (Get-Command npm -ErrorAction SilentlyContinue)) { Manual "npm est introuvable : ferme et rouvre PowerShell après l'installation de Node.js, puis relance ce script." }
+    else {
+      & npm install -g '@anthropic-ai/claude-code' | Out-Host
+      Update-SessionPath
+      if (Get-Command claude -ErrorAction SilentlyContinue) { Ok 'Claude Code installé.'; $script:Installed['claude'] = $true } else { Manual "Claude Code n'est pas installé : lance  npm install -g @anthropic-ai/claude-code" }
+    }
+  } catch { Manual "Claude Code : $($_.Exception.Message)" }
+
+  # ---------------------------------------------------------------- 4
+  Title 4 'Règle : tout noter dans le coffre (CLAUDE.md)'
+  try {
+    if (-not (Test-Path $ClaudeDir)) { New-Item -ItemType Directory -Path $ClaudeDir -Force | Out-Null }
+    $mdPath = Join-Path $ClaudeDir 'CLAUDE.md'
+    $block = $ClaudeBlock.Trim().Replace('C:\ObsidianAKAB', $Vault) -replace "`r?`n", "`r`n"
+    $current = Read-Utf8 $mdPath
+    if (($current -replace "`r?`n", "`r`n").Contains($block)) { Done 'La règle est déjà dans CLAUDE.md.' }
+    else {
+      if ($current.Length -gt 0) { Copy-Item $mdPath ($mdPath + '.bak-' + $Stamp) -Force }
+      $rest = Remove-RuleText $current
+      if ($rest.Length -gt 0) { $rest = $rest + "`r`n`r`n" }
+      Write-Utf8 $mdPath ($rest + $block + "`r`n")
+      Ok "Règle écrite dans $mdPath"
+    }
+  } catch { Manual "CLAUDE.md : $($_.Exception.Message)" }
+
+  # ---------------------------------------------------------------- 5
+  Title 5 'Rappel automatique (hook)'
+  try {
+    $hooksDir = Join-Path $ClaudeDir 'hooks'
+    if (-not (Test-Path $hooksDir)) { New-Item -ItemType Directory -Path $hooksDir -Force | Out-Null }
+    $hookPath = Join-Path $hooksDir 'obsidian-stop.js'
+    $hookText = $HookJs.Trim().Replace('C:\\ObsidianAKAB', $Vault.Replace('\', '\\')).Replace('C:\ObsidianAKAB', $Vault)
+    if ((Split-Path -Leaf $Vault) -ine $VaultName) {
+      # a vault under another name: the reminder looks for its path too
+      $pattern = (($Vault.TrimEnd('\') -split '\\') | ForEach-Object { [regex]::Escape($_) }) -join '[\\/]+'
+      $hookText = $hookText.Replace('const VAULT = /obsidianakab/i;', ('const VAULT = /obsidianakab|' + $pattern + '/i;'))
+    }
+    Write-Utf8 $hookPath ($hookText + "`r`n")
+    Ok "Fichier écrit : $hookPath"
+
+    $settingsPath = Join-Path $ClaudeDir 'settings.json'
+    $hookCommand = 'node "' + ($hookPath.Replace('\', '/')) + '"'
+    $settings = $null
+    $valid = $true
+    if (Test-Path $settingsPath) {
+      $raw = Read-Utf8 $settingsPath
+      if ($raw.Trim().Length -eq 0) { $settings = New-Object PSObject }
+      else {
+        try { $settings = $raw | ConvertFrom-Json } catch { $valid = $false }
+        if ($valid -and $null -eq $settings) { $settings = New-Object PSObject }
+      }
+    } else { $settings = New-Object PSObject }
+
+    if (-not $valid) {
+      Manual "settings.json n'est pas un JSON valide : je n'y ai pas touché. Ajoute le bloc « hooks » à la main (voir le guide)."
+    } else {
+      if (-not $settings.PSObject.Properties['hooks']) { Add-Member -InputObject $settings -NotePropertyName 'hooks' -NotePropertyValue (New-Object PSObject) }
+      if (-not $settings.hooks.PSObject.Properties['Stop']) { Add-Member -InputObject $settings.hooks -NotePropertyName 'Stop' -NotePropertyValue @() }
+      $already = $false
+      foreach ($group in @($settings.hooks.Stop)) {
+        foreach ($h in @($group.hooks)) { if ($h.command -like '*obsidian-stop.js*') { $already = $true } }
+      }
+      if ($already) { Done 'Le hook est déjà dans settings.json.' }
+      else {
+        if (Test-Path $settingsPath) { Copy-Item $settingsPath ($settingsPath + '.bak-' + $Stamp) -Force }
+        $entry = [pscustomobject]@{
+          hooks = @([pscustomobject]@{ type = 'command'; command = $hookCommand; timeout = 20; statusMessage = 'Vérification des notes Obsidian…' })
+        }
+        $settings.hooks.Stop = @($settings.hooks.Stop) + $entry
+        Write-Utf8 $settingsPath (ConvertTo-Json -InputObject $settings -Depth 50)
+        Ok "Hook ajouté à $settingsPath (copie de sécurité : settings.json.bak-$Stamp)"
+      }
+    }
+  } catch { Manual "Hook : $($_.Exception.Message)" }
+
+  # ---------------------------------------------------------------- 6
+  Title 6 'Brancher Claude au portail (MCP, facultatif)'
+  $key = $null
+  try {
+    Say '  Il faut une clé d''API du portail (Admin > Clés d''API, demande à un administrateur principal).' 'Gray'
+    $answer = Read-Host '  Brancher Claude au portail maintenant ? (o/N)'
+    if ($answer -match '^[oOyY]') {
+      Say '  Colle la clé : elle commence par akab_ et fait environ 48 caractères, sur une seule ligne, rien d''autre. Elle ne s''affiche pas.' 'Gray'
+      $sec = Read-Host '  Clé d''API' -AsSecureString
+      $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
+      try { $key = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
+      # take the akab_ key out of whatever was pasted (a whole command, the key twice, "Bearer "...)
+      $found = [regex]::Matches($key, 'akab_[A-Za-z0-9_-]+')
+      if ($found.Count -ge 1) { $key = $found[$found.Count - 1].Value } else { $key = ($key -replace '\s', '').Trim() }
+
+      if (-not $key.StartsWith('akab_') -or $key.Length -lt 40) {
+        Manual "Cette clé n'a pas le bon format (elle doit commencer par akab_ et faire environ 48 caractères). Relance le script et recolle-la."
+        $key = $null
+      }
+
+      if ($key) {
+        $tested = $false
+        try {
+          $headers = @{ Authorization = ('Bearer ' + $key); Accept = 'application/json, text/event-stream' }
+          $body = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+          $r = Invoke-RestMethod -Method Post -Uri ($Origin + '/api/mcp') -Headers $headers -ContentType 'application/json' -Body $body
+          $count = @($r.result.tools).Count
+          Ok "Clé acceptée : $count outil(s) disponible(s) pour elle."
+          $tested = $true
+        } catch {
+          $code = $null
+          if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode }
+          if ($code -eq 401) { Manual "Le portail refuse la clé (401) : clé fausse, révoquée, ou avec des caractères en trop. Refais-en une dans Admin > Clés d'API." }
+          else { Manual "Le portail ne répond pas comme prévu ($($_.Exception.Message))." }
+        }
+
+        if ($tested) {
+          # Claude Code
+          try {
+            if (Get-Command claude -ErrorAction SilentlyContinue) {
+              try { & claude mcp remove akab-portail -s user 2>&1 | Out-Null } catch {}
+              & claude mcp add --transport http akab-portail ($Origin + '/api/mcp') --header ('Authorization: Bearer ' + $key) -s user | Out-Host
+              if ($LASTEXITCODE -eq 0) { Ok 'Claude Code branché au portail (akab-portail).' } else { Manual 'claude mcp add a échoué : vois le guide pour la commande à la main.' }
+            } else { Manual "Claude Code est introuvable : branche-le plus tard avec la commande « claude mcp add » du guide." }
+          } catch { Manual "Claude Code (MCP) : $($_.Exception.Message)" }
+
+          # Claude Desktop
+          try {
+            $configs = @(Get-DesktopConfigs)
+            if ($configs.Count -eq 0) {
+              Manual "Aucun claude_desktop_config.json trouvé : si tu utilises Claude Desktop, ouvre Paramètres > Développeur > Modifier la config et suis le guide."
+            } else {
+              if (Get-Process -Name 'claude' -ErrorAction SilentlyContinue) {
+                Say '  Claude Desktop est ouvert. Quitte-le complètement (icône de la barre des tâches > Quitter), sinon il réécrit sa configuration.' 'Yellow'
+                Read-Host '  Appuie sur Entrée quand c''est fait'
+              }
+              foreach ($file in $configs) {
+                try {
+                  $cfgText = Read-Utf8 $file.FullName
+                  $cfg = $null
+                  if ($cfgText.Trim().Length -eq 0) { $cfg = New-Object PSObject } else { $cfg = $cfgText | ConvertFrom-Json }
+                  if ($null -eq $cfg) { $cfg = New-Object PSObject }
+                  if (-not $cfg.PSObject.Properties['mcpServers']) { Add-Member -InputObject $cfg -NotePropertyName 'mcpServers' -NotePropertyValue (New-Object PSObject) }
+                  $server = [pscustomobject]@{
+                    command = 'npx'
+                    args = @('-y', 'mcp-remote', ($Origin + '/api/mcp'), '--header', 'Authorization:${AUTH_HEADER}')
+                    env = [pscustomobject]@{ AUTH_HEADER = ('Bearer ' + $key) }
+                  }
+                  Copy-Item $file.FullName ($file.FullName + '.bak-' + $Stamp) -Force
+                  Add-Member -InputObject $cfg.mcpServers -NotePropertyName 'akab-portail' -NotePropertyValue $server -Force
+                  Write-Utf8 $file.FullName (ConvertTo-Json -InputObject $cfg -Depth 50)
+                  Ok "Claude Desktop : akab-portail ajouté dans $($file.FullName)"
+                } catch { Manual "Claude Desktop ($($file.FullName)) : $($_.Exception.Message)" }
+              }
+            }
+          } catch { Manual "Claude Desktop : $($_.Exception.Message)" }
+        }
+      }
+    } else { Say '  Ignoré. Relance le script quand tu auras ta clé.' 'DarkGray' }
+  } catch { Manual "MCP : $($_.Exception.Message)" }
+  $key = $null
+  Remove-Variable key -ErrorAction SilentlyContinue
+
+  # ---------------------------------------------------------------- 7
+  Title 7 'Ouverture d''Obsidian et dernières étapes'
+  try { Start-Process ('obsidian://open?path=' + [uri]::EscapeDataString($Vault)); Ok 'Obsidian lancé.' } catch { Manual 'Ouvre Obsidian toi-même.' }
+  Save-State $Vault
+  Write-Host ''
+  Say 'Il reste à faire à la main :' 'Yellow'
+  Say "  1. Dans Obsidian : ouvre le dossier $Vault comme coffre." 'White'
+  Say '  2. Paramètres > Modules complémentaires : active les modules de la communauté, installe Self-hosted LiveSync.' 'White'
+  Say '  3. Colle le Setup URI et la phrase secrète reçus d''Alexandre.' 'White'
+  Say '  4. Choisis « appareil secondaire / récupérer depuis le serveur ». Jamais « Overwrite remote ».' 'White'
+  Say '  5. Connecte Claude Code avec TON compte : tape  claude  puis  /login.' 'White'
+  Say '  6. Rouvre Claude Desktop et vérifie Paramètres > Développeur (akab-portail en marche).' 'White'
+}
+
+# ================================================================ Effacement
+function Get-Inventory {
+  $state = Get-State
+  $md = Read-Utf8 (Join-Path $ClaudeDir 'CLAUDE.md')
+  $registry = Join-Path $env:APPDATA 'obsidian\obsidian.json'
+  $candidates = @($DefaultVault)
+  if ($state) { $candidates += @($state.vault) + @($state.vaults) }
+  $match = [regex]::Match($md, '`([a-zA-Z]:\\[^`]*ObsidianAKAB)`')
+  if ($match.Success) { $candidates += $match.Groups[1].Value }
+  try {
+    $known = (Read-Utf8 $registry) | ConvertFrom-Json
+    foreach ($p in @($known.vaults.PSObject.Properties)) { $candidates += $p.Value.path }
+  } catch {}
+  $vaults = @($candidates | Where-Object { Test-VaultFolder $_ } | Sort-Object -Unique)
+  $desktop = @(Get-DesktopConfigs | Where-Object { (Read-Utf8 $_.FullName) -match '"akab-portail"' })
+  $keyCopies = @()
+  foreach ($file in Get-DesktopConfigs) {
+    $keyCopies += Get-ChildItem -Path $file.DirectoryName -Filter ($file.Name + '.bak-*') -ErrorAction SilentlyContinue |
+      Where-Object { (Read-Utf8 $_.FullName) -match 'akab_[A-Za-z0-9_-]{20,}' }
+  }
+  return [pscustomobject]@{
+    State = $state
+    Vaults = $vaults
+    Rule = $md.Contains($RuleMarker)
+    HookFile = Test-Path (Join-Path $ClaudeDir 'hooks\obsidian-stop.js')
+    HookSetting = (Read-Utf8 (Join-Path $ClaudeDir 'settings.json')).Contains('obsidian-stop.js')
+    CodeMcp = (Read-Utf8 (Join-Path $UserDir '.claude.json')).Contains('"akab-portail"')
+    Desktop = $desktop
+    KeyCopies = @($keyCopies)
+    Obsidian = (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\Obsidian\Obsidian.exe')) -or (Test-Path 'C:\Program Files\Obsidian\Obsidian.exe')
+    Node = [bool](Get-Command node -ErrorAction SilentlyContinue)
+    Claude = [bool](Get-Command claude -ErrorAction SilentlyContinue)
+  }
+}
+function Show-Line($Label, $Present) {
+  if ($Present) { Say ("  [présent] " + $Label) 'Yellow' } else { Say ("  [absent]  " + $Label) 'DarkGray' }
+}
+function Show-Inventory($Found) {
+  if ($Found.Vaults.Count -eq 0) { Show-Line 'Dossier du coffre' $false }
+  foreach ($v in $Found.Vaults) { Show-Line "Dossier du coffre : $v" $true }
+  Show-Line 'Règle dans CLAUDE.md' $Found.Rule
+  Show-Line 'Rappel automatique (fichier)' $Found.HookFile
+  Show-Line 'Rappel automatique (settings.json)' $Found.HookSetting
+  Show-Line 'Branchement de Claude Code au portail' $Found.CodeMcp
+  Show-Line 'Branchement de Claude Desktop au portail' ($Found.Desktop.Count -gt 0)
+  Show-Line 'Anciennes copies qui contiennent une clé d''API' ($Found.KeyCopies.Count -gt 0)
+  Show-Line 'Programme Obsidian' $Found.Obsidian
+  Show-Line 'Programme Node.js' $Found.Node
+  Show-Line 'Programme Claude Code' $Found.Claude
+}
+function Wait-Closed($Process, $Label) {
+  while (Get-Process -Name $Process -ErrorAction SilentlyContinue) {
+    Say "  $Label est ouvert. Quitte-le complètement (icône de la barre des tâches > Quitter)." 'Yellow'
+    if ((Read-Host '  Entrée quand c''est fait, ou A pour abandonner cette partie') -match '^\s*[aA]') { return $false }
+  }
+  return $true
+}
+function Remove-Hook {
+  $settingsPath = Join-Path $ClaudeDir 'settings.json'
+  $text = Read-Utf8 $settingsPath
+  if ($text.Contains('obsidian-stop.js')) {
+    try {
+      $settings = $text | ConvertFrom-Json -ErrorAction Stop
+      $groups = @()
+      foreach ($group in @($settings.hooks.Stop)) {
+        $left = @(@($group.hooks) | Where-Object { $_.command -notlike '*obsidian-stop.js*' })
+        if ($left.Count -gt 0) { $group.hooks = $left; $groups += $group }
+      }
+      Copy-Item $settingsPath ($settingsPath + '.bak-' + $Stamp) -Force
+      if ($groups.Count -gt 0) { $settings.hooks.Stop = @($groups) }
+      else {
+        $settings.hooks.PSObject.Properties.Remove('Stop')
+        if (@($settings.hooks.PSObject.Properties).Count -eq 0) { $settings.PSObject.Properties.Remove('hooks') }
+      }
+      Write-Utf8 $settingsPath (ConvertTo-Json -InputObject $settings -Depth 50)
+      Ok 'Rappel retiré de settings.json.'
+    } catch { Manual "settings.json : $($_.Exception.Message). Retire le bloc obsidian-stop.js à la main." }
+  }
+  $hookPath = Join-Path $ClaudeDir 'hooks\obsidian-stop.js'
+  if (Test-Path $hookPath) {
+    try { Remove-Item -LiteralPath $hookPath -Force -ErrorAction Stop; Ok 'Fichier obsidian-stop.js supprimé.' }
+    catch { Manual "Supprime $hookPath à la main." }
+  }
+}
+function Remove-Vault($Vault) {
+  Write-Host ''
+  Say "  Coffre : $Vault" 'White'
+  Say '  Tout son contenu sera envoyé à la corbeille (définitivement sur un disque sans corbeille).' 'Yellow'
+  Say '  Les notes pas encore synchronisées par LiveSync n''existent nulle part ailleurs.' 'Yellow'
+  if ((Read-Host '  Tape SUPPRIMER pour supprimer ce dossier, ou Entrée pour le garder') -cne 'SUPPRIMER') { Done 'Dossier gardé.'; return }
+  # Obsidian must be closed, or LiveSync could send the deletions to everyone else.
+  if (-not (Wait-Closed 'Obsidian' 'Obsidian')) { Done 'Dossier gardé.'; return }
+  try {
+    Add-Type -AssemblyName Microsoft.VisualBasic
+    [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($Vault, 'OnlyErrorDialogs', 'SendToRecycleBin')
+    Ok "$Vault envoyé à la corbeille."
+  } catch { Manual "Impossible de supprimer $Vault : $($_.Exception.Message)"; return }
+  $registry = Join-Path $env:APPDATA 'obsidian\obsidian.json'
+  try {
+    $text = Read-Utf8 $registry
+    if ($text.Trim()) {
+      $known = $text | ConvertFrom-Json -ErrorAction Stop
+      foreach ($p in @($known.vaults.PSObject.Properties)) {
+        if ($p.Value.path -ieq $Vault) { $known.vaults.PSObject.Properties.Remove($p.Name) }
+      }
+      Write-Utf8 $registry (ConvertTo-Json -InputObject $known -Depth 20 -Compress)
+    }
+  } catch { Manual "Retire le coffre de la liste d'Obsidian à la main." }
+}
+function Uninstall-App($Label, $Present, $ByScript, [scriptblock]$Action) {
+  if (-not $Present) { return }
+  $origin = 'était peut-être là avant ce script'
+  if ($ByScript) { $origin = 'installé par ce script' }
+  if (-not (Confirm-Yes "Désinstaller $Label ? ($origin)")) { Done "$Label gardé."; return }
+  try {
+    $global:LASTEXITCODE = 0
+    & $Action | Out-Host
+    if ($LASTEXITCODE -eq 0) { Ok "$Label désinstallé." } else { Manual "Désinstalle $Label dans Paramètres > Applications." }
+  } catch { Manual "$Label : $($_.Exception.Message)" }
+}
+function Invoke-Cleanup {
+  Write-Host ''
+  Say '--- Effacer l''ancienne configuration ---' 'Cyan'
+  $found = Get-Inventory
+  Show-Inventory $found
+  Write-Host ''
+  if (-not (Confirm-Yes 'Effacer ce qui est présent ? Le dossier du coffre et les programmes sont confirmés un par un.')) {
+    Done 'Rien n''a été effacé.'; return
+  }
+
+  # Claude Code (before it could be uninstalled)
+  if ($found.CodeMcp) {
+    if ($found.Claude) {
+      & claude mcp remove akab-portail -s user | Out-Host
+      if ($LASTEXITCODE -eq 0) { Ok 'Claude Code débranché du portail.' } else { Manual 'Lance : claude mcp remove akab-portail -s user' }
+    } else { Manual "Claude Code est introuvable : retire akab-portail de $(Join-Path $UserDir '.claude.json')." }
+  }
+
+  # Claude Desktop
+  if ($found.Desktop.Count -gt 0 -and (Wait-Closed 'claude' 'Claude (Desktop ou Code)')) {
+    foreach ($file in $found.Desktop) {
+      try {
+        $text = Read-Utf8 $file.FullName
+        $cfg = $text | ConvertFrom-Json -ErrorAction Stop
+        $cfg.mcpServers.PSObject.Properties.Remove('akab-portail')
+        # the safety copy must not keep the API key
+        Write-Utf8 ($file.FullName + '.bak-' + $Stamp) ($text -replace 'akab_[A-Za-z0-9_-]{20,}', 'akab_RETIREE')
+        Write-Utf8 $file.FullName (ConvertTo-Json -InputObject $cfg -Depth 50)
+        Ok "akab-portail retiré de $($file.FullName)"
+      } catch { Manual "Claude Desktop ($($file.FullName)) : $($_.Exception.Message)" }
+    }
+  }
+  foreach ($copy in $found.KeyCopies) {
+    try { Remove-Item -LiteralPath $copy.FullName -Force -ErrorAction Stop; Ok "Ancienne copie avec clé supprimée : $($copy.Name)" }
+    catch { Manual "Supprime $($copy.FullName) à la main." }
+  }
+
+  Remove-Hook
+
+  # CLAUDE.md
+  if ($found.Rule) {
+    $mdPath = Join-Path $ClaudeDir 'CLAUDE.md'
+    try {
+      $current = Read-Utf8 $mdPath
+      Copy-Item $mdPath ($mdPath + '.bak-' + $Stamp) -Force
+      $rest = Remove-RuleText $current
+      if ($rest.Length -gt 0) { Write-Utf8 $mdPath ($rest + "`r`n") } else { Remove-Item -LiteralPath $mdPath -Force }
+      Ok 'Règle retirée de CLAUDE.md.'
+    } catch { Manual "CLAUDE.md : $($_.Exception.Message)" }
+  }
+
+  foreach ($v in $found.Vaults) { Remove-Vault $v }
+
+  # Programs, each one on its own question
+  $state = $found.State
+  Uninstall-App 'Claude Code' $found.Claude ([bool]($state -and $state.claude)) { & npm uninstall -g '@anthropic-ai/claude-code' }
+  Uninstall-App 'Obsidian' $found.Obsidian ([bool]($state -and $state.obsidian)) { & winget uninstall --id 'Obsidian.Obsidian' -e }
+  Uninstall-App 'Node.js' $found.Node ([bool]($state -and $state.node)) { & winget uninstall --id 'OpenJS.NodeJS.LTS' -e }
+  Update-SessionPath
+
+  # kept while a vault is still there, so it can be found again
+  $after = Get-Inventory
+  if ($after.Vaults.Count -eq 0 -and (Test-Path $StatePath)) { Remove-Item -LiteralPath $StatePath -Force -ErrorAction SilentlyContinue }
+
+  Write-Host ''
+  Say '--- Vérification : ce qui reste ---' 'Cyan'
+  Show-Inventory $after
+  Say '  Les copies de sécurité (.bak-…) des réglages sont gardées, sans clé d''API.' 'DarkGray'
+}
+
+# ================================================================ Menu
 Write-Host ''
 Say '=== Connexion de ton IA à HexaLink (AKAB) ===' 'Cyan'
 Say ("Portail : " + $Origin) 'Gray'
 
-# ---------------------------------------------------------------- 1
-Title 1 'Dossier du coffre Obsidian'
-try {
-  if (Test-Path $Vault) { Done "$Vault existe déjà." }
-  else { New-Item -ItemType Directory -Path $Vault -Force | Out-Null; Ok "$Vault créé." }
-} catch { Manual "Impossible de créer $Vault : $($_.Exception.Message)" }
-
-# ---------------------------------------------------------------- 2
-Title 2 'Obsidian et Node.js (winget)'
-$winget = Get-Command winget -ErrorAction SilentlyContinue
-function Install-App($Id, $Label, [scriptblock]$IsInstalled) {
-  if (& $IsInstalled) { Done "$Label est déjà installé."; return }
-  if (-not $winget) { Manual "winget est absent : installe $Label à la main."; return }
-  try {
-    & winget install --id $Id -e --accept-package-agreements --accept-source-agreements | Out-Host
-    if ($LASTEXITCODE -eq 0) { Ok "$Label installé." } else { Manual "L'installation de $Label a échoué (code $LASTEXITCODE). Installe-le à la main." }
-  } catch { Manual "L'installation de $Label a échoué : $($_.Exception.Message)" }
-  Update-SessionPath
+$quit = $false
+while (-not $quit) {
+  Write-Host ''
+  Say 'Que veux-tu faire ?' 'Cyan'
+  Say '  1. Effacer l''ancienne configuration (tout ce que ce script a fait)' 'White'
+  Say '  2. Faire l''installation' 'White'
+  Say '  3. Quitter' 'White'
+  $choice = ([string](Read-Host 'Ton choix (1, 2 ou 3)')).Trim()
+  $Stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+  switch ($choice) {
+    '1' { Invoke-Cleanup }
+    '2' { Invoke-Setup }
+    '3' { $quit = $true }
+    default { Say '  Tape 1, 2 ou 3.' 'Yellow' }
+  }
 }
-Install-App 'Obsidian.Obsidian' 'Obsidian' { (Test-Path (Join-Path $env:LOCALAPPDATA 'Programs\Obsidian\Obsidian.exe')) -or (Test-Path 'C:\Program Files\Obsidian\Obsidian.exe') }
-Install-App 'OpenJS.NodeJS.LTS' 'Node.js' { [bool](Get-Command node -ErrorAction SilentlyContinue) }
-
-# ---------------------------------------------------------------- 3
-Title 3 'Claude Code'
-try {
-  if (Get-Command claude -ErrorAction SilentlyContinue) { Done 'Claude Code est déjà installé.' }
-  elseif (-not (Get-Command npm -ErrorAction SilentlyContinue)) { Manual "npm est introuvable : ferme et rouvre PowerShell après l'installation de Node.js, puis relance ce script." }
-  else {
-    & npm install -g '@anthropic-ai/claude-code' | Out-Host
-    Update-SessionPath
-    if (Get-Command claude -ErrorAction SilentlyContinue) { Ok 'Claude Code installé.' } else { Manual "Claude Code n'est pas installé : lance  npm install -g @anthropic-ai/claude-code" }
-  }
-} catch { Manual "Claude Code : $($_.Exception.Message)" }
-
-# ---------------------------------------------------------------- 4
-Title 4 'Règle : tout noter dans le coffre (CLAUDE.md)'
-$ClaudeBlock = @'
-__CLAUDE_MD__
-'@
-try {
-  if (-not (Test-Path $ClaudeDir)) { New-Item -ItemType Directory -Path $ClaudeDir -Force | Out-Null }
-  $mdPath = Join-Path $ClaudeDir 'CLAUDE.md'
-  $marker = '## Toujours noter les connaissances dans le coffre Obsidian'
-  $current = ''
-  if (Test-Path $mdPath) { $current = Read-Utf8 $mdPath }
-  if ($current.Contains($marker)) { Done 'La règle est déjà dans CLAUDE.md.' }
-  else {
-    $sep = ''
-    if ($current.Length -gt 0) { $sep = "`r`n`r`n" }
-    Write-Utf8 $mdPath ($current + $sep + $ClaudeBlock.Trim() + "`r`n")
-    Ok "Règle ajoutée à $mdPath"
-  }
-} catch { Manual "CLAUDE.md : $($_.Exception.Message)" }
-
-# ---------------------------------------------------------------- 5
-Title 5 'Rappel automatique (hook)'
-$HookJs = @'
-__HOOK_JS__
-'@
-try {
-  $hooksDir = Join-Path $ClaudeDir 'hooks'
-  if (-not (Test-Path $hooksDir)) { New-Item -ItemType Directory -Path $hooksDir -Force | Out-Null }
-  $hookPath = Join-Path $hooksDir 'obsidian-stop.js'
-  Write-Utf8 $hookPath ($HookJs.Trim() + "`r`n")
-  Ok "Fichier écrit : $hookPath"
-
-  $settingsPath = Join-Path $ClaudeDir 'settings.json'
-  $hookCommand = 'node "' + ($hookPath.Replace('\', '/')) + '"'
-  $settings = $null
-  $valid = $true
-  if (Test-Path $settingsPath) {
-    $raw = Read-Utf8 $settingsPath
-    if ($raw.Trim().Length -eq 0) { $settings = New-Object PSObject }
-    else {
-      try { $settings = $raw | ConvertFrom-Json } catch { $valid = $false }
-      if ($valid -and $null -eq $settings) { $settings = New-Object PSObject }
-    }
-  } else { $settings = New-Object PSObject }
-
-  if (-not $valid) {
-    Manual "settings.json n'est pas un JSON valide : je n'y ai pas touché. Ajoute le bloc « hooks » à la main (voir le guide)."
-  } else {
-    if (-not $settings.PSObject.Properties['hooks']) { Add-Member -InputObject $settings -NotePropertyName 'hooks' -NotePropertyValue (New-Object PSObject) }
-    if (-not $settings.hooks.PSObject.Properties['Stop']) { Add-Member -InputObject $settings.hooks -NotePropertyName 'Stop' -NotePropertyValue @() }
-    $already = $false
-    foreach ($group in @($settings.hooks.Stop)) {
-      foreach ($h in @($group.hooks)) { if ($h.command -like '*obsidian-stop.js*') { $already = $true } }
-    }
-    if ($already) { Done 'Le hook est déjà dans settings.json.' }
-    else {
-      if (Test-Path $settingsPath) { Copy-Item $settingsPath ($settingsPath + '.bak-' + $Stamp) -Force }
-      $entry = [pscustomobject]@{
-        hooks = @([pscustomobject]@{ type = 'command'; command = $hookCommand; timeout = 20; statusMessage = 'Vérification des notes Obsidian…' })
-      }
-      $settings.hooks.Stop = @($settings.hooks.Stop) + $entry
-      Write-Utf8 $settingsPath (ConvertTo-Json -InputObject $settings -Depth 50)
-      Ok "Hook ajouté à $settingsPath (copie de sécurité : settings.json.bak-$Stamp)"
-    }
-  }
-} catch { Manual "Hook : $($_.Exception.Message)" }
-
-# ---------------------------------------------------------------- 6
-Title 6 'Brancher Claude au portail (MCP, facultatif)'
-$key = $null
-try {
-  Say '  Il faut une clé d''API du portail (Admin > Clés d''API, demande à un administrateur principal).' 'Gray'
-  $answer = Read-Host '  Brancher Claude au portail maintenant ? (o/N)'
-  if ($answer -match '^[oOyY]') {
-    Say '  Colle la clé : elle commence par akab_ et fait environ 48 caractères, sur une seule ligne, rien d''autre. Elle ne s''affiche pas.' 'Gray'
-    $sec = Read-Host '  Clé d''API' -AsSecureString
-    $bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec)
-    try { $key = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr) } finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr) }
-    # take the akab_ key out of whatever was pasted (a whole command, the key twice, "Bearer "...)
-    $found = [regex]::Matches($key, 'akab_[A-Za-z0-9_-]+')
-    if ($found.Count -ge 1) { $key = $found[$found.Count - 1].Value } else { $key = ($key -replace '\s', '').Trim() }
-
-    if (-not $key.StartsWith('akab_') -or $key.Length -lt 40) {
-      Manual "Cette clé n'a pas le bon format (elle doit commencer par akab_ et faire environ 48 caractères). Relance le script et recolle-la."
-      $key = $null
-    }
-
-    if ($key) {
-      $tested = $false
-      try {
-        $headers = @{ Authorization = ('Bearer ' + $key); Accept = 'application/json, text/event-stream' }
-        $body = '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
-        $r = Invoke-RestMethod -Method Post -Uri ($Origin + '/api/mcp') -Headers $headers -ContentType 'application/json' -Body $body
-        $count = @($r.result.tools).Count
-        Ok "Clé acceptée : $count outil(s) disponible(s) pour elle."
-        $tested = $true
-      } catch {
-        $code = $null
-        if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode }
-        if ($code -eq 401) { Manual "Le portail refuse la clé (401) : clé fausse, révoquée, ou avec des caractères en trop. Refais-en une dans Admin > Clés d'API." }
-        else { Manual "Le portail ne répond pas comme prévu ($($_.Exception.Message))." }
-      }
-
-      if ($tested) {
-        # Claude Code
-        try {
-          if (Get-Command claude -ErrorAction SilentlyContinue) {
-            try { & claude mcp remove akab-portail -s user 2>&1 | Out-Null } catch {}
-            & claude mcp add --transport http akab-portail ($Origin + '/api/mcp') --header ('Authorization: Bearer ' + $key) -s user | Out-Host
-            if ($LASTEXITCODE -eq 0) { Ok 'Claude Code branché au portail (akab-portail).' } else { Manual 'claude mcp add a échoué : vois le guide pour la commande à la main.' }
-          } else { Manual "Claude Code est introuvable : branche-le plus tard avec la commande « claude mcp add » du guide." }
-        } catch { Manual "Claude Code (MCP) : $($_.Exception.Message)" }
-
-        # Claude Desktop
-        try {
-          $roots = @((Join-Path $env:APPDATA 'Claude'), $env:LOCALAPPDATA) | Where-Object { $_ -and (Test-Path $_) }
-          $configs = @()
-          foreach ($root in $roots) {
-            $configs += Get-ChildItem -Path $root -Filter 'claude_desktop_config.json' -Recurse -Depth 4 -ErrorAction SilentlyContinue
-          }
-          $configs = @($configs | Where-Object { $_ } | Sort-Object FullName -Unique)
-          if ($configs.Count -eq 0) {
-            Manual "Aucun claude_desktop_config.json trouvé : si tu utilises Claude Desktop, ouvre Paramètres > Développeur > Modifier la config et suis le guide."
-          } else {
-            if (Get-Process -Name 'claude' -ErrorAction SilentlyContinue) {
-              Say '  Claude Desktop est ouvert. Quitte-le complètement (icône de la barre des tâches > Quitter), sinon il réécrit sa configuration.' 'Yellow'
-              Read-Host '  Appuie sur Entrée quand c''est fait'
-            }
-            foreach ($file in $configs) {
-              try {
-                $cfgText = Read-Utf8 $file.FullName
-                $cfg = $null
-                if ($cfgText.Trim().Length -eq 0) { $cfg = New-Object PSObject } else { $cfg = $cfgText | ConvertFrom-Json }
-                if ($null -eq $cfg) { $cfg = New-Object PSObject }
-                if (-not $cfg.PSObject.Properties['mcpServers']) { Add-Member -InputObject $cfg -NotePropertyName 'mcpServers' -NotePropertyValue (New-Object PSObject) }
-                $server = [pscustomobject]@{
-                  command = 'npx'
-                  args = @('-y', 'mcp-remote', ($Origin + '/api/mcp'), '--header', 'Authorization:${AUTH_HEADER}')
-                  env = [pscustomobject]@{ AUTH_HEADER = ('Bearer ' + $key) }
-                }
-                Copy-Item $file.FullName ($file.FullName + '.bak-' + $Stamp) -Force
-                Add-Member -InputObject $cfg.mcpServers -NotePropertyName 'akab-portail' -NotePropertyValue $server -Force
-                Write-Utf8 $file.FullName (ConvertTo-Json -InputObject $cfg -Depth 50)
-                Ok "Claude Desktop : akab-portail ajouté dans $($file.FullName)"
-              } catch { Manual "Claude Desktop ($($file.FullName)) : $($_.Exception.Message)" }
-            }
-          }
-        } catch { Manual "Claude Desktop : $($_.Exception.Message)" }
-      }
-    }
-  } else { Say '  Ignoré. Relance le script quand tu auras ta clé.' 'DarkGray' }
-} catch { Manual "MCP : $($_.Exception.Message)" }
-$key = $null
-Remove-Variable key -ErrorAction SilentlyContinue
-
-# ---------------------------------------------------------------- 7
-Title 7 'Ouverture d''Obsidian et dernières étapes'
-try { Start-Process 'obsidian://open?path=C%3A%5CObsidianAKAB'; Ok 'Obsidian lancé.' } catch { Manual 'Ouvre Obsidian toi-même.' }
-Write-Host ''
-Say 'Il reste à faire à la main :' 'Yellow'
-Say '  1. Dans Obsidian : ouvre le dossier C:\ObsidianAKAB comme coffre.' 'White'
-Say '  2. Paramètres > Modules complémentaires : active les modules de la communauté, installe Self-hosted LiveSync.' 'White'
-Say '  3. Colle le Setup URI et la phrase secrète reçus d''Alexandre.' 'White'
-Say '  4. Choisis « appareil secondaire / récupérer depuis le serveur ». Jamais « Overwrite remote ».' 'White'
-Say '  5. Connecte Claude Code avec TON compte : tape  claude  puis  /login.' 'White'
-Say '  6. Rouvre Claude Desktop et vérifie Paramètres > Développeur (akab-portail en marche).' 'White'
-Write-Host ''
-Read-Host 'Appuie sur Entrée pour fermer'
